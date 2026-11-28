@@ -16,6 +16,8 @@ SEPARATION_SEC = 300.0
 TOP_K = 10
 BLOCK_DAYS = 7
 HIGHPASS_SEC = 60.0
+# Generous enough for recorder clock errors up to ~1000 ppm (50 mHz at 50 Hz).
+RMSE_GATE_HZ = 0.06
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,22 @@ def _subsample(corr: np.ndarray, i: int) -> float:
     return float(np.clip(0.5 * (a - c) / denom, -0.5, 0.5)) if denom < 0 else 0.0
 
 
+def masked_rmse(ref: np.ndarray, clip: np.ndarray) -> np.ndarray:
+    """RMS difference of the absolute curves at every 'valid' offset over samples valid in both."""
+    mr = np.isfinite(ref).astype(float)
+    mc = np.isfinite(clip).astype(float)
+    r0 = np.where(mr > 0, ref, 0.0)
+    c0 = np.where(mc > 0, clip, 0.0)
+    n = np.rint(signal.correlate(mr, mc, mode="valid", method="fft"))
+    sq = (
+        signal.correlate(mr, c0 * c0, mode="valid", method="fft")
+        + signal.correlate(r0 * r0, mc, mode="valid", method="fft")
+        - 2.0 * signal.correlate(r0, c0, mode="valid", method="fft")
+    )
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.sqrt(np.maximum(sq, 0.0) / n)
+
+
 def masked_ncc(ref: np.ndarray, clip: np.ndarray, min_overlap: int) -> tuple[np.ndarray, np.ndarray]:
     """Normalized cross-correlation at every 'valid' offset, using only samples valid in both."""
     mr = np.isfinite(ref).astype(float)
@@ -213,7 +231,7 @@ def match_trace(
             hi = min(hi, _floor_to_period(time_to, period))
         if hi < lo:
             continue
-        min_overlap = max(MIN_VALID_SAMPLES, round(MIN_OVERLAP_SEC / period), int(0.6 * valid_count))
+        min_overlap = max(MIN_VALID_SAMPLES, int(0.6 * valid_count))
         smooth_w = max(1, round(frame_sec / period))
         separation = round(SEPARATION_SEC / period)
         hp_w = max(3, round(HIGHPASS_SEC / period))
@@ -237,7 +255,10 @@ def match_trace(
             fz = _fisher(corr[good])
             stats += (good.sum(), fz.sum(), np.square(fz).sum())
             offsets = np.arange(len(corr))
-            for i in _pick(offsets, corr, separation, TOP_K):
+            # Both curves measure the same grid, so a true match also agrees in absolute level.
+            # The gate only excludes offsets that are clearly off; the significance uses them all.
+            plausible = np.where(masked_rmse(seg, clip_c) <= RMSE_GATE_HZ, corr, np.nan)
+            for i in _pick(offsets, plausible, separation, TOP_K):
                 window = seg[i : i + m]
                 both = np.isfinite(window) & np.isfinite(clip_c)
                 rmse = float(np.sqrt(np.mean((window[both] - clip_c[both]) ** 2)))

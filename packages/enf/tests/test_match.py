@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -123,3 +124,34 @@ def test_masked_ncc_equals_direct_computation():
         ok = np.isfinite(w) & np.isfinite(clip)
         assert n[off] == ok.sum()
         assert corr[off] == pytest.approx(np.corrcoef(w[ok], clip[ok])[0, 1], abs=1e-9)
+
+
+GB_SAMPLE = Path(__file__).resolve().parents[2] / "grid-refs" / "fixtures" / "sample"
+
+
+@pytest.mark.skipif(
+    not (GB_SAMPLE / "gb_neso" / "index.json").is_file(), reason="grid-refs sample fixture absent"
+)
+@pytest.mark.parametrize(("duration", "start_index"), [(600, 3 * 3600 + 17), (360, 20 * 3600 + 333)])
+def test_real_gb_reference_day(duration, start_index):
+    """Real 1 s GB grid frequency: a clip whose hum follows it is placed to the second."""
+    day = np.fromfile(next((GB_SAMPLE / "gb_neso").rglob("*.f32")), dtype="<f4").astype(float)
+    a = trace_of(synth.from_reference(day, 1.0, start_index, duration, seed=1))
+    m = match(a, GB_SAMPLE)
+    assert m.status == "matched"
+    best = m.candidates[0]
+    day0 = datetime.fromisoformat(next((GB_SAMPLE / "gb_neso").rglob("*.f32")).stem).replace(tzinfo=UTC)
+    expected = day0 + timedelta(seconds=start_index + float(a.track.times_sec[0]))
+    assert abs((best.start_utc - expected).total_seconds()) <= 1.0
+    assert best.rmse_hz < 0.005
+
+
+@pytest.mark.skipif(
+    not (GB_SAMPLE / "gb_neso" / "index.json").is_file(), reason="grid-refs sample fixture absent"
+)
+def test_real_gb_reference_short_clip_is_not_overclaimed():
+    day = np.fromfile(next((GB_SAMPLE / "gb_neso").rglob("*.f32")), dtype="<f4").astype(float)
+    a = trace_of(synth.from_reference(day, 1.0, 14 * 3600 + 901, 120, seed=2))
+    m = match(a, GB_SAMPLE)
+    assert m.status == "inconclusive"
+    assert m.candidates[0].confidence < 0.5
