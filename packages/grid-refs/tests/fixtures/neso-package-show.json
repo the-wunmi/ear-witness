@@ -1,0 +1,41 @@
+{
+ "success": true,
+ "result": {
+  "name": "system-frequency-data",
+  "license_title": "NESO Open Data Licence",
+  "resources": [
+   {
+    "id": "0cd6ff2e-62ca-4fbf-8417-18b3539530e6",
+    "name": "January 2014 - Historic Frequency Data",
+    "url": "https://api.neso.energy/dataset/cb1cc925-ecd8-4406-b021-3a3f368196e1/resource/0cd6ff2e-62ca-4fbf-8417-18b3539530e6/download/f-2014-1.csv",
+    "last_modified": "2023-03-24T15:08:11.628448",
+    "metadata_modified": "2023-03-24T15:08:10.927500",
+    "format": "CSV"
+   },
+   {
+    "id": "e1eb079f-abab-47c8-b59d-d558b3399796",
+    "name": "January 2020 - Historic Frequency Data",
+    "url": "https://api.neso.energy/dataset/cb1cc925-ecd8-4406-b021-3a3f368196e1/resource/e1eb079f-abab-47c8-b59d-d558b3399796/download/fnew-2020-1.zip",
+    "last_modified": "2020-06-11T10:56:50.039159",
+    "metadata_modified": "2023-02-09T03:40:39.308127",
+    "format": "CSV"
+   },
+   {
+    "id": "3d14640d-89e1-43bd-bf91-93d623493bc9",
+    "name": "September 2026 \u2013 Historic Frequency Data",
+    "url": "https://api.neso.energy/dataset/cb1cc925-ecd8-4406-b021-3a3f368196e1/resource/3d14640d-89e1-43bd-bf91-93d623493bc9/download/fnew-2026-9.csv",
+    "last_modified": "2026-10-08T09:50:06.192090",
+    "metadata_modified": "2026-10-08T09:50:05.232077",
+    "format": "CSV"
+   },
+   {
+    "id": "4175d58a-0247-46e2-8d4d-f32210f61887",
+    "name": "October 2026 \u2013 Historic Frequency Data",
+    "url": "https://api.neso.energy/dataset/cb1cc925-ecd8-4406-b021-3a3f368196e1/resource/4175d58a-0247-46e2-8d4d-f32210f61887/download/fnew-2026-10.csv",
+    "last_modified": "2026-11-10T16:14:01.915910",
+    "metadata_modified": "2026-11-10T16:14:00.981990",
+    "format": "CSV"
+   }
+  ]
+ }
+}

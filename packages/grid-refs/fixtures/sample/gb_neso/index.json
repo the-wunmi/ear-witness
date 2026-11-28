@@ -1,0 +1,21 @@
+{
+ "formatVersion": 1,
+ "source": "gb_neso",
+ "area": "Great Britain",
+ "nominalHz": 50,
+ "periodSec": 1,
+ "dtype": "float32le",
+ "title": "NESO historic system frequency (GB, 1 s)",
+ "url": "https://www.neso.energy/data-portal/system-frequency-data",
+ "license": "NESO Open Data Licence (https://www.neso.energy/data-portal/ngeso-open-licence)",
+ "updatedUtc": "2026-11-28T23:42:32Z",
+ "days": [
+  {
+   "date": "2026-10-15",
+   "file": "2026/2026-10-15.f32",
+   "samples": 86400,
+   "validRatio": 1.0,
+   "sha256": "f9b573f04cdd849084cfbda59628497404793d151ab96eb103a4f156f78f6722"
+  }
+ ]
+}

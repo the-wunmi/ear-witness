@@ -1,0 +1,39 @@
+[project]
+name = "ear-witness-grid-refs"
+version = "0.1.0"
+description = "Public grid-frequency reference ingesters for Ear Witness"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+  "numpy>=2.1",
+  "pandas>=2.2",
+  "py7zr>=0.22",
+]
+
+[project.scripts]
+gridrefs = "grid_refs.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "jsonschema>=4.23",
+  "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/grid_refs"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY", "SIM", "RUF"]
