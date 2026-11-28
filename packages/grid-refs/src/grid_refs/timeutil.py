@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import calendar
-from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 
 SECONDS_PER_DAY = 86400
@@ -22,14 +21,6 @@ def epoch_day(d: date) -> int:
 
 def from_epoch_day(n: int) -> date:
     return date(1970, 1, 1) + timedelta(days=int(n))
-
-
-def days_between(start: date, end: date) -> Iterator[date]:
-    """Inclusive range of calendar days."""
-    d = start
-    while d <= end:
-        yield d
-        d += timedelta(days=1)
 
 
 def month_key(d: date) -> str:
