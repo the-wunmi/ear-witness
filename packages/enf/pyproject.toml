@@ -1,0 +1,41 @@
+[project]
+name = "ear-witness-enf"
+version = "0.1.0"
+description = "Electrical Network Frequency (mains hum) forensic engine for Ear Witness"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+  "numpy>=2.1",
+  "scipy>=1.14",
+  "matplotlib>=3.9",
+]
+
+[project.scripts]
+enf = "ear_witness_enf.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "jsonschema>=4.23",
+  "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ear_witness_enf"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY", "SIM", "RUF"]
+# Line length is the formatter's job; it leaves long string literals alone.
+ignore = ["E501"]

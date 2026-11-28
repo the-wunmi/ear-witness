@@ -1,0 +1,125 @@
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+import pytest
+from conftest import REF_DAY0, write_refs
+
+from ear_witness_enf import synth
+from ear_witness_enf.analyze import analyze_signal, run_match
+from ear_witness_enf.matcher import masked_ncc
+
+
+def trace_of(s: synth.Synthetic):
+    a = analyze_signal(s.samples, s.rate, len(s.samples) / s.rate)
+    assert a.detected
+    return a
+
+
+def match(a, refs_dir, time_from=None, time_to=None):
+    t = a.track
+    return run_match(
+        t.times_sec, t.freq_hz, t.frame_sec, a.detected, a.grid.nominal_hz, refs_dir, time_from, time_to
+    )
+
+
+@pytest.mark.parametrize(("start_index", "seed"), [(86400 + 5 * 3600 + 1234, 3), (40_000, 4), (150_321, 5)])
+def test_clip_cut_from_reference_is_matched_to_the_second(reference_series, refs_dir, start_index, seed):
+    s = synth.from_reference(reference_series, 1.0, start_index, 300, seed=seed)
+    a = trace_of(s)
+    m = match(a, refs_dir)
+    assert m.status == "matched" and m.reason is None
+    best = m.candidates[0]
+    # The candidate time is aligned with the recording's first frame centre.
+    expected = REF_DAY0 + timedelta(seconds=start_index + float(a.track.times_sec[0]))
+    assert abs((best.start_utc - expected).total_seconds()) <= 1.0
+    assert best.correlation > 0.95
+    assert best.rmse_hz < 0.005
+    assert best.z >= 5
+    assert best.confidence >= 0.5
+    assert m.searched[0].offsets > 170_000
+    for other in m.candidates[1:]:
+        assert abs((other.start_utc - best.start_utc).total_seconds()) >= 300
+        assert other.confidence < best.confidence
+    overlay = m.overlay
+    assert overlay is not None and overlay.rank == 1
+    assert len(overlay.offsets_sec) == len(overlay.enf_hz) == len(overlay.ref_hz)
+
+
+def test_clip_from_elsewhere_is_inconclusive(refs_dir):
+    a = trace_of(synth.recording(300, 50, seed=123))
+    m = match(a, refs_dir)
+    assert m.status == "inconclusive"
+    assert m.reason == "weak_peak"
+    assert m.candidates and m.candidates[0].confidence < 0.5
+
+
+def test_time_hint_restricts_the_search(reference_series, refs_dir):
+    start_index = 86400 + 12 * 3600
+    a = trace_of(synth.from_reference(reference_series, 1.0, start_index, 300, seed=6))
+    truth = REF_DAY0 + timedelta(seconds=start_index)
+    m = match(a, refs_dir, truth - timedelta(hours=1), truth + timedelta(hours=1))
+    assert m.status == "matched"
+    assert m.searched[0].offsets <= 2 * 3600 + 1
+    for c in m.candidates:
+        assert truth - timedelta(hours=1) <= c.start_utc <= truth + timedelta(hours=1, seconds=10)
+    wrong = match(a, refs_dir, truth - timedelta(hours=6), truth - timedelta(hours=3))
+    assert wrong.status == "inconclusive"
+
+
+def test_time_hint_outside_coverage(reference_series, refs_dir):
+    a = trace_of(synth.from_reference(reference_series, 1.0, 10_000, 200, seed=7))
+    m = match(a, refs_dir, datetime(2025, 1, 1, tzinfo=UTC), datetime(2025, 1, 2, tzinfo=UTC))
+    assert (m.status, m.reason) == ("no_reference", "no_reference_in_range")
+
+
+def test_other_grid_has_no_reference(refs_dir):
+    a = trace_of(synth.recording(200, 60, seed=8))
+    m = match(a, refs_dir)
+    assert (m.status, m.reason, m.nominal_hz) == ("no_reference", "no_reference_for_grid", 60)
+
+
+def test_missing_reference_directory(tmp_path):
+    a = trace_of(synth.recording(200, 50, seed=9))
+    m = match(a, tmp_path / "absent")
+    assert (m.status, m.reason) == ("no_reference", "no_reference_for_grid")
+
+
+def test_short_clip_is_not_matched(refs_dir):
+    a = trace_of(synth.recording(50, 50, seed=10))
+    m = match(a, refs_dir)
+    assert (m.status, m.reason) == ("not_applicable", "clip_too_short")
+
+
+def test_no_enf_and_unknown_grid_are_not_applicable(refs_dir):
+    t = np.arange(10, dtype=float)
+    f = np.full(10, np.nan)
+    assert run_match(t, f, 8.0, False, None, refs_dir, None, None).reason == "grid_unknown"
+    assert run_match(t, f, 8.0, False, 50, refs_dir, None, None).reason == "no_enf"
+
+
+def test_reference_gaps_are_tolerated(tmp_path, reference_series):
+    series = reference_series.copy()
+    start_index = 86400 + 3 * 3600
+    series[start_index + 100 : start_index + 130] = np.nan  # 30 s missing inside the true window
+    series[: 86400 // 2] = np.nan  # half a day not yet published
+    refs = write_refs(tmp_path, series)
+    a = trace_of(synth.from_reference(reference_series, 1.0, start_index, 300, seed=11))
+    m = match(a, refs)
+    assert m.status == "matched"
+    expected = REF_DAY0 + timedelta(seconds=start_index + float(a.track.times_sec[0]))
+    assert abs((m.candidates[0].start_utc - expected).total_seconds()) <= 1.0
+    assert None in m.overlay.ref_hz
+
+
+def test_masked_ncc_equals_direct_computation():
+    rng = np.random.default_rng(0)
+    ref = rng.normal(size=400)
+    ref[50:60] = np.nan
+    clip = rng.normal(size=40)
+    clip[5] = np.nan
+    corr, n = masked_ncc(ref, clip, 10)
+    for off in (0, 45, 100, 360):
+        w = ref[off : off + 40]
+        ok = np.isfinite(w) & np.isfinite(clip)
+        assert n[off] == ok.sum()
+        assert corr[off] == pytest.approx(np.corrcoef(w[ok], clip[ok])[0, 1], abs=1e-9)
