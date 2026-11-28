@@ -2,7 +2,9 @@ import { CaseDetail, type AnalyzeResult } from '@ear-witness/contracts';
 
 const N = 120;
 const times = Array.from({ length: N }, (_, i) => 4 + i);
-const freq = times.map((t, i) => (i >= 50 && i < 54 ? null : 50 + 0.01 * Math.sin(t / 15) + (i >= 70 ? 0.02 : 0)));
+const freq = times.map((t, i) =>
+  i >= 50 && i < 54 ? null : 50 + 0.01 * Math.sin(t / 15) + (i >= 70 ? 0.02 : 0),
+);
 
 const harmonics = (f0: number, snr: number[]) =>
   snr.map((s, i) => ({ harmonic: i + 1, freqHz: f0 * (i + 1), snrDb: s }));
@@ -46,7 +48,14 @@ export function analysisFixture(detected = true): AnalyzeResult {
           timesSec: times,
           freqHz: freq,
           snrDb: times.map(() => 20),
-          stats: { meanHz: 50.004, stdHz: 0.009, minHz: 49.99, maxHz: 50.03, medianSnrDb: 20, validFrameRatio: 0.97 },
+          stats: {
+            meanHz: 50.004,
+            stdHz: 0.009,
+            minHz: 49.99,
+            maxHz: 50.03,
+            medianSnrDb: 20,
+            validFrameRatio: 0.97,
+          },
         }
       : {
           detected: false,
@@ -73,7 +82,15 @@ export function analysisFixture(detected = true): AnalyzeResult {
       ? {
           status: 'suspected_edits',
           discontinuities: [
-            { timeSec: 74, kind: 'frequency_jump', magnitudeHz: 0.02, phaseJumpRad: null, gapSec: null, zScore: 9.4, confidence: 0.91 },
+            {
+              timeSec: 74,
+              kind: 'frequency_jump',
+              magnitudeHz: 0.02,
+              phaseJumpRad: null,
+              gapSec: null,
+              zScore: 9.4,
+              confidence: 0.91,
+            },
           ],
           segments: [
             { startSec: 0, endSec: 74, meanHz: 50.001 },
@@ -90,8 +107,17 @@ export function analysisFixture(detected = true): AnalyzeResult {
           candidates: [],
           overlay: null,
         }
-      : { status: 'not_applicable', reason: 'no_enf', nominalHz: null, searched: [], candidates: [], overlay: null },
-    artifacts: [{ kind: 'spectrogram', file: 'spectrogram.png', mime: 'image/png', width: 1200, height: 500 }],
+      : {
+          status: 'not_applicable',
+          reason: 'no_enf',
+          nominalHz: null,
+          searched: [],
+          candidates: [],
+          overlay: null,
+        },
+    artifacts: [
+      { kind: 'spectrogram', file: 'spectrogram.png', mime: 'image/png', width: 1200, height: 500 },
+    ],
     timingMs: 812,
   };
 }
@@ -114,14 +140,78 @@ export function caseFixture(overrides: Partial<CaseDetail> = {}): CaseDetail {
     gridRequested: 'auto',
     timeHint: null,
     steps: [
-      { step: 'fetch', status: 'succeeded', startedAt: '2026-11-28T12:00:00.000Z', finishedAt: '2026-11-28T12:00:01.000Z', durationMs: 1000, detail: 'Uploaded file', error: null },
-      { step: 'extract', status: 'succeeded', startedAt: null, finishedAt: null, durationMs: 420, detail: null, error: null },
-      { step: 'analyze', status: 'succeeded', startedAt: null, finishedAt: null, durationMs: 812, detail: null, error: null },
-      { step: 'match', status: 'succeeded', startedAt: null, finishedAt: null, durationMs: 20, detail: null, error: null },
-      { step: 'verdict', status: 'succeeded', startedAt: null, finishedAt: null, durationMs: 3, detail: 'Template', error: null },
-      { step: 'render', status: 'succeeded', startedAt: null, finishedAt: null, durationMs: 9, detail: null, error: null },
-      { step: 'archive', status: 'skipped', startedAt: null, finishedAt: null, durationMs: null, detail: 'Box not enabled', error: null },
-      { step: 'notify', status: 'skipped', startedAt: null, finishedAt: null, durationMs: null, detail: 'Not requested', error: null },
+      {
+        step: 'fetch',
+        status: 'succeeded',
+        startedAt: '2026-11-28T12:00:00.000Z',
+        finishedAt: '2026-11-28T12:00:01.000Z',
+        durationMs: 1000,
+        detail: 'Uploaded file',
+        error: null,
+      },
+      {
+        step: 'extract',
+        status: 'succeeded',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: 420,
+        detail: null,
+        error: null,
+      },
+      {
+        step: 'analyze',
+        status: 'succeeded',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: 812,
+        detail: null,
+        error: null,
+      },
+      {
+        step: 'match',
+        status: 'succeeded',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: 20,
+        detail: null,
+        error: null,
+      },
+      {
+        step: 'verdict',
+        status: 'succeeded',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: 3,
+        detail: 'Template',
+        error: null,
+      },
+      {
+        step: 'render',
+        status: 'succeeded',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: 9,
+        detail: null,
+        error: null,
+      },
+      {
+        step: 'archive',
+        status: 'skipped',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: null,
+        detail: 'Box not enabled',
+        error: null,
+      },
+      {
+        step: 'notify',
+        status: 'skipped',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: null,
+        detail: 'Not requested',
+        error: null,
+      },
     ],
     media: {
       originalFilename: 'clip.mp4',
@@ -139,14 +229,25 @@ export function caseFixture(overrides: Partial<CaseDetail> = {}): CaseDetail {
       summary: 'The recording carries clear 50 Hz mains hum.',
       findings: [
         { topic: 'grid', statement: 'Recorded on a 50 Hz grid.', confidence: 'high' },
-        { topic: 'edits', statement: 'A frequency jump at 1:14 suggests a splice.', confidence: 'high' },
+        {
+          topic: 'edits',
+          statement: 'A frequency jump at 1:14 suggests a splice.',
+          confidence: 'high',
+        },
       ],
       caveats: ['ENF identifies a grid, not a place within it.'],
       source: 'template',
       model: null,
     },
     artifacts: [
-      { id: 'art_spec', kind: 'spectrogram', mime: 'image/png', sizeBytes: 1000, sha256: sha, url: `/api/cases/${SLUG}/artifacts/art_spec` },
+      {
+        id: 'art_spec',
+        kind: 'spectrogram',
+        mime: 'image/png',
+        sizeBytes: 1000,
+        sha256: sha,
+        url: `/api/cases/${SLUG}/artifacts/art_spec`,
+      },
     ],
     error: null,
   };

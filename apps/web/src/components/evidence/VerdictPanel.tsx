@@ -1,7 +1,12 @@
 import type { Verdict } from '@ear-witness/contracts';
 import { ConfidenceChip } from '../bits';
 
-const TOPIC_LABEL = { grid: 'Grid', edits: 'Edits', time: 'Time', quality: 'Signal quality' } as const;
+const TOPIC_LABEL = {
+  grid: 'Grid',
+  edits: 'Edits',
+  time: 'Time',
+  quality: 'Signal quality',
+} as const;
 
 export function VerdictPanel({ verdict }: { verdict: Verdict }) {
   return (

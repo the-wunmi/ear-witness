@@ -8,7 +8,8 @@ import { fmtBytes, fmtDuration, localInputToIso } from '../lib/format';
 
 type Mode = 'url' | 'upload';
 
-const MEDIA_ACCEPT = 'audio/*,video/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.mp4,.mov,.mkv,.webm,.avi';
+const MEDIA_ACCEPT =
+  'audio/*,video/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.mp4,.mov,.mkv,.webm,.avi';
 
 export function isHttpUrl(value: string): boolean {
   try {
@@ -26,7 +27,15 @@ interface Props {
 export function SubmitForm({ config }: Props) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const ids = { url: useId(), file: useId(), title: useId(), grid: useId(), from: useId(), to: useId(), notify: useId() };
+  const ids = {
+    url: useId(),
+    file: useId(),
+    title: useId(),
+    grid: useId(),
+    from: useId(),
+    to: useId(),
+    notify: useId(),
+  };
 
   const [mode, setMode] = useState<Mode>('url');
   const [url, setUrl] = useState('');
@@ -55,7 +64,13 @@ export function SubmitForm({ config }: Props) {
       setProgress(0);
       return uploadCase(
         file,
-        { title: trimmedTitle, grid, timeHintFrom: timeHint?.from, timeHintTo: timeHint?.to, notify },
+        {
+          title: trimmedTitle,
+          grid,
+          timeHintFrom: timeHint?.from,
+          timeHintTo: timeHint?.to,
+          notify,
+        },
         setProgress,
       );
     },
@@ -73,13 +88,15 @@ export function SubmitForm({ config }: Props) {
       if (!isHttpUrl(url)) return 'The link must start with http:// or https://.';
     } else {
       if (!file) return 'Choose or drop a recording to upload.';
-      if (maxBytes && file.size > maxBytes) return `That file is ${fmtBytes(file.size)}; this station accepts up to ${fmtBytes(maxBytes)}.`;
+      if (maxBytes && file.size > maxBytes)
+        return `That file is ${fmtBytes(file.size)}; this station accepts up to ${fmtBytes(maxBytes)}.`;
     }
     if ((from && !to) || (!from && to)) return 'Give both ends of the time window, or neither.';
     if (from && to) {
       const a = localInputToIso(from);
       const b = localInputToIso(to);
-      if (!a || !b || Date.parse(a) >= Date.parse(b)) return 'The time window must start before it ends.';
+      if (!a || !b || Date.parse(a) >= Date.parse(b))
+        return 'The time window must start before it ends.';
     }
     return null;
   };
@@ -106,7 +123,12 @@ export function SubmitForm({ config }: Props) {
   const apify = config?.connectors.apify ?? false;
 
   return (
-    <form className="intake" onSubmit={onSubmit} noValidate aria-describedby={shownError ? 'intake-error' : undefined}>
+    <form
+      className="intake"
+      onSubmit={onSubmit}
+      noValidate
+      aria-describedby={shownError ? 'intake-error' : undefined}
+    >
       <div className="intake__tabs" role="tablist" aria-label="How to provide the recording">
         {(['url', 'upload'] as const).map((m) => (
           <button
@@ -184,7 +206,9 @@ export function SubmitForm({ config }: Props) {
             {file ? (
               <>
                 <span className="drop__name">{file.name}</span>
-                <span className="drop__meta">{fmtBytes(file.size)} · choose another file to replace it</span>
+                <span className="drop__meta">
+                  {fmtBytes(file.size)} · choose another file to replace it
+                </span>
               </>
             ) : (
               <>
@@ -246,18 +270,40 @@ export function SubmitForm({ config }: Props) {
               <label htmlFor={ids.from} className="sr-only">
                 From
               </label>
-              <input id={ids.from} type="datetime-local" className="field__input" value={from} onChange={(e) => setFrom(e.target.value)} disabled={busy} />
+              <input
+                id={ids.from}
+                type="datetime-local"
+                className="field__input"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+                disabled={busy}
+              />
               <span aria-hidden="true">→</span>
               <label htmlFor={ids.to} className="sr-only">
                 To
               </label>
-              <input id={ids.to} type="datetime-local" className="field__input" value={to} onChange={(e) => setTo(e.target.value)} disabled={busy} />
+              <input
+                id={ids.to}
+                type="datetime-local"
+                className="field__input"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+                disabled={busy}
+              />
             </div>
-            <p className="field__hint">Your local time; sent as UTC. Leave empty to search every archive on the station.</p>
+            <p className="field__hint">
+              Your local time; sent as UTC. Leave empty to search every archive on the station.
+            </p>
           </fieldset>
           {config?.connectors.pushover && (
             <label htmlFor={ids.notify} className="check">
-              <input id={ids.notify} type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={busy} />
+              <input
+                id={ids.notify}
+                type="checkbox"
+                checked={notify}
+                onChange={(e) => setNotify(e.target.checked)}
+                disabled={busy}
+              />
               Send a Pushover notification when the case finishes
             </label>
           )}

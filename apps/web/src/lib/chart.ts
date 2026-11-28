@@ -26,7 +26,12 @@ export function tickDigits(ticks: number[]): number {
 }
 
 /** SVG path through the points; null values break the line instead of interpolating across gaps. */
-export function linePath(xs: readonly number[], ys: readonly (number | null)[], sx: Scale, sy: Scale): string {
+export function linePath(
+  xs: readonly number[],
+  ys: readonly (number | null)[],
+  sx: Scale,
+  sy: Scale,
+): string {
   let d = '';
   let pen = false;
   const n = Math.min(xs.length, ys.length);
@@ -64,7 +69,9 @@ export function bandPath(
   if (cur.length) runs.push(cur);
   return runs
     .map((run) => {
-      const top = run.map((i) => `${sx(xs[i] ?? 0).toFixed(2)},${sy((ys[i] ?? 0) + halfWidth).toFixed(2)}`);
+      const top = run.map(
+        (i) => `${sx(xs[i] ?? 0).toFixed(2)},${sy((ys[i] ?? 0) + halfWidth).toFixed(2)}`,
+      );
       const bottom = run
         .slice()
         .reverse()
@@ -88,7 +95,11 @@ export function nearestIndex(xs: readonly number[], x: number): number {
 }
 
 /** y-domain over all finite values, padded, never narrower than `minSpan`. */
-export function yDomain(series: readonly (readonly (number | null)[])[], pad: number, minSpan: number): [number, number] {
+export function yDomain(
+  series: readonly (readonly (number | null)[])[],
+  pad: number,
+  minSpan: number,
+): [number, number] {
   let lo = Infinity;
   let hi = -Infinity;
   for (const s of series)

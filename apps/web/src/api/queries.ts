@@ -17,7 +17,8 @@ export function useReferences() {
     queryKey: queryKeys.references,
     queryFn: api.references,
     staleTime: 30_000,
-    refetchInterval: (q) => (q.state.data?.sources.some((s) => s.status === 'syncing') ? 5_000 : 60_000),
+    refetchInterval: (q) =>
+      q.state.data?.sources.some((s) => s.status === 'syncing') ? 5_000 : 60_000,
   });
 }
 

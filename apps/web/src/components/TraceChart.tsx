@@ -1,5 +1,22 @@
-import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { bandPath, linePath, linearScale, nearestIndex, niceTicks, tickDigits, yDomain } from '../lib/chart';
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
+import {
+  bandPath,
+  linePath,
+  linearScale,
+  nearestIndex,
+  niceTicks,
+  tickDigits,
+  yDomain,
+} from '../lib/chart';
 import { useElementWidth } from '../hooks/useElementWidth';
 
 export interface ChartSeries {
@@ -124,12 +141,15 @@ export function TraceChart({
               {s.label}
             </span>
           ))}
-          {series.some((s) => s.band) && <span className="legend legend--band">±1σ frame error</span>}
+          {series.some((s) => s.band) && (
+            <span className="legend legend--band">±1σ frame error</span>
+          )}
           {markers.length > 0 && <span className="legend legend--marker">Probable edit</span>}
         </span>
       </figcaption>
       <p id={descId} className="sr-only">
-        {description} Use the left and right arrow keys to step through values; hold Shift to move ten at a time.
+        {description} Use the left and right arrow keys to step through values; hold Shift to move
+        ten at a time.
       </p>
       <div className="chart__readout" id={readoutId} aria-live="polite">
         {cursorX !== null && cursor !== null ? (
@@ -195,7 +215,9 @@ export function TraceChart({
           {markers.map((m) => (
             <g key={m.id} className="chart__marker">
               <line x1={geom.sx(m.x)} x2={geom.sx(m.x)} y1={M.top} y2={M.top + innerH} />
-              <path d={`M${geom.sx(m.x) - 5},${M.top - 2}L${geom.sx(m.x) + 5},${M.top - 2}L${geom.sx(m.x)},${M.top + 6}Z`} />
+              <path
+                d={`M${geom.sx(m.x) - 5},${M.top - 2}L${geom.sx(m.x) + 5},${M.top - 2}L${geom.sx(m.x)},${M.top + 6}Z`}
+              />
               <title>{m.label}</title>
             </g>
           ))}
@@ -205,7 +227,13 @@ export function TraceChart({
               {series.map((s) => {
                 const v = s.values[cursor];
                 return v === null || v === undefined ? null : (
-                  <circle key={s.key} cx={geom.sx(cursorX)} cy={geom.sy(v)} r={3.5} className={`dot--${s.tone}`} />
+                  <circle
+                    key={s.key}
+                    cx={geom.sx(cursorX)}
+                    cy={geom.sy(v)}
+                    r={3.5}
+                    className={`dot--${s.tone}`}
+                  />
                 );
               })}
             </g>

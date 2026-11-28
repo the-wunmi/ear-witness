@@ -55,8 +55,9 @@ export function StationPanel() {
         </div>
       </header>
       <p className="prose muted">
-        Time matching compares a recording against public per-second grid frequency logs kept on this station's disk.
-        Operators publish them days to weeks after the fact, so very recent recordings cannot be timed yet.
+        Time matching compares a recording against public per-second grid frequency logs kept on
+        this station's disk. Operators publish them days to weeks after the fact, so very recent
+        recordings cannot be timed yet.
       </p>
       {q.isPending && <p className="muted">Reading station status…</p>}
       {q.isError && <p className="intake__error">Station status is unavailable right now.</p>}
@@ -74,14 +75,16 @@ export function StationPanel() {
                 </ul>
               ) : (
                 <p className="muted station__none">
-                  No {hz} Hz archive on this station. {hz} Hz recordings still get a grid result and edit check, but
-                  cannot be placed in time.
+                  No {hz} Hz archive on this station. {hz} Hz recordings still get a grid result and
+                  edit check, but cannot be placed in time.
                 </p>
               )}
             </div>
           );
         })}
-      {q.data?.nextSyncAt && <p className="station__next muted">Next scheduled sync {fmtUtc(q.data.nextSyncAt)}</p>}
+      {q.data?.nextSyncAt && (
+        <p className="station__next muted">Next scheduled sync {fmtUtc(q.data.nextSyncAt)}</p>
+      )}
     </section>
   );
 }

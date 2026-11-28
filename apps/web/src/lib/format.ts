@@ -28,7 +28,9 @@ export function fmtClock(sec: number, withTenths = false): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const rest = s % 60;
-  const secStr = withTenths ? rest.toFixed(1).padStart(4, '0') : String(Math.floor(rest)).padStart(2, '0');
+  const secStr = withTenths
+    ? rest.toFixed(1).padStart(4, '0')
+    : String(Math.floor(rest)).padStart(2, '0');
   const body = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${secStr}` : `${m}:${secStr}`;
   return neg ? `-${body}` : body;
 }

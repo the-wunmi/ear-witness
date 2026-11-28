@@ -40,14 +40,25 @@ export function CasesPage() {
           {items.map((c) => (
             <li key={c.slug}>
               <Link to={`/cases/${c.slug}`} className="register__row">
-                <span className={`register__grid ${c.gridHz === null ? 'register__grid--none' : ''}`}>
-                  {c.gridHz ? `${c.gridHz}` : c.enfDetected === false ? 'none' : '··'}
+                <span
+                  className={`register__grid ${c.gridHz === null ? 'register__grid--none' : ''}`}
+                >
+                  {c.gridHz
+                    ? `${c.gridHz}`
+                    : c.enfDetected === false
+                      ? 'no'
+                      : c.status === 'failed'
+                        ? '—'
+                        : '··'}
                   <small>{c.gridHz ? 'Hz' : c.enfDetected === false ? 'ENF' : ''}</small>
                 </span>
                 <span className="register__main">
                   <span className="register__title">{c.title}</span>
                   <span className="register__headline">
-                    {c.headline ?? (c.status === 'failed' ? 'Analysis stopped before a result' : 'Analysis in progress')}
+                    {c.headline ??
+                      (c.status === 'failed'
+                        ? 'Analysis stopped before a result'
+                        : 'Analysis in progress')}
                   </span>
                 </span>
                 <span className="register__meta">

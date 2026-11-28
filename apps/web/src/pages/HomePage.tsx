@@ -17,7 +17,8 @@ const CAN = [
   {
     k: 'Time',
     can: 'Rank candidate recording times by sliding the hum curve along public grid logs, with match scores.',
-    cannot: 'Time recordings from grids with no open archive, or ones newer than the latest published log.',
+    cannot:
+      'Time recordings from grids with no open archive, or ones newer than the latest published log.',
   },
 ];
 
@@ -37,10 +38,10 @@ export function HomePage() {
             <span> Ear Witness listens for it.</span>
           </h1>
           <p className="hero__lede">
-            Power grids hum at 50 or 60 Hz, and that frequency drifts by a few thousandths of a hertz from moment to
-            moment, identically across the whole grid. Microphones pick it up. Paste a link or upload a recording, and
-            Ear Witness extracts that hum to check which grid it came from, whether it was cut, and when it may have been
-            made.
+            Power grids hum at 50 or 60 Hz, and that frequency drifts by a few thousandths of a
+            hertz from moment to moment, identically across the whole grid. Microphones pick it up.
+            Paste a link or upload a recording, and Ear Witness extracts that hum to check which
+            grid it came from, whether it was cut, and when it may have been made.
           </p>
         </div>
         <div className="hero__form">
@@ -69,9 +70,9 @@ export function HomePage() {
           ))}
         </div>
         <p className="explainer__note">
-          Many recordings carry no hum at all: phones outdoors on battery, calls through noise suppression, heavily
-          compressed uploads. Ear Witness says <strong>No ENF detected</strong> and explains why, rather than guessing. A
-          missing hum is not evidence of fakery.
+          Many recordings carry no hum at all: phones outdoors on battery, calls through noise
+          suppression, heavily compressed uploads. Ear Witness says <strong>No ENF detected</strong>{' '}
+          and explains why, rather than guessing. A missing hum is not evidence of fakery.
         </p>
       </section>
 

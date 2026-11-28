@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
 /** Tracks an element's content width with ResizeObserver; `fallback` is used until measured. */
-export function useElementWidth<T extends HTMLElement>(fallback: number): [RefObject<T | null>, number] {
+export function useElementWidth<T extends HTMLElement>(
+  fallback: number,
+): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(fallback);
   useEffect(() => {

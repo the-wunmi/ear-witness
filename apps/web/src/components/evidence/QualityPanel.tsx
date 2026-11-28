@@ -5,7 +5,7 @@ import { fmtBytes, fmtDb, fmtDuration, fmtMilliHz, fmtPct } from '../../lib/form
 
 export function QualityPanel({ quality, media }: { quality: Quality; media: Media | null }) {
   return (
-    <Panel id="quality" label="05 · Instrument" title="Signal quality and source">
+    <Panel id="quality" label="Instrument" title="Signal quality and source">
       <div className={`meter meter--${quality.rating}`}>
         <span className="meter__label">Hum quality</span>
         <span className="meter__track" aria-hidden="true">

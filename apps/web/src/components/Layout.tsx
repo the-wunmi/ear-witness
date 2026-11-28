@@ -17,13 +17,11 @@ function Wordmark() {
 export function Layout() {
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
-  const first = useRef(true);
+  const lastPath = useRef(location.pathname);
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    if (lastPath.current === location.pathname) return;
+    lastPath.current = location.pathname;
     window.scrollTo(0, 0);
     mainRef.current?.focus();
   }, [location.pathname]);
@@ -55,8 +53,8 @@ export function Layout() {
       </main>
       <footer className="footer">
         <p>
-          Ear Witness measures mains hum. It identifies a power grid, not a place within it, and its time matches are
-          candidates, not proof.
+          Ear Witness measures mains hum. It identifies a power grid, not a place within it, and its
+          time matches are candidates, not proof.
         </p>
       </footer>
     </div>

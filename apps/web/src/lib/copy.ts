@@ -72,7 +72,8 @@ export const MATCH_REASONS: Record<MatchReason, string> = {
   not_requested: 'Matching was not requested for this case.',
   no_enf: 'There is no hum trace to compare against the grid.',
   grid_unknown: 'The grid could not be determined, so there is no reference to compare with.',
-  clip_too_short: 'The usable hum trace is too short to place in time; at least a minute of clean hum is needed.',
+  clip_too_short:
+    'The usable hum trace is too short to place in time; at least a minute of clean hum is needed.',
   no_reference_for_grid:
     'This station holds no public frequency archive for this grid yet. Open per-second archives exist mainly for 50 Hz grids (Great Britain, the Nordics).',
   no_reference_in_range:
@@ -96,15 +97,49 @@ export const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
 };
 
 /** Friendly framing for case failure codes produced by the pipeline. */
-export const FAILURE_CODES: Record<string, string> = {
-  unsupported_url:
-    'This link is not a direct audio or video file, and no media-fetching connector is enabled on this station. Download the recording and upload it instead.',
-  no_audio: 'The file has no audio track, so there is nothing to listen to.',
-  too_short: 'The recording is too short for the hum to be traced.',
-  blocked_url: 'That address points to a private or reserved network and was refused.',
-  ssrf_blocked: 'That address points to a private or reserved network and was refused.',
-  too_large: 'The recording is larger than this station accepts.',
-  too_long: 'The recording is longer than this station analyses.',
-  fetch_failed: 'The recording could not be downloaded from that address.',
-  timeout: 'The step took longer than its time limit.',
+export const FAILURE_CODES: Record<string, { title: string; body: string }> = {
+  unsupported_url: {
+    title: 'Not a direct media link',
+    body: 'This link is not an audio or video file, and no media-fetching connector is enabled on this station. Download the recording and upload it instead.',
+  },
+  no_audio: {
+    title: 'No audio track',
+    body: 'The file has no audio track, so there is nothing to listen to.',
+  },
+  too_short: {
+    title: 'Too short to analyse',
+    body: 'The recording is too short for the hum to be traced.',
+  },
+  url_blocked: {
+    title: 'Address refused',
+    body: 'That address points to a private or reserved network, which this station never connects to.',
+  },
+  unsupported_media: {
+    title: 'Not a recording',
+    body: 'The file is not an audio or video format this station can read.',
+  },
+  payload_too_large: {
+    title: 'Recording too large',
+    body: 'The recording is larger than this station accepts.',
+  },
+  apify_no_media: {
+    title: 'No media found at that page',
+    body: 'The media-fetching connector visited the page but found no downloadable audio or video.',
+  },
+  fetch_failed: {
+    title: 'Download failed',
+    body: 'The recording could not be downloaded from that address.',
+  },
+  fetch_timeout: {
+    title: 'Download timed out',
+    body: 'The recording took longer to download than this station allows.',
+  },
+  extract_timeout: {
+    title: 'Decoding timed out',
+    body: 'Decoding the audio took longer than this station allows.',
+  },
+  unsupported_audio: {
+    title: 'Audio could not be analysed',
+    body: 'The decoded audio is not in a form the analysis engine can read.',
+  },
 };

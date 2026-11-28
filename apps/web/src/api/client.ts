@@ -15,7 +15,13 @@ export class ApiRequestError extends Error {
   readonly details: unknown;
   readonly requestId: string | null;
 
-  constructor(status: number, code: string, message: string, details?: unknown, requestId?: string | null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: unknown,
+    requestId?: string | null,
+  ) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
@@ -81,7 +87,12 @@ export const api = {
   config: () => request(PublicConfig, '/api/config', 'configuration'),
   references: () => request(ReferencesResponse, '/api/references', 'reference status'),
   getCase: (slug: string, signal?: AbortSignal) =>
-    request(CaseDetail, `/api/cases/${encodeURIComponent(slug)}`, 'case', signal ? { signal } : undefined),
+    request(
+      CaseDetail,
+      `/api/cases/${encodeURIComponent(slug)}`,
+      'case',
+      signal ? { signal } : undefined,
+    ),
   listCases: (cursor: string | null, limit = 20) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (cursor) qs.set('cursor', cursor);
@@ -161,13 +172,16 @@ export function describeError(err: unknown): string {
     if (err.code === 'validation_failed' && Array.isArray(err.details)) {
       const first = err.details[0] as { message?: unknown; path?: unknown } | undefined;
       if (first && typeof first.message === 'string') {
-        const path = Array.isArray(first.path) && first.path.length > 0 ? `${first.path.join('.')}: ` : '';
+        const path =
+          Array.isArray(first.path) && first.path.length > 0 ? `${first.path.join('.')}: ` : '';
         return `${path}${first.message}`;
       }
     }
-    if (err.code === 'rate_limited') return 'Too many requests from this address. Wait a little and try again.';
+    if (err.code === 'rate_limited')
+      return 'Too many requests from this address. Wait a little and try again.';
     if (err.code === 'payload_too_large') return 'That file is larger than this station accepts.';
-    if (err.code === 'unsupported_media') return 'That file type is not an audio or video recording this station can read.';
+    if (err.code === 'unsupported_media')
+      return 'That file type is not an audio or video recording this station can read.';
     return err.message;
   }
   if (err instanceof Error) return err.message;

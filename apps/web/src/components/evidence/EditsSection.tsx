@@ -5,7 +5,8 @@ import { fmtClock, fmtMilliHz, fmtNum, fmtPct } from '../../lib/format';
 
 function magnitude(d: Edits['discontinuities'][number]): string {
   if (d.kind === 'frequency_jump') return fmtMilliHz(d.magnitudeHz);
-  if (d.kind === 'phase_jump') return d.phaseJumpRad === null ? '—' : `${fmtNum((d.phaseJumpRad * 180) / Math.PI, 0)}°`;
+  if (d.kind === 'phase_jump')
+    return d.phaseJumpRad === null ? '—' : `${fmtNum((d.phaseJumpRad * 180) / Math.PI, 0)}°`;
   return d.gapSec === null ? '—' : `${fmtNum(d.gapSec, 1)} s`;
 }
 
@@ -13,22 +14,29 @@ export function EditsSection({ edits }: { edits: Edits }) {
   return (
     <Panel
       id="edits"
-      label="03 · Edits"
+      label="Edits"
       title={EDITS_STATUS[edits.status]}
       className={edits.status === 'suspected_edits' ? 'panel--alert' : ''}
     >
+      {edits.status === 'not_assessed' && (
+        <p className="prose">
+          Edit detection follows the hum trace from moment to moment, so it needs a readable trace.
+          Without one, this recording can be neither flagged nor cleared.
+        </p>
+      )}
       {edits.status === 'no_edits_found' && (
         <p className="prose">
-          The hum trace runs continuously with no jumps beyond its own noise. That is consistent with an unedited
-          recording, but it is absence of evidence: a careful edit at a quiet moment, or one that re-recorded the hum,
-          can leave no mark.
+          The hum trace runs continuously with no jumps beyond its own noise. That is consistent
+          with an unedited recording, but it is absence of evidence: a careful edit at a quiet
+          moment, or one that re-recorded the hum, can leave no mark.
         </p>
       )}
       {edits.status === 'suspected_edits' && (
         <p className="prose">
-          Mains frequency changes smoothly. An abrupt step in frequency or phase, or a hole in otherwise steady hum,
-          is what a cut or splice tends to leave behind. Each marker is shown on the trace above. Check them against
-          the picture and sound: some can come from gain changes or interference.
+          Mains frequency changes smoothly. An abrupt step in frequency or phase, or a hole in
+          otherwise steady hum, is what a cut or splice tends to leave behind. Each marker is shown
+          on the trace above. Check them against the picture and sound: some can come from gain
+          changes or interference.
         </p>
       )}
       {edits.discontinuities.length > 0 && (

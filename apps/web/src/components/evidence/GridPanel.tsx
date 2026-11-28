@@ -15,12 +15,18 @@ function SnrBars({ grid }: { grid: GridResult }) {
             <p className="snr__label">
               {c.nominalHz} Hz family <span>{fmtDb(c.combinedSnrDb)} combined</span>
             </p>
-            <ul className="snr__bars" aria-label={`Hum strength at ${c.nominalHz} Hz and its harmonics`}>
+            <ul
+              className="snr__bars"
+              aria-label={`Hum strength at ${c.nominalHz} Hz and its harmonics`}
+            >
               {c.harmonics.map((h) => (
                 <li key={h.harmonic}>
                   <span className="snr__freq">{Math.round(h.freqHz)} Hz</span>
                   <span className="snr__track" aria-hidden="true">
-                    <span className="snr__fill" style={{ width: `${Math.max(0, Math.min(100, (h.snrDb / max) * 100))}%` }} />
+                    <span
+                      className="snr__fill"
+                      style={{ width: `${Math.max(0, Math.min(100, (h.snrDb / max) * 100))}%` }}
+                    />
                   </span>
                   <span className="snr__val">{fmtDb(h.snrDb)}</span>
                 </li>
@@ -36,7 +42,7 @@ function SnrBars({ grid }: { grid: GridResult }) {
 export function GridPanel({ grid }: { grid: GridResult }) {
   const hz = grid.nominalHz;
   return (
-    <Panel id="grid" label="01 · Grid" title="Which power grid">
+    <Panel id="grid" label="Grid" title="Which power grid">
       <div className="gridbadge">
         <div className={`gridbadge__value ${hz === null ? 'gridbadge__value--none' : ''}`}>
           {hz === null ? 'Undetermined' : `${hz} Hz`}

@@ -15,8 +15,8 @@ export function NoEnfPanel({ reason }: { reason: NoEnfReason | null }) {
       </h2>
       <p className="prose">{copy.body}</p>
       <p className="prose muted">
-        Ear Witness reports this instead of guessing. Without a hum trace there is nothing to check for edits or to
-        place in time, so those sections are marked as not assessed.
+        Ear Witness reports this instead of guessing. Without a hum trace there is nothing to check
+        for edits or to place in time, so those sections are marked as not assessed.
       </p>
     </section>
   );
@@ -27,18 +27,21 @@ export function FailurePanel({ error, steps }: { error: CaseError | null; steps:
   const explanation = error ? FAILURE_CODES[error.code] : undefined;
   return (
     <section className="failure" aria-labelledby="failure-h" role="alert">
-      <p className="panel__label">Case stopped{failedStep ? ` at ${STEP_LABELS[failedStep].title.toLowerCase()}` : ''}</p>
+      <p className="panel__label">
+        Case stopped{failedStep ? ` at ${STEP_LABELS[failedStep].title.toLowerCase()}` : ''}
+      </p>
       <h2 id="failure-h" className="failure__title">
-        {explanation ?? 'The analysis could not finish'}
+        {explanation?.title ?? 'The analysis could not finish'}
       </h2>
+      {explanation && <p className="prose">{explanation.body}</p>}
       {error && (
         <p className="failure__detail">
           <code>{error.code}</code> {error.message}
         </p>
       )}
       <p className="prose muted">
-        Nothing was concluded about the recording. You can <Link to="/">open a new case</Link> with a different link
-        or upload the file directly.
+        Nothing was concluded about the recording. You can <Link to="/">open a new case</Link> with
+        a different link or upload the file directly.
       </p>
     </section>
   );

@@ -113,6 +113,9 @@ code,
 
 main {
   flex: 1;
+}
+main:focus,
+main:focus-visible {
   outline: none;
 }
 
@@ -336,16 +339,18 @@ main {
 .readouts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 1px;
+  gap: 0;
   margin: 16px 0 0;
-  background: var(--line);
+  background: var(--bg-2);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
 }
 .readout {
   padding: 10px 12px;
-  background: var(--bg-2);
+  box-shadow:
+    1px 0 0 var(--line),
+    0 1px 0 var(--line);
 }
 .readout dt {
   font-family: var(--mono);
@@ -873,12 +878,11 @@ fieldset.field {
   fill: none;
   stroke: var(--phos);
   stroke-width: 2;
-  stroke-dasharray: 8 6;
-  animation: dash 0.9s linear infinite;
+  animation: wave 0.8s linear infinite;
 }
-@keyframes dash {
+@keyframes wave {
   to {
-    stroke-dashoffset: -28;
+    transform: translateX(-30px);
   }
 }
 
@@ -1422,9 +1426,7 @@ fieldset.field {
 }
 .meter__track {
   height: 10px;
-  background:
-    repeating-linear-gradient(90deg, transparent 0 9%, var(--bg) 9% 10%),
-    var(--line);
+  background: repeating-linear-gradient(90deg, transparent 0 9%, var(--bg) 9% 10%), var(--line);
   border-radius: 2px;
   overflow: hidden;
 }

@@ -8,7 +8,9 @@ import { fmtClock, fmtDb, fmtHz, fmtMilliHz, fmtPct } from '../../lib/format';
 export function EnfSection({ analysis }: { analysis: AnalyzeResult }) {
   const { enf, quality, edits } = analysis;
   const series = useMemo<ChartSeries[]>(
-    () => [{ key: 'enf', label: 'ENF', values: enf.freqHz, tone: 'signal', band: quality.frameErrorHz }],
+    () => [
+      { key: 'enf', label: 'ENF', values: enf.freqHz, tone: 'signal', band: quality.frameErrorHz },
+    ],
     [enf.freqHz, quality.frameErrorHz],
   );
   const markers = useMemo<ChartMarker[]>(
@@ -22,7 +24,7 @@ export function EnfSection({ analysis }: { analysis: AnalyzeResult }) {
   );
   const s = enf.stats;
   return (
-    <Panel id="enf" label="02 · Trace" title="Mains frequency over the recording">
+    <Panel id="enf" label="Trace" title="Mains frequency over the recording">
       <TraceChart
         title="Electrical network frequency"
         description={`Estimated mains frequency from ${enf.timesSec.length} frames of ${enf.frameSec} s every ${enf.hopSec} s, using harmonics ${enf.harmonicsUsed.join(', ')}. Breaks in the line are frames too noisy to read. ${edits.discontinuities.length} probable edit markers.`}
@@ -35,7 +37,9 @@ export function EnfSection({ analysis }: { analysis: AnalyzeResult }) {
         minYSpan={0.02}
         readout={(i) => {
           const snr = enf.snrDb[i];
-          return snr === undefined ? null : <span className="readout--muted">SNR {fmtDb(snr)}</span>;
+          return snr === undefined ? null : (
+            <span className="readout--muted">SNR {fmtDb(snr)}</span>
+          );
         }}
       />
       {s && (

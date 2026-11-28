@@ -56,7 +56,11 @@ export function Panel({
   );
 }
 
-export function Readouts({ items }: { items: { label: string; value: ReactNode; hint?: string }[] }) {
+export function Readouts({
+  items,
+}: {
+  items: { label: string; value: ReactNode; hint?: string }[];
+}) {
   return (
     <dl className="readouts">
       {items.map((it) => (
@@ -86,7 +90,11 @@ export function CopyLinkButton({ url }: { url: string }) {
   return (
     <button type="button" className="btn btn--ghost" onClick={() => void copy()}>
       <span aria-live="polite">
-        {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy failed: use the address bar' : 'Copy case link'}
+        {state === 'copied'
+          ? 'Link copied'
+          : state === 'failed'
+            ? 'Copy failed: use the address bar'
+            : 'Copy case link'}
       </span>
     </button>
   );
@@ -96,7 +104,7 @@ export function Spinner({ label }: { label: string }) {
   return (
     <div className="spinner" role="status">
       <svg viewBox="0 0 120 24" aria-hidden="true" className="spinner__wave">
-        <path d="M0 12 Q 7.5 0 15 12 T 30 12 T 45 12 T 60 12 T 75 12 T 90 12 T 105 12 T 120 12" />
+        <path d="M0 12 Q 7.5 2 15 12 T 30 12 T 45 12 T 60 12 T 75 12 T 90 12 T 105 12 T 120 12 T 135 12 T 150 12" />
       </svg>
       <span>{label}</span>
     </div>

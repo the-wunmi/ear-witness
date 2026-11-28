@@ -1,12 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { bandPath, linePath, linearScale, nearestIndex, niceTicks, yDomain } from '../src/lib/chart';
-import { addSecondsIso, fmtBytes, fmtClock, fmtHz, fmtUtc, localInputToIso } from '../src/lib/format';
+import {
+  bandPath,
+  linePath,
+  linearScale,
+  nearestIndex,
+  niceTicks,
+  yDomain,
+} from '../src/lib/chart';
+import {
+  addSecondsIso,
+  fmtBytes,
+  fmtClock,
+  fmtHz,
+  fmtUtc,
+  localInputToIso,
+} from '../src/lib/format';
 
 const id = linearScale(0, 1, 0, 1);
 
 describe('chart helpers', () => {
   it('breaks the line at null values instead of bridging gaps', () => {
-    expect(linePath([0, 1, 2, 3, 4], [1, 2, null, 3, 4], id, id)).toBe('M0.00,1.00L1.00,2.00M3.00,3.00L4.00,4.00');
+    expect(linePath([0, 1, 2, 3, 4], [1, 2, null, 3, 4], id, id)).toBe(
+      'M0.00,1.00L1.00,2.00M3.00,3.00L4.00,4.00',
+    );
   });
 
   it('draws one closed band per contiguous run', () => {

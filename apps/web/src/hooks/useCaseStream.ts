@@ -26,7 +26,8 @@ export function useCaseStream(slug: string) {
   const query = useQuery({
     queryKey: queryKeys.case(slug),
     queryFn: ({ signal }) => api.getCase(slug, signal),
-    retry: (count, err) => !(err instanceof Error && 'status' in err && err.status === 404) && count < 2,
+    retry: (count, err) =>
+      !(err instanceof Error && 'status' in err && err.status === 404) && count < 2,
     refetchInterval: (q) => (streamFailed && !isTerminal(q.state.data?.status) ? POLL_MS : false),
   });
 

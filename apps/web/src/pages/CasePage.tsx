@@ -32,7 +32,12 @@ function CaseHeader({ c }: { c: CaseDetail }) {
           <span>Opened {fmtUtc(c.createdAt)}</span>
           {c.media && <span>{fmtDuration(c.media.durationSec)} of audio</span>}
           {c.sourceUrl && (
-            <a href={c.sourceUrl} target="_blank" rel="noreferrer noopener" className="casehead__src">
+            <a
+              href={c.sourceUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="casehead__src"
+            >
               Source link
             </a>
           )}
@@ -73,7 +78,7 @@ function Evidence({ c }: { c: CaseDetail }) {
       <MatchSection match={a.match} firstFrameSec={a.enf.timesSec[0] ?? 0} />
       <QualityPanel quality={a.quality} media={c.media} />
       {(spectrogram || enfCurve || overlay) && (
-        <Panel id="plates" label="06 · Plates" title="Engine renderings">
+        <Panel id="plates" label="Plates" title="Engine renderings">
           <div className="plates">
             {spectrogram && (
               <ArtifactFigure
@@ -132,7 +137,9 @@ export function CasePage() {
       <div className="page">
         <section className="failure" role="alert">
           <p className="panel__label">{notFound ? 'Not found' : 'Unavailable'}</p>
-          <h1 className="failure__title">{notFound ? 'There is no case at this address' : 'This case could not be loaded'}</h1>
+          <h1 className="failure__title">
+            {notFound ? 'There is no case at this address' : 'This case could not be loaded'}
+          </h1>
           <p className="prose">
             {notFound
               ? 'Case links are unguessable, so a mistyped or deleted link leads nowhere. Check the full address.'
@@ -155,10 +162,16 @@ export function CasePage() {
         <div className="caselayout__main">
           {inFlight && (
             <section className="pending" aria-live="polite">
-              <Spinner label={c.status === 'queued' ? 'Waiting for a free analyser' : 'Listening to the recording'} />
+              <Spinner
+                label={
+                  c.status === 'queued'
+                    ? 'Waiting for a free analyser'
+                    : 'Listening to the recording'
+                }
+              />
               <p className="prose muted">
-                This page updates by itself. Long recordings can take a few minutes; you can leave and come back with the
-                case link.
+                This page updates by itself. Long recordings can take a few minutes; you can leave
+                and come back with the case link.
               </p>
             </section>
           )}

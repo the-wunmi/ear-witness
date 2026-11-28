@@ -13,7 +13,9 @@ import { analysisFixture, caseFixture } from './fixtures';
 afterEach(() => vi.unstubAllGlobals());
 
 function renderAt(path: string, seed?: CaseDetail) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
   if (seed) client.setQueryData(queryKeys.case(seed.slug), seed);
   const router = createMemoryRouter(
     [
@@ -47,14 +49,21 @@ describe('case page', () => {
     expect(chart.querySelectorAll('.chart__marker')).toHaveLength(1);
     const edits = screen.getByRole('table', { name: 'Probable edit points' });
     expect(within(edits).getByText('1:14.0')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Raw analysis JSON' })).toHaveAttribute('href', `/api/cases/${c.slug}/analysis.json`);
+    expect(screen.getByRole('link', { name: 'Raw analysis JSON' })).toHaveAttribute(
+      'href',
+      `/api/cases/${c.slug}/analysis.json`,
+    );
   });
 
   it('explains a recording with no ENF instead of showing a trace', () => {
     const c = caseFixture({ gridHz: null, enfDetected: false, analysis: analysisFixture(false) });
     renderAt(`/cases/${c.slug}`, c);
-    expect(screen.getByRole('heading', { name: 'No mains hum in this recording' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Electrical network frequency' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'No mains hum in this recording' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: 'Electrical network frequency' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText('Undetermined')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Edits not assessed' })).toBeInTheDocument();
   });
@@ -81,7 +90,10 @@ describe('home page', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const json = (body: unknown, status = 200) =>
-        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        });
       if (url === '/api/config')
         return json({
           version: '0.1.0',
@@ -102,18 +114,36 @@ describe('home page', () => {
     await userEvent.type(screen.getByLabelText('Recording link'), 'ftp://example.com/a.wav');
     await userEvent.click(screen.getByRole('button', { name: 'Open case' }));
     expect(screen.getByRole('alert')).toHaveTextContent('must start with http');
-    expect(fetchMock.mock.calls.some(([u, i]) => String(u) === '/api/cases' && i?.method === 'POST')).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => String(u) === '/api/cases' && i?.method === 'POST'),
+    ).toBe(false);
   });
 
   it('creates a case from a link and navigates to it', async () => {
-    const created = caseFixture({ status: 'queued', steps: [], analysis: null, verdict: null, artifacts: [], media: null, gridHz: null, enfDetected: null, headline: null });
+    const created = caseFixture({
+      status: 'queued',
+      steps: [],
+      analysis: null,
+      verdict: null,
+      artifacts: [],
+      media: null,
+      gridHz: null,
+      enfDetected: null,
+      headline: null,
+    });
     const fetchMock = stubApi(created);
     const router = renderAt('/');
     await userEvent.type(screen.getByLabelText('Recording link'), 'https://example.com/clip.mp4');
     await userEvent.click(screen.getByRole('button', { name: 'Open case' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${created.slug}`));
-    const post = fetchMock.mock.calls.find(([u, i]) => String(u) === '/api/cases' && i?.method === 'POST');
-    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ url: 'https://example.com/clip.mp4', grid: 'auto', notify: false });
+    const post = fetchMock.mock.calls.find(
+      ([u, i]) => String(u) === '/api/cases' && i?.method === 'POST',
+    );
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      url: 'https://example.com/clip.mp4',
+      grid: 'auto',
+      notify: false,
+    });
   });
 
   it('tells the truth when the station holds no 60 Hz archive', async () => {

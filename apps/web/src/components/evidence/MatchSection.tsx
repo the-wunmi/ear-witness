@@ -3,7 +3,15 @@ import { useMemo } from 'react';
 import { Panel } from '../bits';
 import { TraceChart, type ChartSeries } from '../TraceChart';
 import { MATCH_REASONS, MATCH_STATUS } from '../../lib/copy';
-import { addSecondsIso, fmtClock, fmtHz, fmtMilliHz, fmtNum, fmtPct, fmtUtc } from '../../lib/format';
+import {
+  addSecondsIso,
+  fmtClock,
+  fmtHz,
+  fmtMilliHz,
+  fmtNum,
+  fmtPct,
+  fmtUtc,
+} from '../../lib/format';
 
 function Overlay({ match, firstFrameSec }: { match: MatchResult; firstFrameSec: number }) {
   const overlay = match.overlay;
@@ -13,7 +21,12 @@ function Overlay({ match, firstFrameSec }: { match: MatchResult; firstFrameSec: 
       overlay
         ? [
             { key: 'enf', label: 'Recording', values: overlay.enfHz, tone: 'signal' },
-            { key: 'ref', label: best ? `Reference (${best.source})` : 'Reference', values: overlay.refHz, tone: 'reference' },
+            {
+              key: 'ref',
+              label: best ? `Reference (${best.source})` : 'Reference',
+              values: overlay.refHz,
+              tone: 'reference',
+            },
           ]
         : [],
     [overlay, best],
@@ -32,26 +45,34 @@ function Overlay({ match, firstFrameSec }: { match: MatchResult; firstFrameSec: 
       readout={(i) => {
         const t = overlay.offsetsSec[i];
         return t === undefined ? null : (
-          <span className="readout--muted">{fmtUtc(addSecondsIso(best.startUtc, t - firstFrameSec))}</span>
+          <span className="readout--muted">
+            {fmtUtc(addSecondsIso(best.startUtc, t - firstFrameSec))}
+          </span>
         );
       }}
     />
   );
 }
 
-export function MatchSection({ match, firstFrameSec }: { match: MatchResult; firstFrameSec: number }) {
+export function MatchSection({
+  match,
+  firstFrameSec,
+}: {
+  match: MatchResult;
+  firstFrameSec: number;
+}) {
   return (
     <Panel
       id="time"
-      label="04 · Time"
+      label="Time"
       title={MATCH_STATUS[match.status]}
       className={match.status === 'matched' ? 'panel--match' : ''}
     >
       {match.status === 'matched' ? (
         <p className="prose">
-          The recording's hum follows the published grid frequency closely in the windows below. A strong match is a
-          candidate recording time, not proof: it assumes the clip comes from the reference's synchronous area and was
-          not re-timed.
+          The recording's hum follows the published grid frequency closely in the windows below. A
+          strong match is a candidate recording time, not proof: it assumes the clip comes from the
+          reference's synchronous area and was not re-timed.
         </p>
       ) : (
         match.reason && <p className="prose">{MATCH_REASONS[match.reason]}</p>
@@ -77,7 +98,10 @@ export function MatchSection({ match, firstFrameSec }: { match: MatchResult; fir
             </thead>
             <tbody>
               {match.candidates.map((c) => (
-                <tr key={c.rank} className={c.rank === 1 && match.status === 'matched' ? 'row--best' : ''}>
+                <tr
+                  key={c.rank}
+                  className={c.rank === 1 && match.status === 'matched' ? 'row--best' : ''}
+                >
                   <td className="mono">{c.rank}</td>
                   <td className="mono">{fmtUtc(c.startUtc)}</td>
                   <td className="mono">{fmtUtc(c.endUtc)}</td>
@@ -102,8 +126,9 @@ export function MatchSection({ match, firstFrameSec }: { match: MatchResult; fir
           <ul>
             {match.searched.map((s) => (
               <li key={`${s.source}-${s.startUtc}`}>
-                <strong>{s.source}</strong> <span className="muted">{s.area}</span> · {fmtUtc(s.startUtc)} →{' '}
-                {fmtUtc(s.endUtc)} · {s.offsets.toLocaleString('en-US')} offsets
+                <strong>{s.source}</strong> <span className="muted">{s.area}</span> ·{' '}
+                {fmtUtc(s.startUtc)} → {fmtUtc(s.endUtc)} · {s.offsets.toLocaleString('en-US')}{' '}
+                offsets
               </li>
             ))}
           </ul>
