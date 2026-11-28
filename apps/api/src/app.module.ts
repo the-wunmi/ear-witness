@@ -9,6 +9,7 @@ import { AdminGuard } from './common/admin.guard';
 import { AllExceptionsFilter } from './common/http-exception.filter';
 import { throttlerOptions } from './common/throttle';
 import { APP_CONFIG, type AppConfig } from './config/config';
+import { loggerOptions } from './config/logger';
 import { ApifyService } from './connectors/apify.service';
 import { BoxService } from './connectors/box.service';
 import { LlmService } from './connectors/llm.service';
@@ -82,7 +83,7 @@ export class AppModule {
       module: AppModule,
       imports: [
         CoreModule.forRoot(config, database),
-        LoggerModule.forRoot({ useExisting: true }),
+        LoggerModule.forRoot({ useExisting: true, pinoHttp: loggerOptions(config) }),
         ThrottlerModule.forRoot(throttlerOptions(config)),
         ConnectorsModule,
         ToolsModule,

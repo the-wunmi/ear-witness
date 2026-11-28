@@ -13,6 +13,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import type { AppConfig } from './config/config';
 import { openDatabase, runMigrations } from './db/database';
+import { loggerOptions } from './config/logger';
 
 const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 
@@ -33,18 +34,7 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
       const header = req.headers['x-request-id'];
       return typeof header === 'string' && REQUEST_ID.test(header) ? header : randomUUID();
     },
-    logger: {
-      level: config.logLevel,
-      redact: ['req.headers.authorization', 'req.headers.cookie'],
-      ...(config.nodeEnv === 'development'
-        ? {
-            transport: {
-              target: 'pino-pretty',
-              options: { singleLine: true, translateTime: 'SYS:HH:MM:ss' },
-            },
-          }
-        : {}),
-    },
+    logger: loggerOptions(config),
   });
 
   const app = await NestFactory.create<NestFastifyApplication>(
