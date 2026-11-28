@@ -1,0 +1,6 @@
+{
+  "name": "@ear-witness/enf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Python ENF engine CLI (uv project); package.json only wires pnpm scripts."
+}

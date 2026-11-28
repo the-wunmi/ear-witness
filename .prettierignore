@@ -1,0 +1,11 @@
+dist
+build
+coverage
+node_modules
+.venv
+pnpm-lock.yaml
+uv.lock
+data
+**/drizzle/meta
+*.md
+packages/contracts/engine.schema.json

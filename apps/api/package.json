@@ -1,0 +1,6 @@
+{
+  "name": "@ear-witness/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NestJS API, job worker and static host for Ear Witness."
+}

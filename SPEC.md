@@ -1,0 +1,410 @@
+# Ear Witness: build specification
+
+Ear Witness is a personal forensic agent that listens for the mains hum (Electrical Network
+Frequency, ENF) that recordings made near mains power pick up. Paste a link or upload a
+recording and it reports:
+
+1. **Grid**: 50 Hz or 60 Hz, from energy at the nominal frequency and its harmonics. This is the dependable headline.
+2. **Edits**: discontinuities in the ENF trace (frequency or phase jumps, gaps) that mark probable splices.
+3. **Time**: where a public grid-frequency reference covers the matching grid, the best-matching UTC windows with scores.
+
+"No ENF detected" is a first-class, explained result, never a guess. The structured numbers are
+authoritative. The language model only words them.
+
+It runs on one persistent **Fly.io Sprite** that also acts as a **grid reference station**: a
+scheduled ingester keeps public grid-frequency archives on the Sprite's persistent disk, so
+matching works offline and fast. The Sprite sleeps when idle, wakes on any request, and holds
+itself awake through the Sprites tasks API during long analyses. Connectors (Apify, Ollama
+Cloud / Anthropic, Box, Pushover) are reached through the Sprites gateway, so no keys are stored on the box.
+
+This document is the contract between parallel builders. Shared types live in
+`packages/contracts`, which is built and must not be changed without updating this file.
+
+---
+
+## 1. Toolchain (recorded 2026-11-29 on the dev machine)
+
+| Tool    | Version                    | Notes |
+|---------|----------------------------|-------|
+| node    | 24.13.1                    | required >= 24 |
+| pnpm    | 12.18.0                    | `allowBuilds` in pnpm-workspace.yaml approves esbuild and better-sqlite3 |
+| python3 | 3.14.2 (Homebrew)          | system python has no numpy, so always use uv |
+| uv      | 0.12.23                    | at ~/.local/bin/uv; manages Python projects in packages/enf and packages/grid-refs |
+| ffmpeg / ffprobe | 8.0               | Homebrew |
+| sqlite3 | 3.51.0                     | CLI only; the app uses better-sqlite3 |
+| git     | 2.50.1                     | |
+
+Pinned JS versions: TypeScript ~6.0.3, because typescript-eslint 8 does not support TS 7. Other pins:
+zod ^4.6.7, vitest ^5, eslint 9 flat config, prettier 3. NestJS stays on **11.x** (`@nestjs/*@^11`)
+because nestjs-zod 5 peers on Nest ^10 || ^11. Python: `requires-python = ">=3.12"`, with the
+interpreter managed by uv.
+
+## 2. Architecture
+
+```
+                       Browser (React SPA, same origin)
+                                   |
+                       https://<sprite>.sprites.app  (public URL, wakes the Sprite)
+                                   |
+ ┌──────────────────────────── Fly.io Sprite (persistent VM, 100 GB disk) ────────────────────────────┐
+ │  service "app"  (sprite-env, --http-port 8080)                                                     │
+ │  ┌──────────────────────────────── apps/api (NestJS 11 + Fastify) ─────────────────────────────┐  │
+ │  │ REST /api/*   SSE /api/cases/:slug/events   static apps/web/dist                             │  │
+ │  │ CasesModule ─ JobsModule (DB queue, lease+heartbeat, bounded worker) ─ PipelineService        │  │
+ │  │   fetch → extract → analyze → match → verdict → render → archive → notify                    │  │
+ │  │ GatewayClient (Sprites gateway | direct dev mode)    SpriteTasks (hold awake via api.sock)    │  │
+ │  │ ReferencesModule (runs `gridrefs sync` on a schedule, mirrors status into DB)                 │  │
+ │  └───────┬───────────────────────┬──────────────────────────┬────────────────────────────────────┘  │
+ │          │ spawn (arg arrays,    │ spawn                    │ spawn                                 │
+ │          │ timeouts)             │                          │                                       │
+ │      ffmpeg/ffprobe       packages/enf `enf` CLI      packages/grid-refs `gridrefs` CLI              │
+ │                                  │ reads                     │ writes                               │
+ │  DATA_DIR/ (persistent disk)     └────────── DATA_DIR/refs/<source>/… ◄────┘                        │
+ │    ear-witness.db (SQLite WAL)   DATA_DIR/cases/<slug>/…   DATA_DIR/tmp/                             │
+ │  service "refsync" (optional sprite-env service: loop running `gridrefs sync` hourly)              │
+ └────────────────────────────────────────────────────────────────────────────────────────────────────┘
+          │ HTTPS, no Authorization header (gateway injects credentials)
+          ▼
+   https://api.sprites.dev/v1/gateway/<provider>/<connection_id>/<provider-path>
+     apify (media fetch) · ollama / anthropic (verdict wording) · box (archive) · pushover (notify)
+```
+
+The app is a single-node service on a persistent VM, so SQLite on the persistent disk is the
+right database: Sprite checkpoints capture it, and no external services are needed.
+
+## 3. Directory layout and ownership
+
+Each builder owns its directory exclusively. Shared changes go through `packages/contracts`
+(owned by the architect) and this SPEC.
+
+```
+ear-witness/
+  SPEC.md                    architect
+  package.json, pnpm-workspace.yaml, tsconfig.base.json, eslint.config.mjs,
+  .prettierrc.json, .editorconfig, .gitignore      architect (others may append scripts/ignores)
+  packages/contracts/        architect: Zod schemas, TS types, engine.schema.json (generated)
+  packages/enf/              engine builder: Python ENF engine, CLI `enf`
+  packages/grid-refs/        refs builder: Python reference ingesters, CLI `gridrefs`,
+                             committed sample fixture
+  apps/api/                  api builder: NestJS app, Drizzle schema + migrations, worker, connectors
+  apps/web/                  web builder: React + Vite SPA
+  deploy/                    api builder (integration): sprite setup script, services, README section
+  README.md                  api builder (integration), written last
+```
+
+Every package has a `package.json` so root scripts reach it. The Python packages wire scripts as:
+`"test": "uv run pytest -q"`, `"lint": "uv run ruff check ."` (ruff as a dev dependency), and
+`"build": "uv sync --frozen"`. Python packages have no `typecheck` script unless they add mypy.
+
+Root scripts: `pnpm dev` (contracts build, then api + web dev in parallel), `pnpm build`
+(sequential; contracts first by topological order), `pnpm test`, `pnpm lint`, `pnpm typecheck`.
+
+## 4. Pipeline
+
+One case = one durable job of type `case.process`. The worker runs the steps in order. Each
+step writes a `case_steps` row (`pending → running → succeeded | failed | skipped`, with
+timestamps, `duration_ms`, `detail`, `error`) and emits an SSE update.
+
+| Step | What | Failure policy |
+|------|------|----------------|
+| fetch   | Upload: already stored, so record media. URL: if it looks like a direct media file (by Content-Type `audio/*`, `video/*`, `application/octet-stream` with a media extension), download over HTTP with an SSRF guard, a size cap and a timeout. Otherwise, when Apify is enabled, run the actor through the gateway (`POST /v2/acts/<APIFY_ACTOR_ID>/run-sync-get-dataset-items`), take the first media URL from the dataset items, and download it with the same guards. Otherwise fail with code `unsupported_url`. | fatal |
+| extract | `ffprobe` (duration, format, original sample rate), then `ffmpeg -nostdin -i <in> -vn -ac 1 -ar <EXTRACT_SAMPLE_RATE> -c:a pcm_s16le -t <MAX_DURATION_SEC> <case>/audio.wav`. Reject inputs with no audio stream (`no_audio`). Record `media`. | fatal |
+| analyze | `enf analyze <wav> --out <case>/engine --grid <auto\|50\|60>`. Validate stdout with `AnalyzeResult` and store it in `analyses`. Register PNG artifacts. | fatal |
+| match   | When `analysis.enf.detected && analysis.grid.nominalHz`: `enf match <case>/engine/analysis.json --refs <REFS_DIR> --out <case>/engine [--from ISO --to ISO]`, validated with `MatchCommandResult`, then merged into the stored analysis (`match`, plus artifacts appended). Otherwise `skipped` with the reason. | non-fatal: on failure the step is `failed`, `match` stays `not_applicable`, and the pipeline continues |
+| verdict | Build `Verdict`. If an LLM is configured, ask it for a `VerdictDraft` (JSON), validate it with Zod, and force each finding's `confidence` to the level derived deterministically from the numbers (section 9). On any failure or timeout, use the deterministic template. | never fatal (template fallback) |
+| render  | Write `<case>/evidence.json` (the CaseDetail at completion) and `analysis.json`. Compute size and sha256 for every artifact and insert `artifacts` rows. | fatal |
+| archive | When Box is enabled: upload evidence.json and the PNGs to `BOX_FOLDER_ID/<slug>/`. | non-fatal, `skipped` when disabled |
+| notify  | When Pushover is enabled and the case asked for it, send the headline plus the case URL. | non-fatal, `skipped` when disabled or not requested |
+
+The case's `status` is `queued → running → completed | failed`. A fatal step marks the case
+`failed`, sets `error {step, code, message}`, and skips all later steps.
+
+**Keeping the Sprite awake.** When the worker claims a job it calls
+`POST http://sprite/v1/tasks` over the unix socket `/.sprite/api.sock` with body
+`{"name":"case-<slug>","expire":"10m"}`. It renews every 4 minutes while the job runs and calls
+`DELETE /v1/tasks/case-<slug>` when the job ends. If the socket is absent (local dev), this is a
+silent no-op, logged once at debug level. The reference sync does the same with name `refsync`.
+
+**Durable queue.** The `jobs` table holds `status queued|running|succeeded|failed`, `attempts`,
+`max_attempts` (default 3), `run_after`, `lease_until`, `heartbeat_at`, and `last_error`. The
+worker claims jobs inside a transaction:
+`UPDATE jobs SET status='running', lease_until=now+LEASE, attempts=attempts+1 WHERE id=(SELECT id FROM jobs WHERE (status='queued' AND run_after<=now) OR (status='running' AND lease_until<now) ORDER BY created_at LIMIT 1) RETURNING *`.
+Heartbeats extend `lease_until` every LEASE/3. Concurrency is `WORKER_CONCURRENCY`. A failure
+with attempts below the maximum requeues the job with exponential backoff (`run_after`). On a cold
+start, expired leases are reclaimed automatically. Steps that already `succeeded` for a case
+are not re-run on retry: the pipeline resumes from the first non-succeeded step.
+
+## 5. Data model (Drizzle, SQLite)
+
+All timestamps are ISO-8601 UTC strings (`text`), so they sort lexically. IDs are text. Foreign keys are on
+(`PRAGMA foreign_keys=ON`), with `journal_mode=WAL`, `busy_timeout=5000`, and `synchronous=NORMAL`.
+Migrations are generated with drizzle-kit, committed under `apps/api/drizzle/`, and applied on boot
+and by `pnpm --filter @ear-witness/api db:migrate`.
+
+```
+cases
+  id            text pk                       -- 22-char base62 slug (crypto random), = public slug
+  source_type   text not null  ('url'|'upload')
+  source_url    text null
+  title         text not null                 -- from request, else derived (hostname/filename)
+  status        text not null  ('queued'|'running'|'completed'|'failed')
+  grid_requested text not null ('auto'|'50'|'60')
+  time_hint_from text null, time_hint_to text null
+  notify        integer not null default 0
+  grid_hz       integer null   (50|60)
+  enf_detected  integer null   (0|1)
+  headline      text null
+  verdict_json  text null      -- Verdict
+  error_step    text null, error_code text null, error_message text null
+  created_at, updated_at text not null
+  index (created_at desc, id)  -- list pagination; index (status)
+
+case_steps
+  id pk, case_id fk→cases on delete cascade, step text, status text,
+  started_at, finished_at, duration_ms int, detail text, error text
+  unique (case_id, step)
+
+media
+  id pk, case_id fk unique on delete cascade, original_filename, format, duration_sec real,
+  original_sample_rate int, analysis_sample_rate int, size_bytes int, sha256 text,
+  fetched_via ('upload'|'direct'|'apify'), stored_path text, created_at
+
+analyses
+  id pk, case_id fk unique on delete cascade, engine_version text, result_json text (AnalyzeResult,
+  match merged), created_at, updated_at
+
+artifacts
+  id pk ('art_' + random), case_id fk on delete cascade, kind text, path text (relative to DATA_DIR),
+  mime text, size_bytes int, sha256 text, created_at
+  unique (case_id, kind); index (case_id)
+
+reference_sources
+  source text pk, area text, title text, nominal_hz int, days int, coverage_start text null,
+  coverage_end text null, bytes int, last_sync_at text null,
+  status ('never'|'syncing'|'ok'|'error'), last_error text null, updated_at
+
+jobs
+  id pk, type text ('case.process'|'refs.sync'), payload_json text, status text,
+  attempts int, max_attempts int, run_after text, lease_until text null, heartbeat_at text null,
+  last_error text null, created_at, updated_at
+  index (status, run_after); index (status, lease_until)
+```
+
+Case files go in `DATA_DIR/cases/<slug>/`: `input/<sanitized-name>`, `audio.wav`,
+`engine/{analysis.json,match.json,*.png}`, and `evidence.json`. Deleting a case removes its
+directory.
+
+## 6. REST API
+
+All bodies are JSON unless noted. Schemas are in `@ear-witness/contracts`, and responses must
+satisfy them. Errors always use `ApiError`:
+`{ statusCode, error: { code, message, details? }, requestId }`. Validation failures are
+`400 validation_failed` with zod issues in `details`. Other codes: `not_found` (404),
+`payload_too_large` (413), `unsupported_media` (415), `rate_limited` (429), `unauthorized`
+(401), and `internal` (500).
+
+| Method | Path | Body / query | Response |
+|--------|------|--------------|----------|
+| GET  | /api/health | | `HealthResponse` (200 even when degraded) |
+| GET  | /api/config | | `PublicConfig` |
+| POST | /api/cases | `CreateCaseFromUrlRequest` | 201 `CaseDetail` |
+| POST | /api/cases/upload | multipart: `file` part plus `CreateCaseUploadFields` text parts | 201 `CaseDetail` |
+| GET  | /api/cases | `ListCasesQuery` (`limit`, `cursor`) | `ListCasesResponse` (newest first) |
+| GET  | /api/cases/:slug | | `CaseDetail` |
+| GET  | /api/cases/:slug/events | | `text/event-stream` (section 7) |
+| GET  | /api/cases/:slug/artifacts/:id | | file bytes with stored mime, `Cache-Control: public, max-age=31536000, immutable`, `ETag` = sha256 |
+| GET  | /api/cases/:slug/analysis.json | | stored analysis JSON, `Content-Disposition: attachment` |
+| POST | /api/cases/:slug/retry | admin | 202 `CaseDetail` (only when `failed`) |
+| DELETE | /api/cases/:slug | admin | 204 |
+| GET  | /api/references | | `ReferencesResponse` |
+| POST | /api/references/sync | admin | 202 `ReferencesResponse` (enqueues `refs.sync`) |
+
+"Admin" means `Authorization: Bearer <ADMIN_TOKEN>`. When `ADMIN_TOKEN` is unset, admin
+endpoints return 401 (they are disabled, not open). Case pages and their data are readable by
+anyone who has the unguessable slug.
+
+Limits: uploads are capped at `MAX_UPLOAD_BYTES` (multipart limit, so the stream is aborted
+when exceeded) and accept audio/video mime types or matching extensions. Durations are capped at
+`MAX_DURATION_SEC`. Rate limits (throttler, per IP) are 120 req/min globally and
+`CASE_CREATE_RATE_PER_HOUR` (default 30) on the two create endpoints. Non-`/api` GETs serve
+`apps/web/dist`, falling back to `index.html` for SPA routes.
+
+Security: URL cases accept only http/https. Before connecting, and again after every redirect
+(redirects are followed manually, at most 5), resolve DNS and reject loopback, private,
+link-local, CGNAT, multicast and reserved ranges, IPv4 and IPv6. External processes are spawned
+with argument arrays and never through a shell. Every spawn and HTTP call has a timeout.
+Uploaded filenames are sanitized to `[A-Za-z0-9._-]`, at most 100 chars. Responses get
+`@fastify/helmet`-style security headers, and the CSP allows only self plus inline styles if
+needed.
+
+## 7. Progress contract (SSE)
+
+`GET /api/cases/:slug/events` returns `Content-Type: text/event-stream`:
+
+- `event: case` with `data: <CaseDetail JSON>`, sent immediately on connect and after every step or status change.
+- `event: end` with `data: {"status":"completed"|"failed"}`, sent once the case is terminal. The server then closes the stream. If the case is already terminal on connect, the server sends `case` then `end` at once.
+- A `: ping` comment every 15 s.
+
+Fan-out uses an in-process event bus (Node `EventEmitter` keyed by slug). The web client uses
+`EventSource` and falls back to polling `GET /api/cases/:slug` every 2 s if the stream errors.
+
+## 8. Engine CLI contract (packages/enf)
+
+Python package `ear_witness_enf`, uv project, console script **`enf`**. The API invokes
+`ENF_BIN` (default `<repo>/packages/enf/.venv/bin/enf`) with argument arrays.
+
+```
+enf analyze <wav> --out <dir> [--grid auto|50|60] [--frame-sec 8] [--hop-sec 1] [--refs <dir> [--from ISO --to ISO]]
+enf match <analysis.json> --refs <dir> --out <dir> [--from ISO --to ISO]
+enf selftest
+enf version
+```
+
+- stdout carries exactly one JSON document: `AnalyzeResult`, `MatchCommandResult`, `SelftestResult`, or `{"version": "..."}` for `version`. stderr carries logs only.
+- Exit code 0 means success. Exit code 2 means bad input (unreadable or non-WAV file, sample rate below 400 Hz, clip shorter than 2 s, which gives code `too_short`). Exit code 1 means an internal error. On a non-zero exit, stdout is an `EngineError`.
+- `analyze` writes `<out>/analysis.json` (identical to stdout) and PNGs `spectrogram.png` and `enf_curve.png`. With `--refs` it also runs matching in-process, so `match` is filled and `match_overlay.png` may be written. Without `--refs`, `match = {status:"not_applicable", reason:"not_requested", nominalHz, searched:[], candidates:[], overlay:null}`.
+- `match` writes `<out>/match.json` and `match_overlay.png` when there is a candidate.
+- The output is deterministic: identical input gives identical numbers, with a fixed RNG seed for the significance estimate.
+- The caller enforces timeouts: `ENGINE_TIMEOUT_SEC`, default 600.
+- Output must validate against `packages/contracts/engine.schema.json`. The Python tests load it with `jsonschema` (Draft 2020-12, `$defs/<Name>`). Note `additionalProperties: false` everywhere: emit exactly the contract's keys. Use `null` (not NaN) for missing numbers, since JSON has no NaN.
+
+**Algorithm requirements.** Analysis expects mono 16-bit WAV at ~1000 Hz (any rate ≥ 400 Hz
+is accepted, and harmonics above Nyquist minus a margin are dropped).
+- Grid: for each candidate grid, measure narrowband power at k·f0 (k = 1..4) against the median noise floor of the surrounding ±(3..10) Hz, using a long-window Welch PSD. The combined SNR per grid is a weighted sum over harmonics. The decision requires the winning grid to exceed `minCombinedSnrDb` and beat the other by a margin; confidence is a logistic function of the margin. When no grid clears the threshold, `nominalHz: null` and `enf.noEnfReason: "no_hum"`.
+- ENF: STFT with `frameSec` windows (default 8 s, Hann, zero-padded to ≥ 0.01 Hz bin spacing), `hopSec` hop (default 1 s), band ±1 Hz around each usable harmonic. Find the peak per frame per harmonic with quadratic (parabolic on log-magnitude) interpolation, divide by k, and combine harmonics weighted by per-frame SNR. Frames below an SNR threshold get `null`. `detected` requires `validFrameRatio ≥ 0.5` and median SNR above a threshold. Report `stats`, and `quality.frameErrorHz` from a CRLB-style or residual-based estimate.
+- Edits: robust z-score (median/MAD) on the first difference of the valid trace. Flag `frequency_jump` where |z| > threshold and the step exceeds the estimated noise. Flag `phase_jump` from phase continuity of the dominant harmonic between overlapping frames, after removing the expected phase advance. Flag `gap` for runs of null frames ≥ 3 s inside an otherwise good trace. Merge events within 2 s of each other. Enforce a minimum segment length. `status` is `not_assessed` when ENF is not detected.
+- Match: resample the reference to the ENF hop. For each source whose `nominalHz` equals the grid, slide the mean-removed clip curve over the reference (FFT-based normalized cross-correlation that handles NaN gaps via masked sums), and compute RMSE at the peaks. Return the top 10 candidates, separated by at least 5 minutes. `zScore` is (corr − mean)/std over all offsets. `confidence` combines the zScore and the margin over the runner-up. `status: matched` when the best zScore ≥ 5 and the correlation ≥ 0.8 with at least 120 s of valid overlap; otherwise `inconclusive` (`reason: weak_peak`). Clips with fewer than 60 valid ENF samples give `not_applicable` / `clip_too_short`.
+- `selftest` synthesizes fixtures in memory (wandering 50 Hz ENF with harmonics and noise, a 60 Hz variant, pure noise, and a spliced variant) and checks grid, trace accuracy, splice detection and no-ENF.
+
+Tests (pytest) use synthetic fixtures generated in-test, with accuracy assertions: ENF RMSE < 0.005 Hz
+at good SNR, correct grid for 50 vs 60, splice detected within ±2 s, noise → `detected: false`, and
+a match against a synthetic reference recovers the true offset within ±1 s. Every CLI output is validated against
+the JSON Schema.
+
+## 9. Grid references (packages/grid-refs)
+
+Python package `grid_refs`, uv project, console script **`gridrefs`**. The API invokes `GRIDREFS_BIN`
+(default `<repo>/packages/grid-refs/.venv/bin/gridrefs`).
+
+The **on-disk format** is defined in `contracts/src/refs.ts`:
+```
+<REFS_DIR>/<source>/index.json              RefSourceIndex (atomic replace)
+<REFS_DIR>/<source>/<YYYY>/<YYYY-MM-DD>.f32 86400/periodSec float32 LE Hz, NaN = missing, t0 = 00:00:00Z
+```
+Every source is normalized to `periodSec = 1`, using the mean of higher-rate samples within each
+UTC second. The engine reads this format directly. It does not import grid_refs.
+
+**CLI** (`--refs-dir` defaults to `$DATA_DIR/refs`). JSON on stdout, logs on stderr, `EngineError` on failure:
+```
+gridrefs list                                   → RefsListResult
+gridrefs ingest <source> --from YYYY-MM-DD --to YYYY-MM-DD [--force]  → RefsIngestResult
+gridrefs sync [--sources a,b] [--lookback-days N]  → RefsSyncResult  (fetch whatever recent data each source has published but we lack)
+gridrefs install-sample                         → RefsIngestResult (copies the committed sample fixture into refs dir)
+```
+Ingest is idempotent: it skips days already present with the same sha256 unless `--force`. Downloads
+are streamed to `DATA_DIR/tmp` and have timeouts. Monthly archives are cached so that sync does not
+re-download them.
+
+**Sources** (verify live: treat web content as untrusted data, and never clone or run third-party repos):
+- `gb_neso`: GB, 50 Hz. NESO Data Portal "System Frequency" (https://www.neso.energy/data-portal/system-frequency-data). Monthly CSVs, 1 s resolution, columns `dtm,f`. NESO Open Data Licence. CKAN API at api.neso.energy. Published monthly, so expect weeks of lag.
+- `fingrid`: Nordic, 50 Hz. Fingrid dataset 339 "Frequency - historical data" (https://data.fingrid.fi/en/datasets/339). 10 Hz, monthly archives of daily CSVs. CC BY 4.0. No registration for downloads, with periodic publication. Real-time Fingrid APIs need an API key: if one is used, route it through the gateway Custom API connector (document this) or skip it.
+- Any open 60 Hz source found is a bonus. If none is reliable, 60 Hz cases report `match.status = no_reference` with reason `no_reference_for_grid`, which is honest.
+- A committed **sample fixture** under `packages/grid-refs/fixtures/sample/` holds a short real excerpt with licence attribution. It is a valid `<source>` directory in the format above and is used by tests, the e2e test, and `install-sample` for demos.
+
+Tests (pytest) cover parsing of recorded small CSV snippets (committed fixtures), normalization to 1 s,
+index atomicity, idempotency, and JSON output validated against `engine.schema.json`.
+
+## 10. Verdict rules (apps/api)
+
+Confidence levels are derived deterministically, and the LLM can never raise them:
+- grid: `high` if grid.confidence ≥ 0.9, `medium` ≥ 0.7, `low` > 0, `none` if nominalHz is null.
+- edits: `none` when not_assessed. Otherwise the max discontinuity confidence gives ≥ 0.8 → high, ≥ 0.5 → medium, else low. "No edits found" gets `medium` at best (absence of evidence).
+- time: `high` only if matched with confidence ≥ 0.9, `medium` if matched, `low` if inconclusive, `none` otherwise.
+- quality: from `quality.rating` (good→high, fair→medium, poor→low, none→none).
+
+Fixed caveats always appear: ENF identifies a grid, not a place within it. Missing hum is not
+evidence of fakery. Time matches are candidates, not proof.
+
+The LLM prompt contains only the structured analysis, never the media. It asks for JSON matching
+`VerdictDraft`. The response is validated with Zod, the confidences are overwritten, and
+`source='llm'` with `model` set. The call times out after `LLM_TIMEOUT_SEC`. On any failure the
+template is used (`source='template'`, `model=null`).
+
+## 11. Connectors and the Sprites gateway (apps/api)
+
+`GatewayClient.request(provider, path, init)`:
+- `GATEWAY_MODE=sprite` (the default when `/.sprite/api.sock` exists): base `SPRITES_GATEWAY_URL` (default `https://api.sprites.dev/v1/gateway`). The connection id comes from `<PROVIDER>_CONNECTION_ID`, or else is discovered once with `GET <base>/list`, which returns connected providers with `gateway_base_url`, and cached. Requests go to `<gateway_base_url>/<provider-path>` with **no Authorization header**.
+- `GATEWAY_MODE=direct` (local dev): `<PROVIDER>_BASE_URL` plus `<PROVIDER>_TOKEN`, sent as the provider's native auth (Apify `Authorization: Bearer`, Anthropic `x-api-key` + `anthropic-version`, Ollama `Authorization: Bearer`, Box `Authorization: Bearer`, Pushover `token` form field).
+- `GATEWAY_MODE=off`: every connector is disabled.
+
+Each connector is enabled only when its flag is on and the gateway can serve it. `PublicConfig.connectors`
+reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `pushover`.
+
+## 12. Configuration (env, validated with Zod at boot; invalid config exits with a clear message)
+
+| Var | Default | Purpose |
+|-----|---------|---------|
+| NODE_ENV | development | |
+| HOST / PORT | 0.0.0.0 / 8080 | |
+| PUBLIC_BASE_URL | http://localhost:8080 | absolute links in notifications and archives |
+| DATA_DIR | ./data (repo root) | persistent root; on the Sprite, /home/sprite/ear-witness-data |
+| DATABASE_PATH | $DATA_DIR/ear-witness.db | |
+| REFS_DIR | $DATA_DIR/refs | |
+| WEB_DIST | <repo>/apps/web/dist | static files; skipped if missing |
+| ENF_BIN / GRIDREFS_BIN | see sections 8 and 9 | |
+| FFMPEG_BIN / FFPROBE_BIN | ffmpeg / ffprobe | |
+| EXTRACT_SAMPLE_RATE | 1000 | |
+| MAX_UPLOAD_BYTES | 524288000 (500 MB) | also caps URL downloads |
+| MAX_DURATION_SEC | 3600 | |
+| ENGINE_TIMEOUT_SEC | 600 | |
+| FETCH_TIMEOUT_SEC | 300 | |
+| WORKER_CONCURRENCY | 2 | |
+| JOB_LEASE_SEC | 120 | |
+| CASE_CREATE_RATE_PER_HOUR | 30 | |
+| ADMIN_TOKEN | unset (admin endpoints disabled) | |
+| REF_SYNC_INTERVAL_MIN | 360 (0 disables the in-process scheduler) | |
+| REF_SYNC_SOURCES | gb_neso,fingrid | |
+| LOG_LEVEL | info | pino |
+| SPRITE_API_SOCKET | /.sprite/api.sock | tasks API |
+| GATEWAY_MODE | auto (sprite if socket exists, else direct) | sprite \| direct \| off |
+| SPRITES_GATEWAY_URL | https://api.sprites.dev/v1/gateway | |
+| APIFY_ENABLED / APIFY_CONNECTION_ID / APIFY_ACTOR_ID | false / unset / chosen by api builder (a maintained video-download actor) | |
+| APIFY_BASE_URL / APIFY_TOKEN | https://api.apify.com / unset | direct mode |
+| LLM_PROVIDER | none | ollama \| anthropic \| none |
+| OLLAMA_MODEL / OLLAMA_CONNECTION_ID / OLLAMA_BASE_URL / OLLAMA_TOKEN | gpt-oss:120b / … / https://ollama.com / … | |
+| ANTHROPIC_MODEL / ANTHROPIC_CONNECTION_ID / ANTHROPIC_BASE_URL / ANTHROPIC_TOKEN | claude-haiku-4-5 / … / https://api.anthropic.com / … | |
+| LLM_TIMEOUT_SEC | 30 | |
+| BOX_ENABLED / BOX_FOLDER_ID / BOX_CONNECTION_ID / BOX_BASE_URL / BOX_TOKEN | false / … | |
+| PUSHOVER_ENABLED / PUSHOVER_USER_KEY / PUSHOVER_CONNECTION_ID / PUSHOVER_BASE_URL / PUSHOVER_TOKEN | false / … | user key is not a secret credential, so it lives in config |
+
+A `.env.example` at `apps/api/.env.example` documents all of these.
+
+## 13. Web app (apps/web)
+
+React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runtime parsing come from
+`@ear-witness/contracts`. The dev server proxies `/api` to :8080. The build goes to
+`apps/web/dist`, served by the API.
+
+- **Home**: paste a URL or drop or upload a file, with advanced options (grid override, time hint, notify if enabled). Includes a short honest explainer of what ENF can and cannot show, connector-aware hints from `/api/config`, and a live reference-station panel from `/api/references` showing coverage per grid.
+- **Case** (`/cases/:slug`): live step timeline (SSE). The evidence card shows the headline verdict, grid badge with confidence, spectrogram PNG, interactive ENF curve with error band (`±frameErrorHz`) and splice markers, reference overlay for the top match, a candidates table, quality metrics, warnings, caveats, raw JSON download, and a copy-link button. Failure states and "No ENF detected" each get an explanatory design, not an error page.
+- **Cases** (`/cases`): paginated list.
+- The aesthetic is a forensic lab: a dark instrument panel, monospace readouts, an oscilloscope green or amber accent, and a grid-paper texture. It must be distinctive, not a template. Accessible (WCAG AA contrast, keyboard, aria-live for progress) and responsive. No placeholder or mock data: empty states say what is true.
+
+## 14. Deployment (deploy/)
+
+- `deploy/setup.sh`: idempotent, run inside a fresh Sprite from the repo checkout. It installs uv if missing, runs `uv sync --frozen` for both Python packages, `corepack enable`/pnpm, `pnpm install --frozen-lockfile`, `pnpm build`, and migrations, then `gridrefs install-sample` and an initial `gridrefs sync`.
+- `deploy/services.sh`: `sprite-env services create app --cmd … --http-port 8080` (the API serves web) and `sprite-env services create refsync --cmd deploy/refsync-loop.sh`.
+- README "Deploy to a Sprite" gives exact commands: `sprite create ear-witness`, `sprite exec` or console, cloning, running setup, creating services, `sprite url update --auth public`, and connecting connectors in the Sprites dashboard (Apify, Ollama Cloud, Box, Pushover) plus the env to enable them.
+
+## 15. Acceptance criteria
+
+1. `pnpm install && pnpm build && pnpm test && pnpm lint && pnpm typecheck` all pass from a clean checkout (with uv, python and ffmpeg present).
+2. With zero connectors, uploading a WAV or MP4 recording with 50 Hz hum produces a completed case with grid 50 Hz, an ENF curve, PNG artifacts and a template verdict. A direct media URL works the same way.
+3. A pure-noise recording completes with `enfDetected=false`, a "No ENF detected" explanation, edits `not_assessed`, and match `not_applicable`.
+4. A synthetic spliced recording reports `suspected_edits` with a marker within ±2 s of the splice.
+5. With the sample reference installed, a clip cut from it (synthesised from the reference curve) gets a `matched` time candidate at the correct UTC second (±1 s).
+6. Killing the API mid-job and restarting resumes the job, and the case completes.
+7. Private-IP URLs (`http://127.0.0.1`, `http://169.254.169.254`, `http://[::1]`, and DNS names resolving to them) are rejected.
+8. Engine output always validates against `engine.schema.json` (pytest), and the API validates it with Zod (no unchecked casts).
+9. The API e2e test (Vitest) runs a synthetic WAV through the real engine and asserts the case detail.
+10. No TODOs, stubs, mock data in the UI, or dead code. Comments appear only where the code is non-obvious.

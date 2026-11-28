@@ -1,0 +1,29 @@
+{
+  "name": "ear-witness",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ear Witness: mains-hum (ENF) forensics agent that runs on a Fly.io Sprite.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @ear-witness/contracts build && pnpm --parallel --filter @ear-witness/api --filter @ear-witness/web dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm --filter @ear-witness/contracts build && pnpm -r typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.0",
+    "globals": "^16.5.0",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
