@@ -1,0 +1,110 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { APP_CONFIG, type AppConfig } from '../config/config';
+import { AppError } from '../common/errors';
+import { lastLine, runProcess } from '../common/process';
+
+const ProbeOutput = z.object({
+  streams: z
+    .array(
+      z.looseObject({
+        codec_type: z.string().optional(),
+        codec_name: z.string().optional(),
+        sample_rate: z.string().optional(),
+        duration: z.string().optional(),
+      }),
+    )
+    .default([]),
+  format: z
+    .looseObject({ format_name: z.string().optional(), duration: z.string().optional() })
+    .optional(),
+});
+
+export interface ProbeResult {
+  format: string | null;
+  durationSec: number;
+  originalSampleRate: number | null;
+}
+
+export interface ExtractResult {
+  durationSec: number;
+  truncated: boolean;
+}
+
+const PROBE_TIMEOUT_MS = 60_000;
+
+@Injectable()
+export class FfmpegService {
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+
+  async probe(input: string): Promise<ProbeResult> {
+    const res = await runProcess(
+      this.config.ffprobeBin,
+      ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '--', input],
+      { timeoutMs: PROBE_TIMEOUT_MS },
+    );
+    if (res.timedOut) throw new AppError('probe_timeout', 'ffprobe timed out', 500);
+    if (res.code !== 0) {
+      throw new AppError(
+        'unsupported_media',
+        `Not a readable audio or video file (${lastLine(res.stderr) || 'ffprobe failed'})`,
+        415,
+      );
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(res.stdout);
+    } catch {
+      throw new AppError('unsupported_media', 'ffprobe returned unreadable output', 415);
+    }
+    const parsed = ProbeOutput.safeParse(json);
+    if (!parsed.success) throw new AppError('unsupported_media', 'ffprobe output not understood', 415);
+    const audio = parsed.data.streams.find((s) => s.codec_type === 'audio');
+    if (!audio) throw new AppError('no_audio', 'The file has no audio stream', 422);
+    const duration = Number(parsed.data.format?.duration ?? audio.duration);
+    const sampleRate = Number(audio.sample_rate);
+    const formatName = parsed.data.format?.format_name;
+    return {
+      format: [formatName, audio.codec_name].filter(Boolean).join(' / ') || null,
+      durationSec: Number.isFinite(duration) && duration > 0 ? duration : 0,
+      originalSampleRate: Number.isInteger(sampleRate) && sampleRate > 0 ? sampleRate : null,
+    };
+  }
+
+  /** Decodes the first audio stream to mono 16-bit PCM WAV at EXTRACT_SAMPLE_RATE. */
+  async extract(input: string, output: string, probedDurationSec: number): Promise<ExtractResult> {
+    const max = this.config.maxDurationSec;
+    const timeoutMs = Math.max(120_000, Math.min(this.config.engineTimeoutMs, max * 1000));
+    const res = await runProcess(
+      this.config.ffmpegBin,
+      [
+        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', input,
+        '-map', '0:a:0', '-vn', '-sn', '-dn',
+        '-ac', '1', '-ar', String(this.config.extractSampleRate),
+        '-c:a', 'pcm_s16le', '-t', String(max),
+        '-f', 'wav', output,
+      ],
+      { timeoutMs },
+    );
+    if (res.timedOut) throw new AppError('extract_timeout', 'Audio extraction timed out', 500);
+    if (res.code !== 0) {
+      throw new AppError(
+        'extract_failed',
+        `Audio extraction failed: ${lastLine(res.stderr) || `exit ${res.code}`}`,
+        422,
+      );
+    }
+    const truncated = probedDurationSec > max;
+    return { durationSec: truncated ? max : probedDurationSec, truncated };
+  }
+
+  async available(): Promise<boolean> {
+    try {
+      const res = await runProcess(this.config.ffmpegBin, ['-version'], { timeoutMs: 10_000 });
+      return res.code === 0;
+    } catch {
+      return false;
+    }
+  }
+}

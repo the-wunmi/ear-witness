@@ -1,0 +1,158 @@
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import type { RefSourceSummary, ReferencesResponse } from '@ear-witness/contracts';
+import { asc, eq } from 'drizzle-orm';
+import { APP_CONFIG, type AppConfig } from '../config/config';
+import { errorMessage } from '../common/errors';
+import { isoIn, nowIso } from '../common/time';
+import { SpriteTasksService } from '../core/sprite-tasks.service';
+import { DATABASE, type DatabaseHandle } from '../db/database';
+import { referenceSources } from '../db/schema';
+import { GridRefsService } from '../engine/gridrefs.service';
+import { JobsService } from '../jobs/jobs.service';
+
+const FIRST_SYNC_DELAY_MS = 60_000;
+
+/**
+ * The reference station: mirrors `gridrefs list` into the database and keeps the archives
+ * fresh by enqueueing a durable `refs.sync` job on a schedule.
+ */
+@Injectable()
+export class ReferencesService implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(ReferencesService.name);
+  private timer: NodeJS.Timeout | null = null;
+  private nextSyncAt: string | null = null;
+
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    private readonly gridrefs: GridRefsService,
+    private readonly jobs: JobsService,
+    private readonly sprite: SpriteTasksService,
+  ) {}
+
+  onModuleInit(): void {
+    this.jobs.register('refs.sync', { run: () => this.sync() });
+  }
+
+  onApplicationBootstrap(): void {
+    void this.refresh().catch((err: unknown) =>
+      this.logger.warn(`Could not read reference archive: ${errorMessage(err)}`),
+    );
+    if (this.config.refSyncIntervalMin > 0) this.schedule(FIRST_SYNC_DELAY_MS);
+  }
+
+  onApplicationShutdown(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  response(): ReferencesResponse {
+    const rows = this.database.db.select().from(referenceSources).orderBy(asc(referenceSources.source)).all();
+    return {
+      sources: rows.map((r) => ({
+        source: r.source,
+        area: r.area,
+        title: r.title,
+        nominalHz: r.nominalHz === 60 ? 60 : 50,
+        days: r.days,
+        coverageStartUtc: r.coverageStart,
+        coverageEndUtc: r.coverageEnd,
+        bytes: r.bytes,
+        lastSyncAt: r.lastSyncAt,
+        status: r.status,
+        lastError: r.lastError,
+      })),
+      nextSyncAt: this.nextSyncAt,
+    };
+  }
+
+  /** Enqueues a sync unless one is already queued or running. */
+  requestSync(): boolean {
+    if (this.jobs.hasActive('refs.sync')) return false;
+    this.jobs.enqueue('refs.sync', {}, { maxAttempts: 2 });
+    return true;
+  }
+
+  sourcesWithData(): number {
+    return this.response().sources.filter((s) => s.days > 0).length;
+  }
+
+  async refresh(): Promise<void> {
+    const list = await this.gridrefs.list();
+    for (const s of list.sources) this.upsertSummary(s, {});
+  }
+
+  private schedule(delayMs: number): void {
+    this.nextSyncAt = isoIn(delayMs);
+    this.timer = setTimeout(() => {
+      this.requestSync();
+      this.schedule(this.config.refSyncIntervalMin * 60_000);
+    }, delayMs);
+    this.timer.unref();
+  }
+
+  private async sync(): Promise<void> {
+    const release = await this.sprite.hold('refsync');
+    const sources = this.config.refSyncSources;
+    for (const source of sources) {
+      this.database.db
+        .update(referenceSources)
+        .set({ status: 'syncing', updatedAt: nowIso() })
+        .where(eq(referenceSources.source, source))
+        .run();
+    }
+    try {
+      const result = await this.gridrefs.sync(sources);
+      const now = nowIso();
+      for (const r of result.results) {
+        const error = r.errors.length > 0 ? r.errors.map((e) => (e.date ? `${e.date}: ${e.message}` : e.message)).join('; ') : null;
+        this.upsertSummary(r.summary, {
+          lastSyncAt: now,
+          status: error && r.daysWritten === 0 && r.summary.days === 0 ? 'error' : 'ok',
+          lastError: error?.slice(0, 1000) ?? null,
+        });
+      }
+      this.logger.log(
+        `Reference sync: ${result.results.map((r) => `${r.source} +${r.daysWritten}d`).join(', ') || 'no sources'}`,
+      );
+      await this.refresh();
+    } catch (err) {
+      const message = errorMessage(err);
+      for (const source of sources) {
+        this.database.db
+          .update(referenceSources)
+          .set({ status: 'error', lastError: message.slice(0, 1000), updatedAt: nowIso() })
+          .where(eq(referenceSources.source, source))
+          .run();
+      }
+      throw err;
+    } finally {
+      await release();
+    }
+  }
+
+  private upsertSummary(
+    s: RefSourceSummary,
+    sync: { lastSyncAt?: string; status?: 'ok' | 'error'; lastError?: string | null },
+  ): void {
+    const now = nowIso();
+    const values = {
+      area: s.area,
+      title: s.title,
+      nominalHz: s.nominalHz,
+      days: s.days,
+      coverageStart: s.coverageStartUtc,
+      coverageEnd: s.coverageEndUtc,
+      bytes: s.bytes,
+      updatedAt: now,
+      ...(sync.lastSyncAt ? { lastSyncAt: sync.lastSyncAt } : {}),
+      ...(sync.status ? { status: sync.status } : {}),
+      ...(sync.lastError !== undefined ? { lastError: sync.lastError } : {}),
+    };
+    this.database.db
+      .insert(referenceSources)
+      .values({ source: s.source, status: s.days > 0 ? 'ok' : 'never', ...values })
+      .onConflictDoUpdate({ target: referenceSources.source, set: values })
+      .run();
+  }
+}
