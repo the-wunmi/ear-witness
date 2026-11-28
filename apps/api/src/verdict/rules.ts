@@ -77,7 +77,11 @@ export function formatClock(sec: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
 }
 
-const utc = (iso: string) => iso.replace('T', ' ').replace(/\.\d+/, '').replace(/(Z|\+00:00)$/, ' UTC');
+const utc = (iso: string) =>
+  iso
+    .replace('T', ' ')
+    .replace(/\.\d+/, '')
+    .replace(/(Z|\+00:00)$/, ' UTC');
 
 const GRID_REGIONS: Record<50 | 60, string> = {
   50: 'Europe, Africa, most of Asia and Australia',
@@ -127,7 +131,11 @@ function editsFinding(a: AnalyzeResult): string {
   }
   const items = e.discontinuities.slice(0, 5).map((d) => {
     const kind =
-      d.kind === 'frequency_jump' ? 'frequency jump' : d.kind === 'phase_jump' ? 'phase jump' : 'gap';
+      d.kind === 'frequency_jump'
+        ? 'frequency jump'
+        : d.kind === 'phase_jump'
+          ? 'phase jump'
+          : 'gap';
     return `${kind} at ${formatClock(d.timeSec)} (${Math.round(d.confidence * 100)}%)`;
   });
   const more = e.discontinuities.length > 5 ? ` and ${e.discontinuities.length - 5} more` : '';
@@ -143,7 +151,9 @@ function timeFinding(a: AnalyzeResult): string {
   }
   if (m.status === 'inconclusive') {
     const searched = m.searched.map((s) => s.area).join(', ') || 'stored';
-    const peak = best ? ` The strongest window reached correlation ${best.correlation.toFixed(2)}.` : '';
+    const peak = best
+      ? ` The strongest window reached correlation ${best.correlation.toFixed(2)}.`
+      : '';
     return `The ${searched} reference data was searched, but ${MATCH_REASON_PHRASE[m.reason ?? 'weak_peak']}.${peak}`;
   }
   return `No time match: ${MATCH_REASON_PHRASE[m.reason ?? 'not_requested'] ?? 'matching was not attempted'}.`;
@@ -155,7 +165,8 @@ function qualityFinding(a: AnalyzeResult): string {
     return `No usable hum signal over ${formatClock(q.durationSec)} of audio.`;
   }
   const snr = q.medianSnrDb !== null ? `median SNR ${q.medianSnrDb.toFixed(1)} dB, ` : '';
-  const err = q.frameErrorHz !== null ? `, about ±${q.frameErrorHz.toFixed(4)} Hz per second of trace` : '';
+  const err =
+    q.frameErrorHz !== null ? `, about ±${q.frameErrorHz.toFixed(4)} Hz per second of trace` : '';
   return `Hum signal quality is ${q.rating}: ${snr}${Math.round(q.validFrameRatio * 100)}% of frames usable${err}.`;
 }
 
@@ -182,19 +193,25 @@ function summaryFor(a: AnalyzeResult, ctx: VerdictContext): string {
       `No ENF trace could be extracted because ${NO_ENF_PHRASE[a.enf.noEnfReason ?? 'no_hum'] ?? 'the hum is unusable'}.`,
     );
     if (a.grid.nominalHz !== null) {
-      s.push(`There is still enough energy at ${a.grid.nominalHz} Hz to suggest that grid, with limited confidence.`);
+      s.push(
+        `There is still enough energy at ${a.grid.nominalHz} Hz to suggest that grid, with limited confidence.`,
+      );
     }
     s.push('This is common and says nothing about whether the recording is genuine.');
   } else {
     s.push(gridFinding(a).split('. ')[0]!.replace(/\.$/, '') + '.');
     if (a.edits.status === 'suspected_edits') {
-      s.push('The hum trace has breaks that are typical of cut-and-joined audio; listen around the marked times.');
+      s.push(
+        'The hum trace has breaks that are typical of cut-and-joined audio; listen around the marked times.',
+      );
     } else {
       s.push('The hum trace shows no breaks of the kind that splicing leaves.');
     }
     const best = a.match.candidates[0];
     if (a.match.status === 'matched' && best) {
-      s.push(`The trace lines up with public grid data at ${utc(best.startUtc)}, which is a candidate recording time, not proof.`);
+      s.push(
+        `The trace lines up with public grid data at ${utc(best.startUtc)}, which is a candidate recording time, not proof.`,
+      );
     } else if (a.match.status === 'inconclusive') {
       s.push('Public grid data was searched without a clear time match.');
     }
@@ -216,7 +233,9 @@ const TOPICS: FindingTopic[] = ['grid', 'edits', 'time', 'quality'];
 export function caveatsFor(ctx: VerdictContext): string[] {
   const out: string[] = [...FIXED_CAVEATS];
   if (ctx.analysedPrefixSec !== null) {
-    out.push(`The recording exceeded the analysis limit; only the first ${formatClock(ctx.analysedPrefixSec)} were analysed.`);
+    out.push(
+      `The recording exceeded the analysis limit; only the first ${formatClock(ctx.analysedPrefixSec)} were analysed.`,
+    );
   }
   for (const w of ctx.analysis.quality.warnings) {
     if (out.length >= 8) break;
@@ -247,11 +266,16 @@ export function templateVerdict(ctx: VerdictContext): Verdict {
  * overwritten, every topic is present once, the fixed caveats are kept, and the headline may
  * not contradict the detected grid or claim a time match that does not exist.
  */
-export function reconcileDraft(draft: VerdictDraft, ctx: VerdictContext, model: string): Verdict | null {
+export function reconcileDraft(
+  draft: VerdictDraft,
+  ctx: VerdictContext,
+  model: string,
+): Verdict | null {
   const a = ctx.analysis;
   const conf = deriveConfidence(a);
   const hz = a.grid.nominalHz;
-  if (hz !== null && new RegExp(`\\b${hz === 50 ? 60 : 50}\\s?Hz`, 'i').test(draft.headline)) return null;
+  if (hz !== null && new RegExp(`\\b${hz === 50 ? 60 : 50}\\s?Hz`, 'i').test(draft.headline))
+    return null;
   if (hz === null && /\b(is|was|on) (a |the )?(50|60)\s?Hz\b/i.test(draft.headline)) return null;
   if (a.match.status !== 'matched' && /\b(matched|recorded) (at|on|to)\b/i.test(draft.headline)) {
     return null;

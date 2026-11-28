@@ -58,7 +58,8 @@ export class FfmpegService {
       throw new AppError('unsupported_media', 'ffprobe returned unreadable output', 415);
     }
     const parsed = ProbeOutput.safeParse(json);
-    if (!parsed.success) throw new AppError('unsupported_media', 'ffprobe output not understood', 415);
+    if (!parsed.success)
+      throw new AppError('unsupported_media', 'ffprobe output not understood', 415);
     const audio = parsed.data.streams.find((s) => s.codec_type === 'audio');
     if (!audio) throw new AppError('no_audio', 'The file has no audio stream', 422);
     const duration = Number(parsed.data.format?.duration ?? audio.duration);
@@ -78,12 +79,29 @@ export class FfmpegService {
     const res = await runProcess(
       this.config.ffmpegBin,
       [
-        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-        '-i', input,
-        '-map', '0:a:0', '-vn', '-sn', '-dn',
-        '-ac', '1', '-ar', String(this.config.extractSampleRate),
-        '-c:a', 'pcm_s16le', '-t', String(max),
-        '-f', 'wav', output,
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-i',
+        input,
+        '-map',
+        '0:a:0',
+        '-vn',
+        '-sn',
+        '-dn',
+        '-ac',
+        '1',
+        '-ar',
+        String(this.config.extractSampleRate),
+        '-c:a',
+        'pcm_s16le',
+        '-t',
+        String(max),
+        '-f',
+        'wav',
+        output,
       ],
       { timeoutMs },
     );

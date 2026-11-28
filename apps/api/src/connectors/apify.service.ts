@@ -4,8 +4,17 @@ import { AppError } from '../common/errors';
 import { GatewayClient } from '../gateway/gateway.client';
 
 const PREFERRED_KEYS = [
-  'downloadUrl', 'download_url', 'mediaUrl', 'media_url', 'videoUrl', 'video_url',
-  'audioUrl', 'audio_url', 'fileUrl', 'file_url', 'url',
+  'downloadUrl',
+  'download_url',
+  'mediaUrl',
+  'media_url',
+  'videoUrl',
+  'video_url',
+  'audioUrl',
+  'audio_url',
+  'fileUrl',
+  'file_url',
+  'url',
 ];
 const KEY_HINT = /download|media|video|audio|file|url|mp4|mp3|link|src/i;
 
@@ -37,7 +46,11 @@ export class ApifyService {
     );
     if (!res.ok) {
       const text = (await res.text().catch(() => '')).slice(0, 200);
-      throw new AppError('apify_failed', `Apify actor ${actorId} returned HTTP ${res.status} ${text}`, 502);
+      throw new AppError(
+        'apify_failed',
+        `Apify actor ${actorId} returned HTTP ${res.status} ${text}`,
+        502,
+      );
     }
     const items: unknown = await res.json().catch(() => null);
     const url = findMediaUrl(items, pageUrl);

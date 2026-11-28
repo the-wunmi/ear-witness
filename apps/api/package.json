@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node --env-file-if-exists=.env dist/db/migrate.js"
+    "db:migrate": "node --env-file-if-exists=.env dist/db/migrate.js",
+    "pretest": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@ear-witness/contracts": "workspace:*",

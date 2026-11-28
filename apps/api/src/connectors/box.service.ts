@@ -32,7 +32,10 @@ export class BoxService {
     return this.config.box.enabled && this.gateway.canServe('box');
   }
 
-  async archive(slug: string, files: BoxArchiveFile[]): Promise<{ folderId: string; uploaded: number }> {
+  async archive(
+    slug: string,
+    files: BoxArchiveFile[],
+  ): Promise<{ folderId: string; uploaded: number }> {
     const folderId = await this.ensureFolder(slug);
     for (const file of files) await this.upload(folderId, file);
     return { folderId, uploaded: files.length };
@@ -53,13 +56,17 @@ export class BoxService {
         return Array.isArray(c) ? c[0]!.id : c.id;
       }
     }
-    if (!res.ok) throw new AppError('box_failed', `Box folder creation returned HTTP ${res.status}`, 502);
+    if (!res.ok)
+      throw new AppError('box_failed', `Box folder creation returned HTTP ${res.status}`, 502);
     return BoxItem.parse(json).id;
   }
 
   private async upload(folderId: string, file: BoxArchiveFile): Promise<void> {
     const form = new FormData();
-    form.append('attributes', JSON.stringify({ name: path.basename(file.name), parent: { id: folderId } }));
+    form.append(
+      'attributes',
+      JSON.stringify({ name: path.basename(file.name), parent: { id: folderId } }),
+    );
     form.append('file', new Blob([await readFile(file.path)], { type: file.mime }), file.name);
     const res = await this.gateway.request('box', '/api/2.0/files/content', {
       method: 'POST',
@@ -68,7 +75,12 @@ export class BoxService {
       directBaseUrl: this.config.box.uploadBaseUrl,
     });
     if (res.status === 409) return;
-    if (!res.ok) throw new AppError('box_failed', `Box upload of ${file.name} returned HTTP ${res.status}`, 502);
+    if (!res.ok)
+      throw new AppError(
+        'box_failed',
+        `Box upload of ${file.name} returned HTTP ${res.status}`,
+        502,
+      );
     BoxUpload.parse(await res.json());
   }
 }

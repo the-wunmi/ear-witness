@@ -45,7 +45,9 @@ export class CasesController {
 
   @Post()
   @CaseCreateRoute()
-  createFromUrl(@Body(new ZodPipe(CreateCaseFromUrlRequest)) body: CreateCaseFromUrlRequest): Promise<CaseDetail> {
+  createFromUrl(
+    @Body(new ZodPipe(CreateCaseFromUrlRequest)) body: CreateCaseFromUrlRequest,
+  ): Promise<CaseDetail> {
     return this.cases.createFromUrl(body);
   }
 
@@ -53,7 +55,11 @@ export class CasesController {
   @CaseCreateRoute()
   createFromUpload(@Req() req: FastifyRequest): Promise<CaseDetail> {
     if (!req.isMultipart()) {
-      throw new AppError('unsupported_media', 'Expected multipart/form-data with a "file" part', 415);
+      throw new AppError(
+        'unsupported_media',
+        'Expected multipart/form-data with a "file" part',
+        415,
+      );
     }
     return this.cases.createFromUpload(
       req.parts({ limits: { fileSize: this.config.maxUploadBytes } }) as AsyncIterable<UploadPart>,
@@ -71,7 +77,11 @@ export class CasesController {
   }
 
   @Get(':slug/events')
-  events$(@Param('slug', SlugPipe) slug: string, @Req() req: FastifyRequest, @Res() reply: FastifyReply): void {
+  events$(
+    @Param('slug', SlugPipe) slug: string,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ): void {
     const first = this.repo.detail(slug);
     if (!first) throw notFound('Case');
     reply.hijack();

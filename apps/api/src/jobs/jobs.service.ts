@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
 import { and, asc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { DATABASE, type DatabaseHandle } from '../db/database';
@@ -198,32 +204,49 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   private async execute(job: JobRow, abort: AbortController): Promise<void> {
     const handler = this.handlers.get(job.type);
     const payload: unknown = JSON.parse(job.payloadJson);
-    const heartbeat = setInterval(() => {
-      if (!this.renewLease(job.id)) abort.abort();
-    }, Math.max(1000, Math.floor(this.config.jobLeaseMs / 3)));
+    const heartbeat = setInterval(
+      () => {
+        if (!this.renewLease(job.id)) abort.abort();
+      },
+      Math.max(1000, Math.floor(this.config.jobLeaseMs / 3)),
+    );
     heartbeat.unref();
     try {
       if (!handler) throw new Error(`No handler registered for job type ${job.type}`);
       if (job.attempts > job.maxAttempts) throw new Error('Retry limit exceeded');
-      await handler.run(payload, { attempt: job.attempts, maxAttempts: job.maxAttempts, signal: abort.signal });
+      await handler.run(payload, {
+        attempt: job.attempts,
+        maxAttempts: job.maxAttempts,
+        signal: abort.signal,
+      });
       this.finish(job.id, 'succeeded', null);
     } catch (err) {
       const message = errorMessage(err);
       if (this.stopped && abort.signal.aborted) return;
       if (job.attempts < job.maxAttempts && !abort.signal.aborted) {
         const delay = BACKOFF_BASE_MS * 2 ** (job.attempts - 1);
-        this.logger.warn(`Job ${job.id} (${job.type}) attempt ${job.attempts} failed, retrying in ${delay} ms: ${message}`);
+        this.logger.warn(
+          `Job ${job.id} (${job.type}) attempt ${job.attempts} failed, retrying in ${delay} ms: ${message}`,
+        );
         this.database.db
           .update(jobs)
-          .set({ status: 'queued', runAfter: isoIn(delay), leaseUntil: null, lastError: message, updatedAt: nowIso() })
+          .set({
+            status: 'queued',
+            runAfter: isoIn(delay),
+            leaseUntil: null,
+            lastError: message,
+            updatedAt: nowIso(),
+          })
           .where(eq(jobs.id, job.id))
           .run();
       } else {
         this.logger.error(`Job ${job.id} (${job.type}) failed permanently: ${message}`);
         this.finish(job.id, 'failed', message);
-        await handler?.onGiveUp?.(payload, message).catch((e: unknown) =>
-          this.logger.error(`onGiveUp for ${job.id} failed: ${errorMessage(e)}`),
-        );
+        await handler
+          ?.onGiveUp?.(payload, message)
+          .catch((e: unknown) =>
+            this.logger.error(`onGiveUp for ${job.id} failed: ${errorMessage(e)}`),
+          );
       }
     } finally {
       clearInterval(heartbeat);

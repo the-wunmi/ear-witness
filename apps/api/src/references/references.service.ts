@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from '@nestjs/common';
 import type { RefSourceSummary, ReferencesResponse } from '@ear-witness/contracts';
 import { asc, eq } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
@@ -17,7 +24,9 @@ const FIRST_SYNC_DELAY_MS = 60_000;
  * fresh by enqueueing a durable `refs.sync` job on a schedule.
  */
 @Injectable()
-export class ReferencesService implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
+export class ReferencesService
+  implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
+{
   private readonly logger = new Logger(ReferencesService.name);
   private timer: NodeJS.Timeout | null = null;
   private nextSyncAt: string | null = null;
@@ -47,7 +56,11 @@ export class ReferencesService implements OnModuleInit, OnApplicationBootstrap, 
   }
 
   response(): ReferencesResponse {
-    const rows = this.database.db.select().from(referenceSources).orderBy(asc(referenceSources.source)).all();
+    const rows = this.database.db
+      .select()
+      .from(referenceSources)
+      .orderBy(asc(referenceSources.source))
+      .all();
     return {
       sources: rows.map((r) => ({
         source: r.source,
@@ -105,7 +118,10 @@ export class ReferencesService implements OnModuleInit, OnApplicationBootstrap, 
       const result = await this.gridrefs.sync(sources);
       const now = nowIso();
       for (const r of result.results) {
-        const error = r.errors.length > 0 ? r.errors.map((e) => (e.date ? `${e.date}: ${e.message}` : e.message)).join('; ') : null;
+        const error =
+          r.errors.length > 0
+            ? r.errors.map((e) => (e.date ? `${e.date}: ${e.message}` : e.message)).join('; ')
+            : null;
         this.upsertSummary(r.summary, {
           lastSyncAt: now,
           status: error && r.daysWritten === 0 && r.summary.days === 0 ? 'error' : 'ok',

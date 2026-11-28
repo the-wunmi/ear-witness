@@ -52,7 +52,12 @@ export class HealthController {
       version: APP_VERSION,
       uptimeSec: Math.round((Date.now() - startedAt) / 1000),
       sprite: this.sprite.available,
-      checks: { db, engine: tools.engine, ffmpeg: tools.ffmpeg, referenceSources: db ? this.refs.sourcesWithData() : 0 },
+      checks: {
+        db,
+        engine: tools.engine,
+        ffmpeg: tools.ffmpeg,
+        referenceSources: db ? this.refs.sourcesWithData() : 0,
+      },
       queue: db ? this.jobs.counts() : { queued: 0, running: 0 },
     };
   }
@@ -67,7 +72,10 @@ export class HealthController {
         box: this.box.enabled,
         pushover: this.pushover.enabled,
       },
-      limits: { maxUploadBytes: this.config.maxUploadBytes, maxDurationSec: this.config.maxDurationSec },
+      limits: {
+        maxUploadBytes: this.config.maxUploadBytes,
+        maxDurationSec: this.config.maxDurationSec,
+      },
     };
   }
 

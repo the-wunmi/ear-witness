@@ -2,7 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { type Verdict, VerdictDraft } from '@ear-witness/contracts';
 import { errorMessage } from '../common/errors';
 import { LlmService } from '../connectors/llm.service';
-import { deriveConfidence, FIXED_CAVEATS, reconcileDraft, templateVerdict, type VerdictContext } from './rules';
+import {
+  deriveConfidence,
+  FIXED_CAVEATS,
+  reconcileDraft,
+  templateVerdict,
+  type VerdictContext,
+} from './rules';
 
 const SYSTEM_PROMPT = `You write the plain-language verdict for an Electrical Network Frequency (ENF) forensics report.
 You receive structured measurements. They are authoritative: never invent numbers, times, places or claims.
@@ -22,16 +28,20 @@ export class VerdictService {
   /** LLM wording when configured and consistent; deterministic template otherwise. */
   async build(ctx: VerdictContext): Promise<{ verdict: Verdict; note: string }> {
     const fallback = templateVerdict(ctx);
-    if (!this.llm.provider) return { verdict: fallback, note: 'Template verdict (no language model configured)' };
+    if (!this.llm.provider)
+      return { verdict: fallback, note: 'Template verdict (no language model configured)' };
     try {
       const reply = await this.llm.completeJson(SYSTEM_PROMPT, JSON.stringify(facts(ctx)));
-      const draft = VerdictDraft.safeParse(JSON.parse(extractJson(reply.text)));
+      const draft = VerdictDraft.safeParse(parseJson(reply.text));
       if (!draft.success) {
         return { verdict: fallback, note: 'Template verdict (model reply failed validation)' };
       }
       const verdict = reconcileDraft(draft.data, ctx, reply.model);
       if (!verdict) {
-        return { verdict: fallback, note: 'Template verdict (model reply contradicted the measurements)' };
+        return {
+          verdict: fallback,
+          note: 'Template verdict (model reply contradicted the measurements)',
+        };
       }
       return { verdict, note: `Worded by ${reply.model}; confidences fixed by the measurements` };
     } catch (err) {
@@ -41,10 +51,16 @@ export class VerdictService {
   }
 }
 
-function extractJson(text: string): string {
+/** Tolerates code fences or prose around the JSON object; undefined when there is none. */
+function parseJson(text: string): unknown {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  return start >= 0 && end > start ? text.slice(start, end + 1) : text;
+  if (start < 0 || end <= start) return undefined;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
 }
 
 /** The only data the model sees: measurements, never the media. */
@@ -59,7 +75,10 @@ function facts(ctx: VerdictContext) {
       nominalHz: a.grid.nominalHz,
       requested: a.grid.requested,
       confidence: a.grid.confidence,
-      candidates: a.grid.candidates.map((c) => ({ nominalHz: c.nominalHz, combinedSnrDb: c.combinedSnrDb })),
+      candidates: a.grid.candidates.map((c) => ({
+        nominalHz: c.nominalHz,
+        combinedSnrDb: c.combinedSnrDb,
+      })),
     },
     enf: { detected: a.enf.detected, noEnfReason: a.enf.noEnfReason, stats: a.enf.stats },
     quality: {

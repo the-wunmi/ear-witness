@@ -56,7 +56,11 @@ export class GatewayClient {
     }
   }
 
-  async request(provider: GatewayProvider, path: string, init: GatewayRequestInit): Promise<Response> {
+  async request(
+    provider: GatewayProvider,
+    path: string,
+    init: GatewayRequestInit,
+  ): Promise<Response> {
     if (!path.startsWith('/')) throw new Error(`Gateway path must start with "/": ${path}`);
     const { url, headers } = await this.resolve(provider, path, init);
     let body = init.body;
@@ -96,7 +100,11 @@ export class GatewayClient {
       return { url: `${base}${path}`, headers: {} };
     }
     if (!p.token) {
-      throw new AppError('connector_unconfigured', `${provider.toUpperCase()}_TOKEN is not set`, 503);
+      throw new AppError(
+        'connector_unconfigured',
+        `${provider.toUpperCase()}_TOKEN is not set`,
+        503,
+      );
     }
     const base = (init.directBaseUrl ?? p.baseUrl).replace(/\/+$/, '');
     return { url: `${base}${path}`, headers: directAuthHeaders(provider, p.token) };

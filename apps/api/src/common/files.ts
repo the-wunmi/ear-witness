@@ -26,8 +26,31 @@ export function sanitizeFilename(name: string | undefined | null, fallback = 'in
 }
 
 export const MEDIA_EXTENSIONS = new Set([
-  'wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wma', 'aif', 'aiff', 'amr', '3gp',
-  'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', 'ts', 'mts', 'mpeg', 'mpg',
+  'wav',
+  'mp3',
+  'm4a',
+  'aac',
+  'flac',
+  'ogg',
+  'oga',
+  'opus',
+  'wma',
+  'aif',
+  'aiff',
+  'amr',
+  '3gp',
+  'mp4',
+  'm4v',
+  'mov',
+  'mkv',
+  'webm',
+  'avi',
+  'wmv',
+  'flv',
+  'ts',
+  'mts',
+  'mpeg',
+  'mpg',
 ]);
 
 export function hasMediaExtension(name: string): boolean {

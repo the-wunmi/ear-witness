@@ -19,7 +19,9 @@ const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
 /** Builds the application (migrations applied, plugins registered) without listening. */
 export async function createApp(config: AppConfig): Promise<NestFastifyApplication> {
   await Promise.all(
-    [config.dataDir, config.casesDir, config.tmpDir, config.refsDir].map((d) => mkdir(d, { recursive: true })),
+    [config.dataDir, config.casesDir, config.tmpDir, config.refsDir].map((d) =>
+      mkdir(d, { recursive: true }),
+    ),
   );
   const database = openDatabase(config.databasePath);
   runMigrations(database);
@@ -35,15 +37,23 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
       level: config.logLevel,
       redact: ['req.headers.authorization', 'req.headers.cookie'],
       ...(config.nodeEnv === 'development'
-        ? { transport: { target: 'pino-pretty', options: { singleLine: true, translateTime: 'SYS:HH:MM:ss' } } }
+        ? {
+            transport: {
+              target: 'pino-pretty',
+              options: { singleLine: true, translateTime: 'SYS:HH:MM:ss' },
+            },
+          }
         : {}),
     },
-    disableRequestLogging: false,
   });
 
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(config, database), adapter, {
-    bufferLogs: true,
-  });
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule.forRoot(config, database),
+    adapter,
+    {
+      bufferLogs: true,
+    },
+  );
   app.useLogger(app.get(Logger));
   app.enableShutdownHooks();
 
@@ -86,7 +96,9 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
       setHeaders: (reply, file) => {
         reply.header(
           'cache-control',
-          file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
+          file.includes(`${path.sep}assets${path.sep}`)
+            ? 'public, max-age=31536000, immutable'
+            : 'no-cache',
         );
       },
     });

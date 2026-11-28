@@ -78,7 +78,12 @@ export class CasesService {
           part.file.resume();
           throw new AppError('unsupported_media', 'Upload an audio or video file', 415);
         }
-        file = { tmp: path.join(this.config.tmpDir, `upload-${randomBase62(12)}`), filename, sizeBytes: 0, sha256: '' };
+        file = {
+          tmp: path.join(this.config.tmpDir, `upload-${randomBase62(12)}`),
+          filename,
+          sizeBytes: 0,
+          sha256: '',
+        };
         const hash = createHash('sha256');
         const target = file;
         await pipeline(
@@ -93,12 +98,17 @@ export class CasesService {
           createWriteStream(file.tmp),
         );
         if (part.file.truncated) {
-          throw new AppError('payload_too_large', `File exceeds the ${Math.round(this.config.maxUploadBytes / 1e6)} MB limit`, 413);
+          throw new AppError(
+            'payload_too_large',
+            `File exceeds the ${Math.round(this.config.maxUploadBytes / 1e6)} MB limit`,
+            413,
+          );
         }
         file.sha256 = hash.digest('hex');
       }
       if (!file) throw new AppError('validation_failed', 'Missing "file" part', 400);
-      if (file.sizeBytes === 0) throw new AppError('validation_failed', 'The uploaded file is empty', 400);
+      if (file.sizeBytes === 0)
+        throw new AppError('validation_failed', 'The uploaded file is empty', 400);
       const f = parseOrThrow(CreateCaseUploadFields, fields);
 
       const slug = newCaseSlug();
@@ -112,7 +122,8 @@ export class CasesService {
         sourceUrl: null,
         title: f.title ?? file.filename,
         gridRequested: f.grid,
-        timeHint: f.timeHintFrom && f.timeHintTo ? { from: f.timeHintFrom, to: f.timeHintTo } : null,
+        timeHint:
+          f.timeHintFrom && f.timeHintTo ? { from: f.timeHintFrom, to: f.timeHintTo } : null,
         notify: f.notify,
       });
       this.repo.upsertMedia(slug, {
@@ -149,9 +160,15 @@ export class CasesService {
   retry(slug: string): CaseDetail {
     const row = this.repo.find(slug);
     if (!row) throw notFound('Case');
-    if (row.status !== 'failed') throw new AppError('conflict', 'Only failed cases can be retried', 409);
+    if (row.status !== 'failed')
+      throw new AppError('conflict', 'Only failed cases can be retried', 409);
     this.repo.resetUnfinishedSteps(slug);
-    this.repo.update(slug, { status: 'queued', errorStep: null, errorCode: null, errorMessage: null });
+    this.repo.update(slug, {
+      status: 'queued',
+      errorStep: null,
+      errorCode: null,
+      errorMessage: null,
+    });
     this.pipeline.enqueue(slug);
     return this.get(slug);
   }

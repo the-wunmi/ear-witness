@@ -87,7 +87,11 @@ export class EngineService {
     );
   }
 
-  match(analysisJson: string, outDir: string, range: TimeRange | null): Promise<MatchCommandResult> {
+  match(
+    analysisJson: string,
+    outDir: string,
+    range: TimeRange | null,
+  ): Promise<MatchCommandResult> {
     const args = ['match', analysisJson, '--refs', this.config.refsDir, '--out', outDir];
     if (range) args.push('--from', range.from, '--to', range.to);
     return runJsonCli(this.config.enfBin, args, MatchCommandResultSchema, {

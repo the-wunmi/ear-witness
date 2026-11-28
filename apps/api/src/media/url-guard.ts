@@ -31,7 +31,11 @@ export function assertFetchableUrl(raw: string): URL {
   }
   if (url.username || url.password) throw blockedUrl('URLs with credentials are not accepted');
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (host === '' || host.toLowerCase() === 'localhost' || host.toLowerCase().endsWith('.localhost')) {
+  if (
+    host === '' ||
+    host.toLowerCase() === 'localhost' ||
+    host.toLowerCase().endsWith('.localhost')
+  ) {
     throw blockedUrl('Local addresses are not allowed');
   }
   if (ipaddr.isValid(host) && !isPublicAddress(host)) {
@@ -44,7 +48,8 @@ export function assertFetchableUrl(raw: string): URL {
 export async function assertPublicHost(hostname: string): Promise<string[]> {
   const host = hostname.replace(/^\[|\]$/g, '');
   if (ipaddr.isValid(host)) {
-    if (!isPublicAddress(host)) throw blockedUrl('Private, loopback and reserved addresses are not allowed');
+    if (!isPublicAddress(host))
+      throw blockedUrl('Private, loopback and reserved addresses are not allowed');
     return [host];
   }
   let records: dns.LookupAddress[];

@@ -113,7 +113,14 @@ export class CasesRepository {
   startStep(slug: string, step: StepName): void {
     this.db
       .update(caseSteps)
-      .set({ status: 'running', startedAt: nowIso(), finishedAt: null, durationMs: null, error: null, detail: null })
+      .set({
+        status: 'running',
+        startedAt: nowIso(),
+        finishedAt: null,
+        durationMs: null,
+        error: null,
+        detail: null,
+      })
       .where(and(eq(caseSteps.caseId, slug), eq(caseSteps.step, step)))
       .run();
     this.touch(slug);
@@ -132,10 +139,18 @@ export class CasesRepository {
       .where(and(eq(caseSteps.caseId, slug), eq(caseSteps.step, step)))
       .get();
     const finishedAt = nowIso();
-    const durationMs = row?.startedAt ? Math.max(0, Date.parse(finishedAt) - Date.parse(row.startedAt)) : null;
+    const durationMs = row?.startedAt
+      ? Math.max(0, Date.parse(finishedAt) - Date.parse(row.startedAt))
+      : null;
     this.db
       .update(caseSteps)
-      .set({ status, finishedAt, durationMs, detail: detail?.slice(0, 500) ?? null, error: error?.slice(0, 1000) ?? null })
+      .set({
+        status,
+        finishedAt,
+        durationMs,
+        detail: detail?.slice(0, 500) ?? null,
+        error: error?.slice(0, 1000) ?? null,
+      })
       .where(and(eq(caseSteps.caseId, slug), eq(caseSteps.step, step)))
       .run();
     this.touch(slug);
@@ -145,7 +160,14 @@ export class CasesRepository {
   resetUnfinishedSteps(slug: string): void {
     this.db
       .update(caseSteps)
-      .set({ status: 'pending', startedAt: null, finishedAt: null, durationMs: null, detail: null, error: null })
+      .set({
+        status: 'pending',
+        startedAt: null,
+        finishedAt: null,
+        durationMs: null,
+        detail: null,
+        error: null,
+      })
       .where(and(eq(caseSteps.caseId, slug), sql`${caseSteps.status} <> 'succeeded'`))
       .run();
   }
@@ -168,7 +190,13 @@ export class CasesRepository {
     const json = JSON.stringify(result);
     this.db
       .insert(analyses)
-      .values({ caseId: slug, engineVersion: result.engineVersion, resultJson: json, createdAt: now, updatedAt: now })
+      .values({
+        caseId: slug,
+        engineVersion: result.engineVersion,
+        resultJson: json,
+        createdAt: now,
+        updatedAt: now,
+      })
       .onConflictDoUpdate({
         target: analyses.caseId,
         set: { engineVersion: result.engineVersion, resultJson: json, updatedAt: now },
@@ -195,10 +223,19 @@ export class CasesRepository {
     info: { sizeBytes: number; sha256: string },
   ): void {
     const rel = path.relative(this.config.dataDir, absPath);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Artifact outside DATA_DIR: ${absPath}`);
+    if (rel.startsWith('..') || path.isAbsolute(rel))
+      throw new Error(`Artifact outside DATA_DIR: ${absPath}`);
     this.db
       .insert(artifacts)
-      .values({ id: newArtifactId(), caseId: slug, kind, path: rel, mime, ...info, createdAt: nowIso() })
+      .values({
+        id: newArtifactId(),
+        caseId: slug,
+        kind,
+        path: rel,
+        mime,
+        ...info,
+        createdAt: nowIso(),
+      })
       .onConflictDoUpdate({
         target: [artifacts.caseId, artifacts.kind],
         set: { path: rel, mime, ...info, createdAt: nowIso() },
@@ -230,7 +267,12 @@ export class CasesRepository {
   delete(slug: string): boolean {
     const removed = this.db.transaction((tx) => {
       tx.delete(jobs)
-        .where(and(eq(jobs.type, 'case.process'), sql`json_extract(${jobs.payloadJson}, '$.slug') = ${slug}`))
+        .where(
+          and(
+            eq(jobs.type, 'case.process'),
+            sql`json_extract(${jobs.payloadJson}, '$.slug') = ${slug}`,
+          ),
+        )
         .run();
       return tx.delete(cases).where(eq(cases.id, slug)).run().changes;
     });
@@ -248,7 +290,9 @@ export class CasesRepository {
       .orderBy(asc(caseSteps.id))
       .all();
     const order = new Map(PIPELINE_STEPS.map((s, i) => [s, i]));
-    steps.sort((a, b) => (order.get(a.step as StepName) ?? 0) - (order.get(b.step as StepName) ?? 0));
+    steps.sort(
+      (a, b) => (order.get(a.step as StepName) ?? 0) - (order.get(b.step as StepName) ?? 0),
+    );
     const m = this.findMedia(slug);
     const arts = this.db
       .select()
@@ -261,7 +305,8 @@ export class CasesRepository {
     return {
       ...toSummary(row),
       gridRequested: row.gridRequested,
-      timeHint: row.timeHintFrom && row.timeHintTo ? { from: row.timeHintFrom, to: row.timeHintTo } : null,
+      timeHint:
+        row.timeHintFrom && row.timeHintTo ? { from: row.timeHintFrom, to: row.timeHintTo } : null,
       steps: steps.map((s) => ({
         step: s.step as StepName,
         status: s.status,
@@ -296,14 +341,24 @@ export class CasesRepository {
       })),
       error:
         row.errorStep && row.errorCode
-          ? { step: row.errorStep as StepName, code: row.errorCode, message: row.errorMessage ?? '' }
+          ? {
+              step: row.errorStep as StepName,
+              code: row.errorCode,
+              message: row.errorMessage ?? '',
+            }
           : null,
     };
   }
 
-  list(limit: number, cursor: { createdAt: string; id: string } | null): { items: CaseSummary[]; next: CaseRow | null } {
+  list(
+    limit: number,
+    cursor: { createdAt: string; id: string } | null,
+  ): { items: CaseSummary[]; next: CaseRow | null } {
     const where = cursor
-      ? or(lt(cases.createdAt, cursor.createdAt), and(eq(cases.createdAt, cursor.createdAt), lt(cases.id, cursor.id)))
+      ? or(
+          lt(cases.createdAt, cursor.createdAt),
+          and(eq(cases.createdAt, cursor.createdAt), lt(cases.id, cursor.id)),
+        )
       : undefined;
     const rows = this.db
       .select()
@@ -313,7 +368,10 @@ export class CasesRepository {
       .limit(limit + 1)
       .all();
     const page = rows.slice(0, limit);
-    return { items: page.map(toSummary), next: rows.length > limit ? page[page.length - 1]! : null };
+    return {
+      items: page.map(toSummary),
+      next: rows.length > limit ? page[page.length - 1]! : null,
+    };
   }
 
   private touch(slug: string): void {

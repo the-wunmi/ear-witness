@@ -104,7 +104,10 @@ export async function download(rawUrl: string, opts: DownloadOptions): Promise<D
   }
 }
 
-async function openFollowingRedirects(rawUrl: string, signal: AbortSignal): Promise<OpenedResponse> {
+async function openFollowingRedirects(
+  rawUrl: string,
+  signal: AbortSignal,
+): Promise<OpenedResponse> {
   let url = assertFetchableUrl(rawUrl);
   for (let hop = 0; ; hop++) {
     const res = await openOnce(url, signal);
@@ -142,7 +145,8 @@ function openOnce(url: URL, signal: AbortSignal): Promise<http.IncomingMessage> 
 export function looksLikeMedia(contentType: string | null, filename: string): boolean {
   if (isMediaMime(contentType)) return true;
   const base = (contentType ?? '').toLowerCase().split(';')[0]!.trim();
-  const generic = base === '' || base === 'application/octet-stream' || base === 'binary/octet-stream';
+  const generic =
+    base === '' || base === 'application/octet-stream' || base === 'binary/octet-stream';
   return generic && hasMediaExtension(filename);
 }
 

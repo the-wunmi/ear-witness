@@ -102,17 +102,30 @@ export class PipelineService implements OnModuleInit {
           this.repo.finishStep(slug, step, outcome.status, outcome.detail);
         } catch (err) {
           const message = errorMessage(err);
-          if (!(err instanceof AppError)) this.logger.error({ err }, `Step ${step} crashed for case ${slug}`);
+          if (!(err instanceof AppError))
+            this.logger.error({ err }, `Step ${step} crashed for case ${slug}`);
           if (NON_FATAL.has(step)) {
             this.repo.finishStep(slug, step, 'failed', 'Continued without this step', message);
             continue;
           }
           if (isRetryable(err) && ctx.attempt < ctx.maxAttempts) {
-            this.repo.finishStep(slug, step, 'failed', `Attempt ${ctx.attempt} failed; retrying`, message);
+            this.repo.finishStep(
+              slug,
+              step,
+              'failed',
+              `Attempt ${ctx.attempt} failed; retrying`,
+              message,
+            );
             throw err;
           }
           this.repo.finishStep(slug, step, 'failed', null, message);
-          this.failCase(slug, step, err instanceof AppError ? err.code : 'internal', message, PIPELINE_STEPS.slice(i + 1));
+          this.failCase(
+            slug,
+            step,
+            err instanceof AppError ? err.code : 'internal',
+            message,
+            PIPELINE_STEPS.slice(i + 1),
+          );
           return;
         }
       }
@@ -126,14 +139,28 @@ export class PipelineService implements OnModuleInit {
     const row = this.repo.find(slug);
     if (!row || TERMINAL_CASE_STATUSES.includes(row.status)) return;
     const statuses = this.repo.stepStatuses(slug);
-    const idx = PIPELINE_STEPS.findIndex((s) => statuses.get(s) !== 'succeeded' && statuses.get(s) !== 'skipped');
+    const idx = PIPELINE_STEPS.findIndex(
+      (s) => statuses.get(s) !== 'succeeded' && statuses.get(s) !== 'skipped',
+    );
     const step = PIPELINE_STEPS[Math.max(0, idx)]!;
     this.failCase(slug, step, 'retries_exhausted', error, PIPELINE_STEPS.slice(idx + 1));
   }
 
-  private failCase(slug: string, step: StepName, code: string, message: string, later: readonly StepName[]): void {
-    for (const s of later) this.repo.finishStep(slug, s, 'skipped', 'Not run because an earlier step failed');
-    this.repo.update(slug, { status: 'failed', errorStep: step, errorCode: code, errorMessage: message.slice(0, 1000) });
+  private failCase(
+    slug: string,
+    step: StepName,
+    code: string,
+    message: string,
+    later: readonly StepName[],
+  ): void {
+    for (const s of later)
+      this.repo.finishStep(slug, s, 'skipped', 'Not run because an earlier step failed');
+    this.repo.update(slug, {
+      status: 'failed',
+      errorStep: step,
+      errorCode: code,
+      errorMessage: message.slice(0, 1000),
+    });
   }
 
   private async fetch(c: CaseRow): Promise<StepOutcome> {
@@ -148,7 +175,11 @@ export class PipelineService implements OnModuleInit {
     await rm(inputDir, { recursive: true, force: true });
     await mkdir(inputDir, { recursive: true });
     const part = path.join(inputDir, 'download.part');
-    const opts = { dest: part, maxBytes: this.config.maxUploadBytes, timeoutMs: this.config.fetchTimeoutMs };
+    const opts = {
+      dest: part,
+      maxBytes: this.config.maxUploadBytes,
+      timeoutMs: this.config.fetchTimeoutMs,
+    };
 
     let via: 'direct' | 'apify' = 'direct';
     let result = await download(c.sourceUrl, { ...opts, requireMedia: true });
@@ -163,9 +194,13 @@ export class PipelineService implements OnModuleInit {
       const mediaUrl = await this.apify.resolveMediaUrl(c.sourceUrl);
       via = 'apify';
       result = await download(mediaUrl, { ...opts, requireMedia: false });
-      if (result.kind !== 'downloaded') throw new AppError('apify_no_media', 'Apify returned no media', 422);
+      if (result.kind !== 'downloaded')
+        throw new AppError('apify_no_media', 'Apify returned no media', 422);
     }
-    const finalPath = path.join(inputDir, result.filename === 'download.part' ? 'download' : result.filename);
+    const finalPath = path.join(
+      inputDir,
+      result.filename === 'download.part' ? 'download' : result.filename,
+    );
     await rename(part, finalPath);
     this.repo.upsertMedia(c.id, {
       originalFilename: result.filename,
@@ -202,7 +237,9 @@ export class PipelineService implements OnModuleInit {
       originalSampleRate: probe.originalSampleRate,
       analysisSampleRate: this.config.extractSampleRate,
     });
-    const trunc = res.truncated ? ` (first ${this.config.maxDurationSec} s of ${Math.round(probe.durationSec)} s)` : '';
+    const trunc = res.truncated
+      ? ` (first ${this.config.maxDurationSec} s of ${Math.round(probe.durationSec)} s)`
+      : '';
     return {
       status: 'succeeded',
       detail: `${probe.format ?? 'audio'}, ${res.durationSec.toFixed(1)} s → mono ${this.config.extractSampleRate} Hz WAV${trunc}`,
@@ -232,12 +269,16 @@ export class PipelineService implements OnModuleInit {
     if (analysis.grid.nominalHz === null) return { status: 'skipped', detail: 'Grid undetermined' };
     const outDir = path.join(this.repo.caseDir(c.id), 'engine');
     await mkdir(this.config.refsDir, { recursive: true });
-    const range = c.timeHintFrom && c.timeHintTo ? { from: c.timeHintFrom, to: c.timeHintTo } : null;
+    const range =
+      c.timeHintFrom && c.timeHintTo ? { from: c.timeHintFrom, to: c.timeHintTo } : null;
     const res = await this.engine.match(path.join(outDir, 'analysis.json'), outDir, range);
     const merged: AnalyzeResult = {
       ...analysis,
       match: res.match,
-      artifacts: [...analysis.artifacts.filter((a) => a.kind !== 'match_overlay'), ...res.artifacts],
+      artifacts: [
+        ...analysis.artifacts.filter((a) => a.kind !== 'match_overlay'),
+        ...res.artifacts,
+      ],
     };
     this.repo.saveAnalysis(c.id, merged);
     this.repo.deleteArtifact(c.id, 'match_overlay');
@@ -267,14 +308,29 @@ export class PipelineService implements OnModuleInit {
     const analysis = this.requireAnalysis(c.id);
     const analysisPath = path.join(dir, 'analysis.json');
     await writeJsonAtomic(analysisPath, analysis);
-    this.repo.upsertArtifact(c.id, 'analysis_json', analysisPath, 'application/json', await fileInfo(analysisPath));
+    this.repo.upsertArtifact(
+      c.id,
+      'analysis_json',
+      analysisPath,
+      'application/json',
+      await fileInfo(analysisPath),
+    );
 
     const detail = this.repo.detail(c.id);
     if (!detail) throw new AppError('not_found', 'Case disappeared during render', 500);
     const evidencePath = path.join(dir, 'evidence.json');
     await writeJsonAtomic(evidencePath, { ...detail, status: 'completed' });
-    this.repo.upsertArtifact(c.id, 'evidence_json', evidencePath, 'application/json', await fileInfo(evidencePath));
-    return { status: 'succeeded', detail: `Evidence card written (${detail.artifacts.length + 1} artifacts)` };
+    this.repo.upsertArtifact(
+      c.id,
+      'evidence_json',
+      evidencePath,
+      'application/json',
+      await fileInfo(evidencePath),
+    );
+    return {
+      status: 'succeeded',
+      detail: `Evidence card written (${detail.artifacts.length + 1} artifacts)`,
+    };
   }
 
   private async archive(c: CaseRow): Promise<StepOutcome> {
@@ -283,15 +339,21 @@ export class PipelineService implements OnModuleInit {
     const files = (detail?.artifacts ?? []).flatMap((a) => {
       const row = this.repo.findArtifact(c.id, a.id);
       if (!row) return [];
-      return [{ path: this.repo.artifactPath(row.path), name: path.basename(row.path), mime: row.mime }];
+      return [
+        { path: this.repo.artifactPath(row.path), name: path.basename(row.path), mime: row.mime },
+      ];
     });
     const res = await this.box.archive(c.id, files);
-    return { status: 'succeeded', detail: `Archived ${res.uploaded} file(s) to Box folder ${res.folderId}` };
+    return {
+      status: 'succeeded',
+      detail: `Archived ${res.uploaded} file(s) to Box folder ${res.folderId}`,
+    };
   }
 
   private async notify(c: CaseRow): Promise<StepOutcome> {
     if (!c.notify) return { status: 'skipped', detail: 'Notification not requested' };
-    if (!this.pushover.enabled) return { status: 'skipped', detail: 'Pushover connector not enabled' };
+    if (!this.pushover.enabled)
+      return { status: 'skipped', detail: 'Pushover connector not enabled' };
     await this.pushover.send(
       `Ear Witness: ${c.title}`,
       c.headline ?? 'Analysis complete',
@@ -306,13 +368,19 @@ export class PipelineService implements OnModuleInit {
     return analysis;
   }
 
-  private async registerEngineArtifacts(slug: string, outDir: string, list: EngineArtifact[]): Promise<void> {
+  private async registerEngineArtifacts(
+    slug: string,
+    outDir: string,
+    list: EngineArtifact[],
+  ): Promise<void> {
     for (const a of list) {
       const file = path.join(outDir, a.file);
       try {
         this.repo.upsertArtifact(slug, a.kind, file, a.mime, await fileInfo(file));
       } catch (err) {
-        this.logger.warn(`Engine artifact ${a.file} for ${slug} could not be registered: ${errorMessage(err)}`);
+        this.logger.warn(
+          `Engine artifact ${a.file} for ${slug} could not be registered: ${errorMessage(err)}`,
+        );
       }
     }
   }

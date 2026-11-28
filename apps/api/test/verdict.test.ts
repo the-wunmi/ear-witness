@@ -1,0 +1,215 @@
+import { AnalyzeResult, Verdict, type VerdictDraft } from '@ear-witness/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { LlmService } from '../src/connectors/llm.service';
+import {
+  deriveConfidence,
+  FIXED_CAVEATS,
+  formatClock,
+  reconcileDraft,
+  templateVerdict,
+} from '../src/verdict/rules';
+import { VerdictService } from '../src/verdict/verdict.service';
+import { analysisFixture, noEnfFixture } from './fixtures';
+
+const matched = () => {
+  const a = analysisFixture();
+  return analysisFixture({
+    match: {
+      status: 'matched',
+      reason: null,
+      nominalHz: 50,
+      searched: [
+        {
+          source: 'gb_neso',
+          area: 'GB',
+          startUtc: '2026-10-01T00:00:00Z',
+          endUtc: '2026-10-31T23:59:59Z',
+          offsets: 1000,
+        },
+      ],
+      candidates: [
+        {
+          rank: 1,
+          startUtc: '2026-10-05T12:00:00Z',
+          endUtc: '2026-10-05T12:02:00Z',
+          source: 'gb_neso',
+          area: 'GB',
+          correlation: 0.93,
+          rmseHz: 0.003,
+          zScore: 8.2,
+          confidence: 0.95,
+        },
+      ],
+      overlay: null,
+    },
+    edits: { ...a.edits },
+  });
+};
+
+describe('fixtures', () => {
+  it('are valid contract objects', () => {
+    expect(AnalyzeResult.safeParse(analysisFixture()).success).toBe(true);
+    expect(AnalyzeResult.safeParse(noEnfFixture()).success).toBe(true);
+    expect(AnalyzeResult.safeParse(matched()).success).toBe(true);
+  });
+});
+
+describe('deriveConfidence', () => {
+  it('maps grid confidence thresholds', () => {
+    const at = (confidence: number) =>
+      deriveConfidence(analysisFixture({ grid: { ...analysisFixture().grid, confidence } })).grid;
+    expect(at(0.95)).toBe('high');
+    expect(at(0.75)).toBe('medium');
+    expect(at(0.2)).toBe('low');
+    expect(at(0)).toBe('none');
+    expect(deriveConfidence(noEnfFixture()).grid).toBe('none');
+  });
+
+  it('caps "no edits found" at medium and lowers it for weaker quality', () => {
+    expect(deriveConfidence(analysisFixture()).edits).toBe('medium');
+    const fair = analysisFixture({ quality: { ...analysisFixture().quality, rating: 'fair' } });
+    expect(deriveConfidence(fair).edits).toBe('low');
+  });
+
+  it('rates suspected edits by the strongest discontinuity', () => {
+    const a = analysisFixture({
+      edits: {
+        status: 'suspected_edits',
+        discontinuities: [
+          {
+            timeSec: 30,
+            kind: 'phase_jump',
+            magnitudeHz: null,
+            phaseJumpRad: 2,
+            gapSec: null,
+            zScore: 6,
+            confidence: 0.6,
+          },
+        ],
+        segments: [],
+      },
+    });
+    expect(deriveConfidence(a).edits).toBe('medium');
+  });
+
+  it('rates time matches', () => {
+    expect(deriveConfidence(matched()).time).toBe('high');
+    expect(deriveConfidence(analysisFixture()).time).toBe('none');
+    expect(deriveConfidence(noEnfFixture())).toEqual({
+      grid: 'none',
+      edits: 'none',
+      time: 'none',
+      quality: 'none',
+    });
+  });
+});
+
+describe('templateVerdict', () => {
+  it('explains a missing hum as a first-class result', () => {
+    const v = templateVerdict({ analysis: noEnfFixture(), analysedPrefixSec: null });
+    expect(Verdict.safeParse(v).success).toBe(true);
+    expect(v.headline).toMatch(/No ENF detected/);
+    expect(v.summary).toMatch(/says nothing about whether the recording is genuine/);
+    expect(v.caveats.slice(0, 3)).toEqual([...FIXED_CAVEATS]);
+    expect(v.source).toBe('template');
+  });
+
+  it('describes a matched recording with all four findings', () => {
+    const v = templateVerdict({ analysis: matched(), analysedPrefixSec: 3600 });
+    expect(Verdict.safeParse(v).success).toBe(true);
+    expect(v.headline).toContain('50 Hz grid hum');
+    expect(v.headline).toContain('2026-10-05 12:00:00 UTC');
+    expect(v.findings.map((f) => f.topic)).toEqual(['grid', 'edits', 'time', 'quality']);
+    expect(v.caveats.some((c) => c.includes('1:00:00'))).toBe(true);
+  });
+});
+
+describe('reconcileDraft', () => {
+  const draft = (over: Partial<VerdictDraft> = {}): VerdictDraft => ({
+    headline: 'Clear 50 Hz hum, no splices found',
+    summary: 'The hum is steady.',
+    findings: [
+      { topic: 'grid', statement: 'Definitely 50 Hz.', confidence: 'high' },
+      { topic: 'edits', statement: 'Certainly unedited.', confidence: 'high' },
+    ],
+    caveats: ['Extra caveat.'],
+    ...over,
+  });
+
+  it('forces derived confidences and fills missing topics', () => {
+    const ctx = { analysis: analysisFixture(), analysedPrefixSec: null };
+    const v = reconcileDraft(draft(), ctx, 'm1');
+    expect(v).not.toBeNull();
+    expect(v!.findings.find((f) => f.topic === 'edits')!.confidence).toBe('medium');
+    expect(v!.findings).toHaveLength(4);
+    expect(v!.caveats.slice(0, 3)).toEqual([...FIXED_CAVEATS]);
+    expect(v!.caveats).toContain('Extra caveat.');
+    expect(v).toMatchObject({ source: 'llm', model: 'm1' });
+  });
+
+  it('rejects drafts that contradict the grid or invent a match', () => {
+    const ctx = { analysis: analysisFixture(), analysedPrefixSec: null };
+    expect(reconcileDraft(draft({ headline: 'A 60 Hz recording' }), ctx, 'm')).toBeNull();
+    expect(reconcileDraft(draft({ headline: 'Recorded on 5 October' }), ctx, 'm')).toBeNull();
+    expect(
+      reconcileDraft(
+        draft({ headline: 'This is a 50 Hz grid' }),
+        { analysis: noEnfFixture(), analysedPrefixSec: null },
+        'm',
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('VerdictService', () => {
+  const ctx = { analysis: analysisFixture(), analysedPrefixSec: null };
+  const llm = (impl: Partial<LlmService>) =>
+    ({ provider: 'ollama', ...impl }) as unknown as LlmService;
+
+  it('uses the template when no model is configured', async () => {
+    const svc = new VerdictService({ provider: null } as unknown as LlmService);
+    expect((await svc.build(ctx)).verdict.source).toBe('template');
+  });
+
+  it('uses validated model wording', async () => {
+    const reply = JSON.stringify({
+      headline: '50 Hz hum, continuous',
+      summary: 'Steady hum throughout.',
+      findings: [{ topic: 'grid', statement: 'Mains hum at 50 Hz.', confidence: 'high' }],
+      caveats: [],
+    });
+    const svc = new VerdictService(
+      llm({
+        completeJson: vi
+          .fn()
+          .mockResolvedValue({ text: `\`\`\`json\n${reply}\n\`\`\``, model: 'gpt-oss:120b' }),
+      }),
+    );
+    const { verdict } = await svc.build(ctx);
+    expect(verdict).toMatchObject({
+      source: 'llm',
+      model: 'gpt-oss:120b',
+      headline: '50 Hz hum, continuous',
+    });
+    expect(Verdict.safeParse(verdict).success).toBe(true);
+  });
+
+  it('falls back on invalid JSON, schema failures and errors', async () => {
+    for (const impl of [
+      vi.fn().mockResolvedValue({ text: 'not json', model: 'x' }),
+      vi.fn().mockResolvedValue({ text: '{"headline": ""}', model: 'x' }),
+      vi.fn().mockRejectedValue(new Error('timeout')),
+    ]) {
+      const svc = new VerdictService(llm({ completeJson: impl }));
+      expect((await svc.build(ctx)).verdict.source).toBe('template');
+    }
+  });
+});
+
+describe('formatClock', () => {
+  it('formats seconds', () => {
+    expect(formatClock(5)).toBe('0:05');
+    expect(formatClock(125)).toBe('2:05');
+    expect(formatClock(3725)).toBe('1:02:05');
+  });
+});

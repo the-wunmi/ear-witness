@@ -25,7 +25,9 @@ export class SpriteTasksService {
   async hold(name: string): Promise<() => Promise<void>> {
     if (!this.available) {
       if (!this.loggedAbsent) {
-        this.logger.debug(`Sprite API socket ${this.config.spriteApiSocket} absent; keep-awake disabled`);
+        this.logger.debug(
+          `Sprite API socket ${this.config.spriteApiSocket} absent; keep-awake disabled`,
+        );
         this.loggedAbsent = true;
       }
       return async () => {};

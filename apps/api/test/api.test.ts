@@ -1,0 +1,397 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import {
+  ApiError,
+  CaseDetail,
+  HealthResponse,
+  ListCasesResponse,
+  PublicConfig,
+  ReferencesResponse,
+} from '@ear-witness/contracts';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app';
+import type { AppConfig } from '../src/config/config';
+import { JobsService } from '../src/jobs/jobs.service';
+import { multipartBody, synthHumWav, tempDir, testConfig } from './helpers';
+
+const ADMIN = 'test-admin-token-123';
+let app: NestFastifyApplication;
+let config: AppConfig;
+let wav: Buffer;
+
+type InjectOpts = {
+  method?: string;
+  url: string;
+  headers?: Record<string, string>;
+  payload?: string | Buffer | object;
+};
+
+async function req(o: InjectOpts) {
+  const res = await app
+    .getHttpAdapter()
+    .getInstance()
+    .inject({
+      method: (o.method ?? 'GET') as 'GET',
+      url: o.url,
+      headers: o.headers,
+      payload: o.payload as string,
+    });
+  return res;
+}
+
+async function upload(
+  fields: Record<string, string>,
+  file: { name: string; mime: string; data: Buffer } | null,
+) {
+  const { body, contentType } = multipartBody(fields, file);
+  return req({
+    method: 'POST',
+    url: '/api/cases/upload',
+    headers: { 'content-type': contentType },
+    payload: body,
+  });
+}
+
+const drain = () => app.get(JobsService).drain(30_000);
+
+beforeAll(async () => {
+  config = testConfig({
+    ADMIN_TOKEN: ADMIN,
+    MAX_UPLOAD_BYTES: String(2_000_000),
+    WEB_DIST: path.join(tempDir(), 'none'),
+  });
+  app = await createApp(config);
+  wav = readFileSync(
+    synthHumWav(path.join(tempDir(), 'hum.wav'), { durationSec: 20, nominalHz: 50 }),
+  );
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+afterEach(() => {
+  delete process.env.FAKE_ENF_FAIL;
+});
+
+describe('service endpoints', () => {
+  it('GET /api/health', async () => {
+    const res = await req({ url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    const body = HealthResponse.parse(res.json());
+    expect(body.checks).toMatchObject({ db: true, engine: true, ffmpeg: true });
+    expect(body.sprite).toBe(false);
+    expect(res.headers['x-request-id']).toBeTruthy();
+    expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+  });
+
+  it('GET /api/config reports no connectors', async () => {
+    const body = PublicConfig.parse((await req({ url: '/api/config' })).json());
+    expect(body.connectors).toEqual({ apify: false, llm: null, box: false, pushover: false });
+    expect(body.limits.maxUploadBytes).toBe(2_000_000);
+  });
+
+  it('GET /api/references', async () => {
+    const body = ReferencesResponse.parse((await req({ url: '/api/references' })).json());
+    expect(body).toEqual({ sources: [], nextSyncAt: null });
+  });
+
+  it('unknown API routes give an ApiError 404', async () => {
+    const res = await req({ url: '/api/nope' });
+    expect(res.statusCode).toBe(404);
+    expect(ApiError.parse(res.json()).error.code).toBe('not_found');
+  });
+});
+
+describe('upload cases', () => {
+  let slug: string;
+
+  it('creates a case and runs the full pipeline', async () => {
+    const res = await upload(
+      { title: 'Kitchen recording', grid: 'auto', notify: 'true' },
+      { name: 'kitchen hum.wav', mime: 'audio/wav', data: wav },
+    );
+    expect(res.statusCode).toBe(201);
+    const created = CaseDetail.parse(res.json());
+    slug = created.slug;
+    expect(created).toMatchObject({
+      status: 'queued',
+      title: 'Kitchen recording',
+      sourceType: 'upload',
+    });
+    expect(created.steps.map((s) => s.step)).toEqual([
+      'fetch',
+      'extract',
+      'analyze',
+      'match',
+      'verdict',
+      'render',
+      'archive',
+      'notify',
+    ]);
+
+    await drain();
+    const detail = CaseDetail.parse((await req({ url: `/api/cases/${slug}` })).json());
+    expect(detail.status).toBe('completed');
+    expect(detail.gridHz).toBe(50);
+    expect(detail.enfDetected).toBe(true);
+    expect(detail.error).toBeNull();
+    const byStep = Object.fromEntries(detail.steps.map((s) => [s.step, s.status]));
+    expect(byStep).toEqual({
+      fetch: 'succeeded',
+      extract: 'succeeded',
+      analyze: 'succeeded',
+      match: 'succeeded',
+      verdict: 'succeeded',
+      render: 'succeeded',
+      archive: 'skipped',
+      notify: 'skipped',
+    });
+    expect(detail.steps.find((s) => s.step === 'notify')!.detail).toMatch(/Pushover/);
+    expect(detail.media).toMatchObject({
+      originalFilename: 'kitchen_hum.wav',
+      analysisSampleRate: 1000,
+      fetchedVia: 'upload',
+    });
+    expect(detail.media!.durationSec).toBeCloseTo(20, 0);
+    expect(detail.analysis!.match.status).toBe('no_reference');
+    expect(detail.verdict).toMatchObject({ source: 'template' });
+    expect(detail.headline).toContain('50 Hz');
+    expect(detail.artifacts.map((a) => a.kind).sort()).toEqual([
+      'analysis_json',
+      'enf_curve',
+      'evidence_json',
+      'spectrogram',
+    ]);
+  });
+
+  it('serves artifacts immutably with an ETag', async () => {
+    const detail = CaseDetail.parse((await req({ url: `/api/cases/${slug}` })).json());
+    const png = detail.artifacts.find((a) => a.kind === 'spectrogram')!;
+    const res = await req({ url: png.url });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.headers['cache-control']).toContain('immutable');
+    expect(res.headers.etag).toBe(`"${png.sha256}"`);
+    expect(res.rawPayload.subarray(1, 4).toString()).toBe('PNG');
+    const again = await req({ url: png.url, headers: { 'if-none-match': `"${png.sha256}"` } });
+    expect(again.statusCode).toBe(304);
+    expect(
+      (await req({ url: `/api/cases/${slug}/artifacts/art_0000000000000000` })).statusCode,
+    ).toBe(404);
+
+    const evidence = detail.artifacts.find((a) => a.kind === 'evidence_json')!;
+    const card = CaseDetail.parse((await req({ url: evidence.url })).json());
+    expect(card.status).toBe('completed');
+  });
+
+  it('downloads the analysis JSON as an attachment', async () => {
+    const res = await req({ url: `/api/cases/${slug}/analysis.json` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-disposition']).toContain('attachment');
+    expect(res.json()).toMatchObject({ kind: 'analyze', grid: { nominalHz: 50 } });
+  });
+
+  it('streams case then end over SSE for a terminal case', async () => {
+    const res = await req({ url: `/api/cases/${slug}/events` });
+    expect(res.headers['content-type']).toContain('text/event-stream');
+    const events = res.body.trim().split('\n\n');
+    expect(events[0]).toMatch(/^event: case\ndata: /);
+    CaseDetail.parse(JSON.parse(events[0]!.split('\ndata: ')[1]!));
+    expect(events[1]).toBe('event: end\ndata: {"status":"completed"}');
+  });
+
+  it('lists cases newest first with a cursor', async () => {
+    for (let i = 0; i < 2; i++)
+      await upload({}, { name: `c${i}.wav`, mime: 'audio/wav', data: wav });
+    await drain();
+    const first = ListCasesResponse.parse((await req({ url: '/api/cases?limit=2' })).json());
+    expect(first.items).toHaveLength(2);
+    expect(first.items[0]!.title).toBe('c1.wav');
+    expect(first.nextCursor).not.toBeNull();
+    const second = ListCasesResponse.parse(
+      (await req({ url: `/api/cases?limit=2&cursor=${first.nextCursor}` })).json(),
+    );
+    expect(second.items.map((c) => c.slug)).toContain(slug);
+    expect((await req({ url: '/api/cases?cursor=%%%' })).statusCode).toBe(400);
+    expect((await req({ url: '/api/cases?limit=1000' })).statusCode).toBe(400);
+  });
+
+  it('rejects non-media, missing files, bad fields and oversize uploads', async () => {
+    const txt = await upload(
+      {},
+      { name: 'notes.txt', mime: 'text/plain', data: Buffer.from('hello') },
+    );
+    expect(txt.statusCode).toBe(415);
+    expect(ApiError.parse(txt.json()).error.code).toBe('unsupported_media');
+
+    const missing = await upload({ title: 'x' }, null);
+    expect(missing.statusCode).toBe(400);
+
+    const badGrid = await upload({ grid: '70' }, { name: 'a.wav', mime: 'audio/wav', data: wav });
+    expect(badGrid.statusCode).toBe(400);
+    expect(ApiError.parse(badGrid.json()).error.code).toBe('validation_failed');
+
+    const halfHint = await upload(
+      { timeHintFrom: '2026-01-01T00:00:00Z' },
+      { name: 'a.wav', mime: 'audio/wav', data: wav },
+    );
+    expect(halfHint.statusCode).toBe(400);
+
+    const big = await upload(
+      {},
+      { name: 'big.wav', mime: 'audio/wav', data: Buffer.alloc(2_100_000) },
+    );
+    expect(big.statusCode).toBe(413);
+    expect(ApiError.parse(big.json()).error.code).toBe('payload_too_large');
+
+    const json = await req({
+      method: 'POST',
+      url: '/api/cases/upload',
+      headers: { 'content-type': 'application/json' },
+      payload: '{}',
+    });
+    expect(json.statusCode).toBe(415);
+  });
+
+  it('fails the case cleanly when the engine rejects the input', async () => {
+    process.env.FAKE_ENF_FAIL = 'analyze_bad';
+    const created = CaseDetail.parse(
+      (await upload({}, { name: 'bad.wav', mime: 'audio/wav', data: wav })).json(),
+    );
+    await drain();
+    const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+    expect(d.status).toBe('failed');
+    expect(d.error).toEqual({
+      step: 'analyze',
+      code: 'bad_input',
+      message: 'fake unreadable audio',
+    });
+    expect(d.steps.filter((s) => s.status === 'skipped').map((s) => s.step)).toEqual([
+      'match',
+      'verdict',
+      'render',
+      'archive',
+      'notify',
+    ]);
+  });
+
+  it('continues when matching fails (non-fatal)', async () => {
+    process.env.FAKE_ENF_FAIL = 'match';
+    const created = CaseDetail.parse(
+      (await upload({}, { name: 'm.wav', mime: 'audio/wav', data: wav })).json(),
+    );
+    await drain();
+    const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+    expect(d.status).toBe('completed');
+    expect(d.steps.find((s) => s.step === 'match')).toMatchObject({
+      status: 'failed',
+      error: 'fake match failure',
+    });
+    expect(d.analysis!.match.status).toBe('not_applicable');
+  });
+
+  it('rejects a file without audio', async () => {
+    const created = CaseDetail.parse(
+      (
+        await upload(
+          {},
+          { name: 'fake.mp4', mime: 'video/mp4', data: Buffer.from('not really a video') },
+        )
+      ).json(),
+    );
+    await drain();
+    const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+    expect(d.status).toBe('failed');
+    expect(d.error).toMatchObject({ step: 'extract', code: 'unsupported_media' });
+  });
+});
+
+describe('URL cases', () => {
+  it.each([
+    'http://127.0.0.1/a.wav',
+    'http://169.254.169.254/latest',
+    'http://[::1]/a.wav',
+    'http://localhost/a.wav',
+    'http://10.0.0.1/x',
+  ])('blocks %s', async (url) => {
+    const res = await req({ method: 'POST', url: '/api/cases', payload: { url } });
+    expect(res.statusCode).toBe(400);
+    expect(ApiError.parse(res.json()).error.code).toBe('url_blocked');
+  });
+
+  it('validates the body', async () => {
+    const res = await req({
+      method: 'POST',
+      url: '/api/cases',
+      payload: { url: 'javascript:alert(1)' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(ApiError.parse(res.json()).error.code).toBe('validation_failed');
+  });
+});
+
+describe('admin endpoints', () => {
+  it('require the admin token', async () => {
+    const list = ListCasesResponse.parse((await req({ url: '/api/cases?limit=1' })).json());
+    const slug = list.items[0]!.slug;
+    expect((await req({ method: 'DELETE', url: `/api/cases/${slug}` })).statusCode).toBe(401);
+    expect(
+      (
+        await req({
+          method: 'DELETE',
+          url: `/api/cases/${slug}`,
+          headers: { authorization: 'Bearer wrong' },
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect((await req({ method: 'POST', url: '/api/references/sync' })).statusCode).toBe(401);
+  });
+
+  it('retry only failed cases, then re-runs from the failed step', async () => {
+    process.env.FAKE_ENF_FAIL = 'analyze_bad';
+    const created = CaseDetail.parse(
+      (await upload({}, { name: 'r.wav', mime: 'audio/wav', data: wav })).json(),
+    );
+    await drain();
+    delete process.env.FAKE_ENF_FAIL;
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    const res = await req({
+      method: 'POST',
+      url: `/api/cases/${created.slug}/retry`,
+      headers: auth,
+    });
+    expect(res.statusCode).toBe(202);
+    expect(CaseDetail.parse(res.json()).status).toBe('queued');
+    await drain();
+    const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+    expect(d.status).toBe('completed');
+    expect(d.error).toBeNull();
+    expect(
+      (await req({ method: 'POST', url: `/api/cases/${created.slug}/retry`, headers: auth }))
+        .statusCode,
+    ).toBe(409);
+  });
+
+  it('deletes a case and its files', async () => {
+    const created = CaseDetail.parse(
+      (await upload({}, { name: 'd.wav', mime: 'audio/wav', data: wav })).json(),
+    );
+    await drain();
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    expect(
+      (await req({ method: 'DELETE', url: `/api/cases/${created.slug}`, headers: auth }))
+        .statusCode,
+    ).toBe(204);
+    expect((await req({ url: `/api/cases/${created.slug}` })).statusCode).toBe(404);
+    expect(
+      (await req({ method: 'DELETE', url: `/api/cases/${created.slug}`, headers: auth }))
+        .statusCode,
+    ).toBe(404);
+  });
+
+  it('rejects malformed slugs', async () => {
+    expect((await req({ url: '/api/cases/short' })).statusCode).toBe(400);
+  });
+});

@@ -49,7 +49,10 @@ const EnvSchema = z.object({
   APIFY_CONNECTION_ID: optionalString,
   APIFY_ACTOR_ID: z
     .string()
-    .regex(/^[A-Za-z0-9_.-]+[~/][A-Za-z0-9_.-]+$|^[A-Za-z0-9]{17}$/, 'expected owner~name or an actor id')
+    .regex(
+      /^[A-Za-z0-9_.-]+[~/][A-Za-z0-9_.-]+$|^[A-Za-z0-9]{17}$/,
+      'expected owner~name or an actor id',
+    )
     .default('qbitlabs~all-in-one-video-downloader-youtube-tiktok-instagram-x-etc'),
   APIFY_INPUT_TEMPLATE: z.string().default('{"url":"{{url}}"}'),
   APIFY_TIMEOUT_SEC: int(240, 10),
@@ -189,7 +192,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     gatewayMode,
     spritesGatewayUrl: e.SPRITES_GATEWAY_URL.replace(/\/+$/, ''),
     providers: {
-      apify: { connectionId: e.APIFY_CONNECTION_ID, baseUrl: e.APIFY_BASE_URL, token: e.APIFY_TOKEN },
+      apify: {
+        connectionId: e.APIFY_CONNECTION_ID,
+        baseUrl: e.APIFY_BASE_URL,
+        token: e.APIFY_TOKEN,
+      },
       ollama: {
         connectionId: e.OLLAMA_CONNECTION_ID,
         baseUrl: e.OLLAMA_BASE_URL,
@@ -219,7 +226,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       anthropicModel: e.ANTHROPIC_MODEL,
       timeoutMs: e.LLM_TIMEOUT_SEC * 1000,
     },
-    box: { enabled: e.BOX_ENABLED, folderId: e.BOX_FOLDER_ID, uploadBaseUrl: e.BOX_UPLOAD_BASE_URL },
+    box: {
+      enabled: e.BOX_ENABLED,
+      folderId: e.BOX_FOLDER_ID,
+      uploadBaseUrl: e.BOX_UPLOAD_BASE_URL,
+    },
     pushover: { enabled: e.PUSHOVER_ENABLED, userKey: e.PUSHOVER_USER_KEY },
   };
 }

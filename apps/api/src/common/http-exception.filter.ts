@@ -53,7 +53,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const reply = ctx.getResponse<FastifyReply>();
     const request = ctx.getRequest<FastifyRequest>();
     if (exception instanceof NotFoundException && this.isSpaRoute(request) && !reply.sent) {
-      void reply.status(200).type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(createReadStream(this.spaIndex));
+      void reply
+        .status(200)
+        .type('text/html; charset=utf-8')
+        .header('cache-control', 'no-cache')
+        .send(createReadStream(this.spaIndex));
       return;
     }
     const body = this.toBody(exception, request?.id ?? null);

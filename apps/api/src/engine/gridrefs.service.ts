@@ -17,14 +17,14 @@ export class GridRefsService {
   list(): Promise<RefsListResult> {
     return runJsonCli(
       this.config.gridrefsBin,
-      ['list', '--refs-dir', this.config.refsDir],
+      ['--refs-dir', this.config.refsDir, 'list'],
       RefsListResultSchema,
       { timeoutMs: 60_000, label: 'gridrefs' },
     );
   }
 
   sync(sources: string[]): Promise<RefsSyncResult> {
-    const args = ['sync', '--refs-dir', this.config.refsDir];
+    const args = ['--refs-dir', this.config.refsDir, 'sync'];
     if (sources.length > 0) args.push('--sources', sources.join(','));
     return runJsonCli(this.config.gridrefsBin, args, RefsSyncResultSchema, {
       timeoutMs: SYNC_TIMEOUT_MS,
