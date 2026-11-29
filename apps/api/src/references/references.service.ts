@@ -7,7 +7,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import type { RefSourceSummary, ReferencesResponse } from '@ear-witness/contracts';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { errorMessage } from '../common/errors';
 import { isoIn, nowIso } from '../common/time';
@@ -42,10 +42,19 @@ export class ReferencesService
   ) {}
 
   onModuleInit(): void {
-    this.jobs.register('refs.sync', { run: () => this.sync() });
+    this.jobs.register('refs.sync', { run: (_payload, ctx) => this.sync(ctx.signal) });
   }
 
   onApplicationBootstrap(): void {
+    // A sync cut short by a restart leaves "syncing" behind; the requeued job sets it again.
+    this.database.db
+      .update(referenceSources)
+      .set({
+        status: sql`case when ${referenceSources.days} > 0 then 'ok' else 'never' end`,
+        updatedAt: nowIso(),
+      })
+      .where(eq(referenceSources.status, 'syncing'))
+      .run();
     this.initialRead = this.refresh().catch((err: unknown) =>
       this.logger.warn(`Could not read reference archive: ${errorMessage(err)}`),
     );
@@ -110,7 +119,7 @@ export class ReferencesService
     this.timer.unref();
   }
 
-  private async sync(): Promise<void> {
+  private async sync(signal: AbortSignal): Promise<void> {
     const release = await this.sprite.hold('refsync');
     const sources = this.config.refSyncSources;
     for (const source of sources) {
@@ -121,7 +130,7 @@ export class ReferencesService
         .run();
     }
     try {
-      const result = await this.gridrefs.sync(sources);
+      const result = await this.gridrefs.sync(sources, signal);
       const now = nowIso();
       for (const r of result.results) {
         const error =

@@ -238,7 +238,8 @@ export class CasesRepository {
       })
       .onConflictDoUpdate({
         target: [artifacts.caseId, artifacts.kind],
-        set: { path: rel, mime, ...info, createdAt: nowIso() },
+        // A new id gives the new content a new URL: artifact URLs are served as immutable.
+        set: { id: newArtifactId(), path: rel, mime, ...info, createdAt: nowIso() },
       })
       .run();
     this.touch(slug);

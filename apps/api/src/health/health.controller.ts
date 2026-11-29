@@ -21,6 +21,7 @@ const startedAt = Date.now();
 @Controller('api')
 export class HealthController {
   private toolCheck: { at: number; engine: boolean; ffmpeg: boolean } | null = null;
+  private toolCheckInFlight: Promise<{ engine: boolean; ffmpeg: boolean }> | null = null;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -81,8 +82,15 @@ export class HealthController {
 
   private async tools(): Promise<{ engine: boolean; ffmpeg: boolean }> {
     if (this.toolCheck && Date.now() - this.toolCheck.at < TOOL_CHECK_TTL_MS) return this.toolCheck;
-    const [version, ffmpeg] = await Promise.all([this.engine.version(), this.ffmpeg.available()]);
-    this.toolCheck = { at: Date.now(), engine: version !== null, ffmpeg };
-    return this.toolCheck;
+    // Concurrent health probes share one check instead of each spawning the engine and ffmpeg.
+    this.toolCheckInFlight ??= Promise.all([this.engine.version(), this.ffmpeg.available()])
+      .then(([version, ffmpeg]) => {
+        this.toolCheck = { at: Date.now(), engine: version !== null, ffmpeg };
+        return this.toolCheck;
+      })
+      .finally(() => {
+        this.toolCheckInFlight = null;
+      });
+    return this.toolCheckInFlight;
   }
 }

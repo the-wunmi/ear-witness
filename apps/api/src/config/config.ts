@@ -21,7 +21,20 @@ const EnvSchema = z.object({
   HOST: z.string().default('0.0.0.0'),
   PORT: int(8080, 1),
   PUBLIC_BASE_URL: z.url().default('http://localhost:8080'),
-  TRUST_PROXY: bool.default(true),
+  // Number of proxy hops whose X-Forwarded-For entries are trusted ("true" means one, "false" none).
+  // Trusting every hop would let a client choose its own address and dodge the rate limits.
+  TRUST_PROXY: z
+    .string()
+    .default('1')
+    .transform((v, ctx) => {
+      const t = v.trim().toLowerCase();
+      if (t === 'true' || t === 'yes') return 1;
+      if (t === 'false' || t === 'no' || t === '') return 0;
+      const n = Number(t);
+      if (Number.isInteger(n) && n >= 0) return n;
+      ctx.addIssue({ code: 'custom', message: 'TRUST_PROXY must be a hop count or true/false' });
+      return z.NEVER;
+    }),
   DATA_DIR: optionalString,
   DATABASE_PATH: optionalString,
   REFS_DIR: optionalString,
@@ -94,7 +107,7 @@ export interface AppConfig {
   host: string;
   port: number;
   publicBaseUrl: string;
-  trustProxy: boolean;
+  trustProxy: number;
   dataDir: string;
   databasePath: string;
   refsDir: string;

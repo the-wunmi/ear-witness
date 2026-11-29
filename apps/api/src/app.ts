@@ -28,7 +28,7 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
   runMigrations(database);
 
   const adapter = new FastifyAdapter({
-    trustProxy: config.trustProxy,
+    trustProxy: (_address: string, hop: number) => hop < config.trustProxy,
     bodyLimit: 1024 * 1024,
     genReqId: (req: IncomingMessage) => {
       const header = req.headers['x-request-id'];

@@ -23,12 +23,13 @@ export class GridRefsService {
     );
   }
 
-  sync(sources: string[]): Promise<RefsSyncResult> {
+  sync(sources: string[], signal?: AbortSignal): Promise<RefsSyncResult> {
     const args = ['--refs-dir', this.config.refsDir, 'sync'];
     if (sources.length > 0) args.push('--sources', sources.join(','));
     return runJsonCli(this.config.gridrefsBin, args, RefsSyncResultSchema, {
       timeoutMs: SYNC_TIMEOUT_MS,
       label: 'gridrefs',
+      signal,
     });
   }
 }

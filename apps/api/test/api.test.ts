@@ -13,6 +13,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import type { AppConfig } from '../src/config/config';
+import { CasesRepository } from '../src/cases/cases.repository';
 import { JobsService } from '../src/jobs/jobs.service';
 import { multipartBody, synthHumWav, tempDir, testConfig } from './helpers';
 
@@ -185,6 +186,22 @@ describe('upload cases', () => {
     const evidence = detail.artifacts.find((a) => a.kind === 'evidence_json')!;
     const card = CaseDetail.parse((await req({ url: evidence.url })).json());
     expect(card.status).toBe('completed');
+  });
+
+  it('gives replaced artifact content a new URL', async () => {
+    const repo = app.get(CasesRepository);
+    const before = CaseDetail.parse((await req({ url: `/api/cases/${slug}` })).json());
+    const old = before.artifacts.find((a) => a.kind === 'evidence_json')!;
+    const row = repo.findArtifact(slug, old.id)!;
+    repo.upsertArtifact(slug, 'evidence_json', repo.artifactPath(row.path), row.mime, {
+      sizeBytes: row.sizeBytes,
+      sha256: row.sha256,
+    });
+    const after = CaseDetail.parse((await req({ url: `/api/cases/${slug}` })).json());
+    const fresh = after.artifacts.find((a) => a.kind === 'evidence_json')!;
+    expect(fresh.id).not.toBe(old.id);
+    expect((await req({ url: old.url })).statusCode).toBe(404);
+    expect((await req({ url: fresh.url })).statusCode).toBe(200);
   });
 
   it('downloads the analysis JSON as an attachment', async () => {
