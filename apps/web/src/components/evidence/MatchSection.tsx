@@ -1,4 +1,11 @@
-import type { MatchResult, SegmentMatch } from '@ear-witness/contracts';
+import {
+  clipAlignSec,
+  segmentAlignSec,
+  utcAtOffset,
+  type AnalyzeResult,
+  type MatchResult,
+  type SegmentMatch,
+} from '@ear-witness/contracts';
 import { useMemo } from 'react';
 import { Panel } from '../bits';
 import { TraceChart, type ChartSeries } from '../TraceChart';
@@ -35,7 +42,7 @@ function Overlay({ match, firstFrameSec }: { match: MatchResult; firstFrameSec: 
   return (
     <TraceChart
       title={`Recording against reference, candidate #${best.rank}`}
-      description={`The recording's hum trace laid over the ${best.area} grid frequency starting ${fmtUtc(best.startUtc)}. Correlation ${fmtNum(best.correlation, 3)}.`}
+      description={`The recording's hum trace laid over the ${best.area} grid frequency, for a recording starting ${fmtUtc(addSecondsIso(best.startUtc, -firstFrameSec))}. Correlation ${fmtNum(best.correlation, 3)}.`}
       x={overlay.offsetsSec}
       series={series}
       formatX={(t) => fmtClock(t)}
@@ -61,7 +68,8 @@ function shiftText(g: SegmentMatch): string {
   return g.shiftSec > 0 ? `+${size} (material missing)` : `−${size} (repeated or reordered)`;
 }
 
-function PieceByPiece({ segments }: { segments: SegmentMatch[] }) {
+function PieceByPiece({ analysis }: { analysis: AnalyzeResult }) {
+  const segments: SegmentMatch[] = analysis.match.segments;
   if (segments.length === 0) return null;
   return (
     <div className="pieces">
@@ -97,7 +105,11 @@ function PieceByPiece({ segments }: { segments: SegmentMatch[] }) {
                 </td>
                 <td>{MATCH_STATUS[g.status]}</td>
                 <td className="mono">
-                  {g.status === 'matched' && g.candidate ? fmtUtc(g.candidate.startUtc) : '—'}
+                  {g.status === 'matched' && g.candidate
+                    ? fmtUtc(
+                        utcAtOffset(g.candidate.startUtc, segmentAlignSec(analysis, g), g.startSec),
+                      )
+                    : '—'}
                 </td>
                 <td className="mono">{g.candidate ? fmtNum(g.candidate.correlation, 3) : '—'}</td>
                 <td className="mono">{g.candidate ? fmtNum(g.candidate.zScore, 1) : '—'}</td>
@@ -111,13 +123,10 @@ function PieceByPiece({ segments }: { segments: SegmentMatch[] }) {
   );
 }
 
-export function MatchSection({
-  match,
-  firstFrameSec,
-}: {
-  match: MatchResult;
-  firstFrameSec: number;
-}) {
+export function MatchSection({ analysis }: { analysis: AnalyzeResult }) {
+  const match = analysis.match;
+  const firstFrameSec = clipAlignSec(analysis);
+  const durationSec = analysis.input.durationSec;
   return (
     <Panel
       id="time"
@@ -160,8 +169,10 @@ export function MatchSection({
                   className={c.rank === 1 && match.status === 'matched' ? 'row--best' : ''}
                 >
                   <td className="mono">{c.rank}</td>
-                  <td className="mono">{fmtUtc(c.startUtc)}</td>
-                  <td className="mono">{fmtUtc(c.endUtc)}</td>
+                  <td className="mono">{fmtUtc(utcAtOffset(c.startUtc, firstFrameSec, 0))}</td>
+                  <td className="mono">
+                    {fmtUtc(utcAtOffset(c.startUtc, firstFrameSec, durationSec))}
+                  </td>
                   <td>
                     {c.source}
                     <span className="muted"> · {c.area}</span>
@@ -177,7 +188,7 @@ export function MatchSection({
         </div>
       )}
 
-      <PieceByPiece segments={match.segments} />
+      <PieceByPiece analysis={analysis} />
 
       {match.searched.length > 0 && (
         <div className="searched">

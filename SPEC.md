@@ -334,7 +334,7 @@ template is used (`source='template'`, `model=null`).
 ## 11. Connectors and the Sprites gateway (apps/api)
 
 `GatewayClient.request(provider, path, init)`:
-- `GATEWAY_MODE=sprite` (the default when `/.sprite/api.sock` exists): base `SPRITES_GATEWAY_URL` (default `https://api.sprites.dev/v1/gateway`). The connection id comes from `<PROVIDER>_CONNECTION_ID`, or else is discovered once with `GET <base>/list`, which returns connected providers with `gateway_base_url`, and cached. Requests go to `<gateway_base_url>/<provider-path>` with **no Authorization header**.
+- `GATEWAY_MODE=sprite` (the default when `/.sprite/api.sock` exists): base `SPRITES_GATEWAY_URL` (default `https://api.sprites.dev/v1/gateway`). `<PROVIDER>_GATEWAY_BASE_URL` (a `gateway_base_url` copied from the list, needed for Custom API connections such as Pushover) is used verbatim; otherwise the connection id comes from `<PROVIDER>_CONNECTION_ID`, or else is discovered once with `GET <base>/list`, which returns connected providers with `gateway_base_url`, and cached. Requests go to `<gateway_base_url>/<provider-path>` with **no Authorization header**.
 - `GATEWAY_MODE=direct` (local dev): `<PROVIDER>_BASE_URL` plus `<PROVIDER>_TOKEN`, sent as the provider's native auth (Apify `Authorization: Bearer`, Anthropic `x-api-key` + `anthropic-version`, Ollama `Authorization: Bearer`, Box `Authorization: Bearer`, Pushover `token` form field).
 - `GATEWAY_MODE=off`: every connector is disabled.
 
@@ -364,7 +364,7 @@ reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `
 | JOB_LEASE_SEC | 120 | |
 | CASE_CREATE_RATE_PER_HOUR | 30 | |
 | ADMIN_TOKEN | unset (admin endpoints disabled) | |
-| REF_SYNC_INTERVAL_MIN | 360 (0 disables the in-process scheduler) | |
+| REF_SYNC_INTERVAL_MIN | 360 (0 disables the in-process scheduler) | wall-clock schedule checked every 30 s, so a Sprite that slept past the interval syncs within 30 s of waking; first sync 60 s after boot unless the last one is recent |
 | REF_SYNC_SOURCES | gb_neso,fingrid | |
 | LOG_LEVEL | info | pino |
 | SPRITE_API_SOCKET | /.sprite/api.sock | tasks API |
@@ -395,6 +395,8 @@ React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runti
 ## 14. Deployment (deploy/)
 
 - `deploy/setup.sh`: idempotent, run inside a fresh Sprite from the repo checkout. It installs uv if missing, runs `uv sync --frozen` for both Python packages, `corepack enable`/pnpm, `pnpm install --frozen-lockfile`, `pnpm build`, and migrations, then `gridrefs install-sample` and an initial `gridrefs sync`.
+- `deploy/network-policy.json`: suggested egress policy (Sprites defaults plus the gateway, the two archive hosts and installer hosts). Direct media-URL downloads need wider egress; see README.
+- `demo/`: `make_assets.py` regenerates three committed demo recordings (60 Hz claim, blind splice with time match, no hum); `run-demo.sh` uploads them.
 - `deploy/services.sh`: one service, `sprite-env services create ear-witness --cmd /bin/bash --args deploy/run-app.sh --http-port 8080` (the API serves web). The reference sync runs inside it as the scheduled durable `refs.sync` job rather than a second loop service: services do not keep a Sprite awake, the job holds the `refsync` task while it runs, and a single writer keeps the archive, its index and the sync status in the database consistent.
 - README "Deploy to a Sprite" gives exact commands: `sprite create ear-witness`, `sprite exec` or console, cloning, running setup, creating services, `sprite url update --auth public`, and connecting connectors in the Sprites dashboard (Apify, Ollama Cloud, Box, Pushover) plus the env to enable them.
 

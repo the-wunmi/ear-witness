@@ -1,5 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { type Verdict, VerdictDraft } from '@ear-witness/contracts';
+import {
+  clipAlignSec,
+  segmentAlignSec,
+  type Verdict,
+  VerdictDraft,
+  utcAtOffset,
+} from '@ear-witness/contracts';
 import { errorMessage } from '../common/errors';
 import { LlmService } from '../connectors/llm.service';
 import {
@@ -96,12 +102,19 @@ function facts(ctx: VerdictContext) {
       status: a.match.status,
       reason: a.match.reason,
       searched: a.match.searched.map((s) => ({ area: s.area, from: s.startUtc, to: s.endUtc })),
-      topCandidates: a.match.candidates.slice(0, 3),
+      topCandidates: a.match.candidates.slice(0, 3).map((c) => ({
+        ...c,
+        recordingStartUtc: utcAtOffset(c.startUtc, clipAlignSec(a), 0),
+        recordingEndUtc: utcAtOffset(c.startUtc, clipAlignSec(a), a.input.durationSec),
+      })),
       pieceByPiece: a.match.segments.map((g) => ({
         fromSec: g.startSec,
         toSec: g.endSec,
         status: g.status,
-        matchedStartUtc: g.status === 'matched' ? (g.candidate?.startUtc ?? null) : null,
+        pieceStartUtc:
+          g.status === 'matched' && g.candidate
+            ? utcAtOffset(g.candidate.startUtc, segmentAlignSec(a, g), g.startSec)
+            : null,
         shiftFromContinuousPlaybackSec: g.shiftSec,
       })),
     },

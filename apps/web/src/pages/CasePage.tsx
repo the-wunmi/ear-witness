@@ -75,7 +75,7 @@ function Evidence({ c }: { c: CaseDetail }) {
       <GridPanel grid={a.grid} />
       {detected && <EnfSection analysis={a} />}
       <EditsSection edits={a.edits} />
-      <MatchSection match={a.match} firstFrameSec={a.enf.timesSec[0] ?? 0} />
+      <MatchSection analysis={a} />
       <QualityPanel quality={a.quality} media={c.media} />
       {(spectrogram || enfCurve || overlay) && (
         <Panel id="plates" label="Plates" title="Engine renderings">

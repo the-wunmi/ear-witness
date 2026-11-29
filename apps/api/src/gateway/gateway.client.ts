@@ -94,9 +94,11 @@ export class GatewayClient {
       throw new AppError('connector_disabled', 'Connectors are disabled (GATEWAY_MODE=off)', 503);
     }
     if (this.config.gatewayMode === 'sprite') {
-      const base = p.connectionId
-        ? `${this.config.spritesGatewayUrl}/${provider}/${encodeURIComponent(p.connectionId)}`
-        : await this.discoveredBase(provider);
+      const base = p.gatewayBaseUrl
+        ? p.gatewayBaseUrl.replace(/\/+$/, '')
+        : p.connectionId
+          ? `${this.config.spritesGatewayUrl}/${provider}/${encodeURIComponent(p.connectionId)}`
+          : await this.discoveredBase(provider);
       return { url: `${base}${path}`, headers: {} };
     }
     if (!p.token) {

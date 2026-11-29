@@ -119,7 +119,8 @@ describe('templateVerdict', () => {
     const v = templateVerdict({ analysis: matched(), analysedPrefixSec: 3600 });
     expect(Verdict.safeParse(v).success).toBe(true);
     expect(v.headline).toContain('50 Hz grid hum');
-    expect(v.headline).toContain('2026-10-05 12:00:00 UTC');
+    // The candidate is aligned with the first frame centre (4 s in), so the recording starts 4 s earlier.
+    expect(v.headline).toContain('2026-10-05 11:59:56 UTC');
     expect(v.findings.map((f) => f.topic)).toEqual(['grid', 'edits', 'time', 'quality']);
     expect(v.caveats.some((c) => c.includes('1:00:00'))).toBe(true);
   });
@@ -179,7 +180,7 @@ describe('templateVerdict', () => {
     expect(v.headline).toContain('reference timing jumps +2:00');
     expect(v.summary).toContain('about 2:00 appears to be missing');
     expect(v.findings.find((f) => f.topic === 'time')!.statement).toContain(
-      '7:00–12:00 matches 2026-10-05 12:09:05 UTC',
+      '7:00–12:00 matches 2026-10-05 12:09:01 UTC',
     );
   });
 });

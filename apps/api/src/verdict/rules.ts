@@ -1,3 +1,4 @@
+import { clipAlignSec, segmentAlignSec, utcAtOffset } from '@ear-witness/contracts';
 import type {
   AnalyzeResult,
   ConfidenceLevel,
@@ -79,11 +80,9 @@ export function formatClock(sec: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
 }
 
+/** "YYYY-MM-DD HH:MM:SS UTC", rounded to the nearest second. */
 const utc = (iso: string) =>
-  iso
-    .replace('T', ' ')
-    .replace(/\.\d+/, '')
-    .replace(/(Z|\+00:00)$/, ' UTC');
+  `${new Date(Math.round(Date.parse(iso) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
 const GRID_REGIONS: Record<50 | 60, string> = {
   50: 'Europe, Africa, most of Asia and Australia',
@@ -167,7 +166,9 @@ function segmentsPhrase(a: AnalyzeResult): string {
   const matched = a.match.segments.filter((g) => g.status === 'matched' && g.candidate);
   if (matched.length === 0) return '';
   const parts = matched.slice(0, 4).map((g) => {
-    const at = `${formatClock(g.startSec)}–${formatClock(g.endSec)} matches ${utc(g.candidate!.startUtc)}`;
+    const align = segmentAlignSec(a, g);
+    const from = utcAtOffset(g.candidate!.startUtc, align, g.startSec);
+    const at = `${formatClock(g.startSec)}–${formatClock(g.endSec)} matches ${utc(from)}`;
     return g.shiftSec !== null && Math.abs(g.shiftSec) >= MIN_JUMP_SEC
       ? `${at}, ${jumpPhrase(g.shiftSec)}`
       : at;
@@ -180,7 +181,10 @@ function timeFinding(a: AnalyzeResult): string {
   const best = m.candidates[0];
   if (m.status === 'matched' && best) {
     const whole = m.segments.length > 0 ? 'Taken as one piece, the best' : 'Best';
-    return `${whole} match against the ${best.area} reference (${best.source}): ${utc(best.startUtc)} to ${utc(best.endUtc)}, correlation ${best.correlation.toFixed(2)}, ${best.zScore.toFixed(1)} standard deviations above other offsets.${segmentsPhrase(a)}`;
+    const align = clipAlignSec(a);
+    const from = utcAtOffset(best.startUtc, align, 0);
+    const to = utcAtOffset(best.startUtc, align, a.input.durationSec);
+    return `${whole} match against the ${best.area} reference (${best.source}): recording from ${utc(from)} to ${utc(to)}, correlation ${best.correlation.toFixed(2)}, ${best.zScore.toFixed(1)} standard deviations above other offsets.${segmentsPhrase(a)}`;
   }
   if (m.status === 'inconclusive') {
     const searched = m.searched.map((s) => s.area).join(', ') || 'stored';
@@ -222,7 +226,8 @@ function headlineFor(a: AnalyzeResult): string {
     );
   } else if (a.edits.status === 'no_edits_found') parts.push('no splices found');
   const best = a.match.candidates[0];
-  if (a.match.status === 'matched' && best) parts.push(`time match ${utc(best.startUtc)}`);
+  if (a.match.status === 'matched' && best)
+    parts.push(`time match ${utc(utcAtOffset(best.startUtc, clipAlignSec(a), 0))}`);
   return parts.join(', ').slice(0, 160);
 }
 
@@ -250,7 +255,7 @@ function summaryFor(a: AnalyzeResult, ctx: VerdictContext): string {
     const best = a.match.candidates[0];
     if (a.match.status === 'matched' && best) {
       s.push(
-        `The trace lines up with public grid data at ${utc(best.startUtc)}, which is a candidate recording time, not proof.`,
+        `The trace lines up with public grid data for a recording starting ${utc(utcAtOffset(best.startUtc, clipAlignSec(a), 0))}, which is a candidate recording time, not proof.`,
       );
     } else if (a.match.status === 'inconclusive') {
       s.push('Public grid data was searched without a clear time match.');

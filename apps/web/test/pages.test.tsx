@@ -100,6 +100,8 @@ describe('case page', () => {
       name: 'Reference time matched for each stretch of audio',
     });
     expect(within(table).getByText('first matched piece')).toBeInTheDocument();
+    // startUtc is aligned with the piece's first frame centre (4 s in); the table shows 0:00.
+    expect(within(table).getByText('2026-10-15 13:20:00 UTC')).toBeInTheDocument();
     expect(within(table).getByText('+2:00 (material missing)')).toBeInTheDocument();
   });
 

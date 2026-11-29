@@ -10,7 +10,7 @@ import type { RefSourceSummary, ReferencesResponse } from '@ear-witness/contract
 import { asc, eq, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { errorMessage } from '../common/errors';
-import { isoIn, nowIso } from '../common/time';
+import { nowIso } from '../common/time';
 import { SpriteTasksService } from '../core/sprite-tasks.service';
 import { DATABASE, type DatabaseHandle } from '../db/database';
 import { referenceSources } from '../db/schema';
@@ -18,6 +18,11 @@ import { GridRefsService } from '../engine/gridrefs.service';
 import { JobsService } from '../jobs/jobs.service';
 
 const FIRST_SYNC_DELAY_MS = 60_000;
+/**
+ * The schedule is kept in wall-clock time and checked on a short tick: a paused Sprite does not
+ * advance Node's timers, so a long timeout would drift by however long the Sprite slept.
+ */
+const SCHEDULE_TICK_MS = 30_000;
 
 /**
  * The reference station: mirrors `gridrefs list` into the database and keeps the archives
@@ -29,7 +34,7 @@ export class ReferencesService
 {
   private readonly logger = new Logger(ReferencesService.name);
   private timer: NodeJS.Timeout | null = null;
-  private nextSyncAt: string | null = null;
+  private nextSyncAtMs: number | null = null;
   /** Boot-time read of the archive; readers wait for it so a just-woken Sprite never looks empty. */
   private initialRead: Promise<void> = Promise.resolve();
 
@@ -58,11 +63,11 @@ export class ReferencesService
     this.initialRead = this.refresh().catch((err: unknown) =>
       this.logger.warn(`Could not read reference archive: ${errorMessage(err)}`),
     );
-    if (this.config.refSyncIntervalMin > 0) this.schedule(FIRST_SYNC_DELAY_MS);
+    if (this.config.refSyncIntervalMin > 0) this.startSchedule();
   }
 
   onApplicationShutdown(): void {
-    if (this.timer) clearTimeout(this.timer);
+    if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
 
@@ -90,7 +95,7 @@ export class ReferencesService
         status: r.status,
         lastError: r.lastError,
       })),
-      nextSyncAt: this.nextSyncAt,
+      nextSyncAt: this.nextSyncAtMs === null ? null : new Date(this.nextSyncAtMs).toISOString(),
     };
   }
 
@@ -110,12 +115,23 @@ export class ReferencesService
     for (const s of list.sources) this.upsertSummary(s, {});
   }
 
-  private schedule(delayMs: number): void {
-    this.nextSyncAt = isoIn(delayMs);
-    this.timer = setTimeout(() => {
+  /** First sync shortly after boot unless the last one is recent, then every interval. */
+  private startSchedule(): void {
+    const intervalMs = this.config.refSyncIntervalMin * 60_000;
+    const [row] = this.database.db
+      .select({ last: sql<string | null>`max(${referenceSources.lastSyncAt})` })
+      .from(referenceSources)
+      .all();
+    const lastMs = row?.last ? Date.parse(row.last) : Number.NaN;
+    const earliest = Date.now() + FIRST_SYNC_DELAY_MS;
+    this.nextSyncAtMs = Number.isFinite(lastMs)
+      ? Math.max(lastMs + intervalMs, earliest)
+      : earliest;
+    this.timer = setInterval(() => {
+      if (this.nextSyncAtMs === null || Date.now() < this.nextSyncAtMs) return;
       this.requestSync();
-      this.schedule(this.config.refSyncIntervalMin * 60_000);
-    }, delayMs);
+      this.nextSyncAtMs = Date.now() + intervalMs;
+    }, SCHEDULE_TICK_MS);
     this.timer.unref();
   }
 

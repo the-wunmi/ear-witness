@@ -37,6 +37,23 @@ describe('GatewayClient', () => {
     expect(Object.keys(headers).map((h) => h.toLowerCase())).not.toContain('authorization');
   });
 
+  it('sprite mode: a pinned gateway base URL (e.g. a Custom API connection) is used verbatim', async () => {
+    const cfg = testConfig({
+      GATEWAY_MODE: 'sprite',
+      PUSHOVER_GATEWAY_BASE_URL: 'https://api.sprites.dev/v1/gateway/custom_api/conn_9/',
+      PUSHOVER_CONNECTION_ID: 'ignored',
+    });
+    const calls = stubFetch(() => new Response('{}'));
+    await new GatewayClient(cfg).request('pushover', '/1/messages.json', {
+      method: 'POST',
+      timeoutMs: 1000,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(
+      'https://api.sprites.dev/v1/gateway/custom_api/conn_9/1/messages.json',
+    );
+  });
+
   it('sprite mode: discovers connections once', async () => {
     const cfg = testConfig({ GATEWAY_MODE: 'sprite' });
     const calls = stubFetch((url) =>

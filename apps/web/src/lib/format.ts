@@ -64,7 +64,8 @@ export function fmtUtc(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  const rounded = new Date(Math.round(d.getTime() / 1000) * 1000);
+  return `${rounded.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 }
 
 export function fmtUtcDate(iso: string | null | undefined): string {

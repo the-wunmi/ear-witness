@@ -1,0 +1,14 @@
+{
+  "rules": [
+    { "include": "defaults" },
+    { "domain": "api.sprites.dev", "action": "allow" },
+    { "domain": "api.neso.energy", "action": "allow" },
+    { "domain": "www.neso.energy", "action": "allow" },
+    { "domain": "data.fingrid.fi", "action": "allow" },
+    { "domain": "deb.debian.org", "action": "allow" },
+    { "domain": "archive.ubuntu.com", "action": "allow" },
+    { "domain": "security.ubuntu.com", "action": "allow" },
+    { "domain": "astral.sh", "action": "allow" },
+    { "domain": "*.astral.sh", "action": "allow" }
+  ]
+}

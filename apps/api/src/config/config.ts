@@ -60,6 +60,7 @@ const EnvSchema = z.object({
   SPRITES_GATEWAY_URL: z.url().default('https://api.sprites.dev/v1/gateway'),
   APIFY_ENABLED: bool,
   APIFY_CONNECTION_ID: optionalString,
+  APIFY_GATEWAY_BASE_URL: z.url().optional(),
   APIFY_ACTOR_ID: z
     .string()
     .regex(
@@ -74,22 +75,26 @@ const EnvSchema = z.object({
   LLM_PROVIDER: z.enum(['none', 'ollama', 'anthropic']).default('none'),
   OLLAMA_MODEL: z.string().default('gpt-oss:120b'),
   OLLAMA_CONNECTION_ID: optionalString,
+  OLLAMA_GATEWAY_BASE_URL: z.url().optional(),
   OLLAMA_BASE_URL: z.url().default('https://ollama.com'),
   OLLAMA_TOKEN: optionalString,
   ANTHROPIC_MODEL: z.string().default('claude-haiku-4-5'),
   ANTHROPIC_CONNECTION_ID: optionalString,
+  ANTHROPIC_GATEWAY_BASE_URL: z.url().optional(),
   ANTHROPIC_BASE_URL: z.url().default('https://api.anthropic.com'),
   ANTHROPIC_TOKEN: optionalString,
   LLM_TIMEOUT_SEC: int(30, 1),
   BOX_ENABLED: bool,
   BOX_FOLDER_ID: z.string().regex(/^\d+$/).default('0'),
   BOX_CONNECTION_ID: optionalString,
+  BOX_GATEWAY_BASE_URL: z.url().optional(),
   BOX_BASE_URL: z.url().default('https://api.box.com'),
   BOX_UPLOAD_BASE_URL: z.url().default('https://upload.box.com'),
   BOX_TOKEN: optionalString,
   PUSHOVER_ENABLED: bool,
   PUSHOVER_USER_KEY: optionalString,
   PUSHOVER_CONNECTION_ID: optionalString,
+  PUSHOVER_GATEWAY_BASE_URL: z.url().optional(),
   PUSHOVER_BASE_URL: z.url().default('https://api.pushover.net'),
   PUSHOVER_TOKEN: optionalString,
 });
@@ -98,6 +103,8 @@ export type GatewayProvider = 'apify' | 'ollama' | 'anthropic' | 'box' | 'pushov
 
 export interface ProviderConfig {
   connectionId: string | undefined;
+  /** Sprite mode: a connection's gateway_base_url from GET <gateway>/list, used verbatim. */
+  gatewayBaseUrl: string | undefined;
   baseUrl: string;
   token: string | undefined;
 }
@@ -207,22 +214,31 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     providers: {
       apify: {
         connectionId: e.APIFY_CONNECTION_ID,
+        gatewayBaseUrl: e.APIFY_GATEWAY_BASE_URL,
         baseUrl: e.APIFY_BASE_URL,
         token: e.APIFY_TOKEN,
       },
       ollama: {
         connectionId: e.OLLAMA_CONNECTION_ID,
+        gatewayBaseUrl: e.OLLAMA_GATEWAY_BASE_URL,
         baseUrl: e.OLLAMA_BASE_URL,
         token: e.OLLAMA_TOKEN,
       },
       anthropic: {
         connectionId: e.ANTHROPIC_CONNECTION_ID,
+        gatewayBaseUrl: e.ANTHROPIC_GATEWAY_BASE_URL,
         baseUrl: e.ANTHROPIC_BASE_URL,
         token: e.ANTHROPIC_TOKEN,
       },
-      box: { connectionId: e.BOX_CONNECTION_ID, baseUrl: e.BOX_BASE_URL, token: e.BOX_TOKEN },
+      box: {
+        connectionId: e.BOX_CONNECTION_ID,
+        gatewayBaseUrl: e.BOX_GATEWAY_BASE_URL,
+        baseUrl: e.BOX_BASE_URL,
+        token: e.BOX_TOKEN,
+      },
       pushover: {
         connectionId: e.PUSHOVER_CONNECTION_ID,
+        gatewayBaseUrl: e.PUSHOVER_GATEWAY_BASE_URL,
         baseUrl: e.PUSHOVER_BASE_URL,
         token: e.PUSHOVER_TOKEN,
       },
