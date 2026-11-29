@@ -2,7 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PushoverService } from '../src/connectors/pushover.service';
-import { SpriteTasksService } from '../src/core/sprite-tasks.service';
+import { SpriteTasksService, taskName } from '../src/core/sprite-tasks.service';
 import { GatewayClient } from '../src/gateway/gateway.client';
 import { tempDir, testConfig } from './helpers';
 
@@ -176,11 +176,13 @@ describe('SpriteTasksService', () => {
     try {
       const svc = new SpriteTasksService(testConfig({ SPRITE_API_SOCKET: socket }));
       expect(svc.available).toBe(true);
-      const release = await svc.hold('case-abc');
+      const release = await svc.hold('case-AbC');
       await release();
+      const name = taskName('case-AbC');
+      expect(name).toMatch(/^case-abc-[0-9a-f]{8}$/);
       expect(seen).toEqual([
-        'POST /v1/tasks {"name":"case-abc","expire":"10m"}',
-        'DELETE /v1/tasks/case-abc ',
+        `POST /v1/tasks {"name":"${name}","expire":"10m"}`,
+        `DELETE /v1/tasks/${name} `,
       ]);
     } finally {
       server.close();

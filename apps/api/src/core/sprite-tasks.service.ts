@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -22,7 +23,8 @@ export class SpriteTasksService {
   }
 
   /** Registers a task and renews it until the returned release function is called. */
-  async hold(name: string): Promise<() => Promise<void>> {
+  async hold(label: string): Promise<() => Promise<void>> {
+    const name = taskName(label);
     if (!this.available) {
       if (!this.loggedAbsent) {
         this.logger.debug(
@@ -75,4 +77,18 @@ export class SpriteTasksService {
       req.end(payload);
     });
   }
+}
+
+/**
+ * The Sprites tasks API takes only lowercase letters, numbers and dashes. Case slugs are
+ * mixed-case, so the name is lowercased and given a short hash of the original to stay unique.
+ */
+export function taskName(label: string): string {
+  const base = label
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const hash = createHash('sha256').update(label).digest('hex').slice(0, 8);
+  return `${base || 'task'}-${hash}`;
 }
