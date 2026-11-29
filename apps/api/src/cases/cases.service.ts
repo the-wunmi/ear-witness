@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -41,28 +41,61 @@ export class CasesService {
     private readonly ffmpeg: FfmpegService,
   ) {}
 
-  /** Path of a WAV excerpt of the stored recording, cut once and kept beside the case. */
+  /**
+   * Path of a WAV excerpt of the stored recording, cut once and kept beside the case.
+   * Bounds snap outward to whole seconds so the set of cacheable files stays small, each
+   * case's cache is capped by size with least-recently-used eviction, and only a few
+   * ffmpeg cuts run at once across the process.
+   */
   async excerpt(slug: string, q: ExcerptQuery): Promise<string> {
     if (!this.repo.find(slug)) throw notFound('Case');
     const m = this.repo.findMedia(slug);
     if (!m || m.durationSec === null)
       throw new AppError('not_found', 'This case has no stored recording', 404);
-    const from = Math.round(q.from * 10) / 10;
-    const to = Math.min(Math.round(q.to * 10) / 10, m.durationSec);
+    const { from, to } = snapExcerpt(q.from, q.to, m.durationSec);
     if (to <= from) throw new AppError('validation_failed', 'That stretch is past the end', 400);
     const dir = path.join(this.repo.caseDir(slug), 'excerpts');
-    const out = path.join(dir, `${from.toFixed(1)}-${to.toFixed(1)}.wav`);
+    const out = path.join(dir, `${from}-${to}.wav`);
     const cached = await stat(out).catch(() => null);
-    if (cached?.isFile()) return out;
-    await mkdir(dir, { recursive: true });
-    const tmp = `${out}.${randomBase62(8)}.tmp.wav`;
-    try {
-      await this.ffmpeg.excerpt(this.repo.artifactPath(m.storedPath), tmp, from, to - from);
-      await rename(tmp, out);
-    } finally {
-      await rm(tmp, { force: true });
+    if (cached?.isFile()) {
+      const now = new Date();
+      await utimes(out, now, now).catch(() => undefined);
+      return out;
     }
-    return out;
+    const pending = this.excerptsInFlight.get(out);
+    if (pending) return pending;
+    const job = this.cutExcerpt(this.repo.artifactPath(m.storedPath), dir, out, from, to).finally(
+      () => this.excerptsInFlight.delete(out),
+    );
+    this.excerptsInFlight.set(out, job);
+    return job;
+  }
+
+  private readonly excerptsInFlight = new Map<string, Promise<string>>();
+  private readonly excerptSlots = new Semaphore(EXCERPT_CONCURRENCY, EXCERPT_QUEUE);
+
+  private async cutExcerpt(
+    input: string,
+    dir: string,
+    out: string,
+    from: number,
+    to: number,
+  ): Promise<string> {
+    const release = await this.excerptSlots.acquire();
+    try {
+      await mkdir(dir, { recursive: true });
+      const tmp = `${out}.${randomBase62(8)}.tmp.wav`;
+      try {
+        await this.ffmpeg.excerpt(input, tmp, from, to - from);
+        await rename(tmp, out);
+      } finally {
+        await rm(tmp, { force: true });
+      }
+      await evictExcerpts(dir, EXCERPT_CACHE_BYTES, out);
+      return out;
+    } finally {
+      release();
+    }
   }
 
   async createFromUrl(req: CreateCaseFromUrlRequest): Promise<CaseDetail> {
@@ -235,4 +268,75 @@ function decodeCursor(raw: string): { createdAt: string; id: string } {
     throw new AppError('validation_failed', 'Invalid cursor', 400);
   }
   return { createdAt, id };
+}
+
+/** Concurrent excerpt cuts across the process, and how many more may wait for a slot. */
+const EXCERPT_CONCURRENCY = 2;
+const EXCERPT_QUEUE = 8;
+/** Per-case excerpt cache. A 30 s cut at 22.05 kHz mono s16 is about 1.3 MB. */
+export const EXCERPT_CACHE_BYTES = 24 * 1024 * 1024;
+
+/** Widens [from, to) outward to whole seconds, inside the recording and at most 30 s long. */
+export function snapExcerpt(
+  fromSec: number,
+  toSec: number,
+  durationSec: number,
+): { from: number; to: number } {
+  const end = Math.floor(durationSec);
+  const from = Math.max(0, Math.floor(fromSec));
+  const to = Math.min(Math.ceil(toSec), end, from + 30);
+  return { from, to };
+}
+
+/** Deletes the least recently used excerpts in dir until it fits in maxBytes, sparing keep. */
+export async function evictExcerpts(dir: string, maxBytes: number, keep: string): Promise<void> {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const files: { file: string; size: number; used: number }[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.wav') || name.includes('.tmp.')) continue;
+    const file = path.join(dir, name);
+    const st = await stat(file).catch(() => null);
+    if (st?.isFile()) files.push({ file, size: st.size, used: st.mtimeMs });
+  }
+  let total = files.reduce((n, f) => n + f.size, 0);
+  files.sort((a, b) => a.used - b.used);
+  for (const f of files) {
+    if (total <= maxBytes) break;
+    if (f.file === keep) continue;
+    await rm(f.file, { force: true });
+    total -= f.size;
+  }
+}
+
+/** A counting semaphore that refuses new waiters once its queue is full. */
+export class Semaphore {
+  private active = 0;
+  private readonly waiting: (() => void)[] = [];
+
+  constructor(
+    private readonly limit: number,
+    private readonly maxQueue: number,
+  ) {}
+
+  async acquire(): Promise<() => void> {
+    if (this.active >= this.limit) {
+      if (this.waiting.length >= this.maxQueue)
+        throw new AppError(
+          'busy',
+          'Too many excerpts are being cut right now; try again shortly',
+          503,
+        );
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    } else {
+      this.active++;
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    };
+  }
 }
