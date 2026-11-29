@@ -89,6 +89,9 @@ gridrefs [--refs-dir DIR] install-sample
 - A day is rewritten only if its bytes change (sha256), unless `--force` is given. A per-source
   `flock` stops a scheduled sync and a manual run from interleaving.
 - Downloads are HTTPS only, with a 30 s socket timeout, a 30 minute total limit and a 2 GiB cap.
+  NESO archive URLs from the catalogue must be `https://api.neso.energy/...`; any other host or
+  scheme is ignored. A NESO zip is read only if its CSV is at most 256 MiB (declared and counted
+  while streaming) and compressed no more than 100:1.
 - Disk use is about 0.35 MB per source-day of normalized data (about 250 MB per year for both
   sources), plus about 1.7 GB per year of cached upstream archives.
 

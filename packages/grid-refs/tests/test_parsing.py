@@ -78,3 +78,67 @@ def test_fingrid_drops_an_ambiguous_hour_it_cannot_order(tmp_path):
     path.write_text("Time,Value\n2025-10-26 03:30:00.000,50.01\n2025-10-26 03:40:00.000,50.02\n")
     sec, hz = parse_fingrid(path)
     assert sec.size == 0 and hz.size == 0
+
+
+def test_neso_catalogue_drops_urls_off_the_neso_host_or_not_https():
+    good = "https://api.neso.energy/dataset/x/resource/a/download/fnew-2026-10.csv"
+    resources = [
+        {"id": "a", "url": good},
+        {"id": "b", "url": "http://api.neso.energy/dataset/x/resource/b/download/fnew-2026-09.csv"},
+        {"id": "c", "url": "https://evil.example/fnew-2026-08.csv"},
+        {"id": "d", "url": "https://api.neso.energy.evil.example/fnew-2026-07.csv"},
+        {"id": "e", "url": "https://user@169.254.169.254/fnew-2026-06.csv"},
+        {"id": "f", "url": "file:///etc/fnew-2026-05.csv"},
+    ]
+    assert [a.url for a in parse_catalogue(resources)] == [good]
+
+
+def _zip_with(tmp_path, data: bytes):
+    import zipfile
+
+    path = tmp_path / "2020-01.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("fnew-2020-1.csv", data)
+    return path
+
+
+def test_neso_zip_reads_its_single_csv(tmp_path):
+    from grid_refs.sources.gb_neso import _open_csv
+
+    csv = b"dtm,f\n2020-01-01,50.01\n2020-01-01 00:00:01,49.99\n"
+    sec, hz = parse_neso(_open_csv(_zip_with(tmp_path, csv)))
+    assert sec[1] - sec[0] == 1.0
+    assert hz.tolist() == [50.01, 49.99]
+
+
+def test_neso_zip_refuses_a_compression_bomb(tmp_path):
+    from grid_refs.errors import GridRefsError
+    from grid_refs.sources.gb_neso import _open_csv
+
+    with pytest.raises(GridRefsError, match="compression ratio"):
+        _open_csv(_zip_with(tmp_path, b"0" * (8 * 1024 * 1024)))
+
+
+def test_neso_zip_refuses_a_member_over_the_size_cap(tmp_path, monkeypatch):
+    from grid_refs.errors import GridRefsError
+    from grid_refs.sources import gb_neso
+
+    path = _zip_with(tmp_path, b"dtm,f\n" + b"2020-01-01 00:00:01,50.01\n" * 2000)
+    monkeypatch.setattr(gb_neso, "MAX_CSV_BYTES", 1024)
+    with pytest.raises(GridRefsError, match="declares"):
+        gb_neso._open_csv(path)
+
+
+def test_neso_zip_stops_reading_once_the_stream_passes_the_cap(tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    from grid_refs.errors import GridRefsError
+    from grid_refs.sources import gb_neso
+
+    path = _zip_with(tmp_path, b"dtm,f\n2020-01-01,50.0\n")
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda self, info: io.BytesIO(b"x" * 4096))
+    monkeypatch.setattr(gb_neso, "MAX_CSV_BYTES", 1024)
+    monkeypatch.setattr(gb_neso, "_CHUNK", 256)
+    with pytest.raises(GridRefsError, match="expands past"):
+        gb_neso._open_csv(path)

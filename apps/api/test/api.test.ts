@@ -15,6 +15,7 @@ import { createApp } from '../src/app';
 import type { AppConfig } from '../src/config/config';
 import { CasesRepository } from '../src/cases/cases.repository';
 import { JobsService } from '../src/jobs/jobs.service';
+import { PipelineService } from '../src/pipeline/pipeline.service';
 import { multipartBody, synthHumWav, tempDir, testConfig } from './helpers';
 
 const ADMIN = 'test-admin-token-123';
@@ -303,11 +304,56 @@ describe('upload cases', () => {
     await drain();
     const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
     expect(d.status).toBe('completed');
-    expect(d.steps.find((s) => s.step === 'match')).toMatchObject({
-      status: 'failed',
-      error: 'fake match failure',
-    });
+    const match = d.steps.find((s) => s.step === 'match')!;
+    expect(match.status).toBe('failed');
+    expect(match.error).toMatch(/^Internal error during match\. Reference [0-9a-f]{8}\.$/);
+    expect(JSON.stringify(d)).not.toContain('fake match failure');
     expect(d.analysis!.match.status).toBe('not_applicable');
+  });
+
+  it('hides internal failure text on the case and its steps', async () => {
+    const jobs = app.get(JobsService);
+    await jobs.stop();
+    try {
+      process.env.FAKE_ENF_FAIL = 'analyze';
+      const created = CaseDetail.parse(
+        (await upload({}, { name: 'i.wav', mime: 'audio/wav', data: wav })).json(),
+      );
+      const ctx = { attempt: 3, maxAttempts: 3, signal: new AbortController().signal };
+      await app.get(PipelineService).process(created.slug, ctx);
+      const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+      expect(d.status).toBe('failed');
+      expect(d.error).toMatchObject({ step: 'analyze', code: 'internal' });
+      expect(d.error!.message).toMatch(/^Internal error during analyze\. Reference [0-9a-f]{8}\.$/);
+      expect(d.steps.find((s) => s.step === 'analyze')!.error).toBe(d.error!.message);
+      expect(JSON.stringify(d)).not.toContain('fake analyze failure');
+    } finally {
+      delete process.env.FAKE_ENF_FAIL;
+      jobs.start();
+      await drain();
+    }
+  });
+
+  it('hides the job error text when a case gives up', async () => {
+    const jobs = app.get(JobsService);
+    await jobs.stop();
+    try {
+      const created = CaseDetail.parse(
+        (await upload({}, { name: 'g.wav', mime: 'audio/wav', data: wav })).json(),
+      );
+      const pipeline = app.get(PipelineService) as unknown as {
+        giveUp(slug: string, error: string): void;
+      };
+      pipeline.giveUp(created.slug, 'ENOENT: no such file /srv/data/secret.wav');
+      const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+      expect(d.status).toBe('failed');
+      expect(d.error).toMatchObject({ step: 'fetch', code: 'retries_exhausted' });
+      expect(d.error!.message).toMatch(/^Internal error during fetch\. Reference [0-9a-f]{8}\.$/);
+      expect(JSON.stringify(d)).not.toContain('/srv/data');
+    } finally {
+      jobs.start();
+      await drain();
+    }
   });
 
   it('rejects a file without audio', async () => {

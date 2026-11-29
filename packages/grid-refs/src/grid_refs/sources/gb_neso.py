@@ -9,6 +9,7 @@ import zipfile
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import numpy as np
 import pandas as pd
@@ -20,6 +21,11 @@ from .base import Archive, Samples, Source
 
 PACKAGE_API = "https://api.neso.energy/api/3/action/package_show?id=system-frequency-data"
 _FILE_RE = re.compile(r"/f(?:new)?-(\d{4})-(\d{1,2})\.(csv|zip)$", re.IGNORECASE)
+ARCHIVE_HOSTS = frozenset({"api.neso.energy"})
+# A month of 1 s rows is about 75 MB of CSV; these leave room for growth and nothing more.
+MAX_CSV_BYTES = 256 * 1024 * 1024
+MAX_COMPRESSION_RATIO = 100
+_CHUNK = 1024 * 1024
 
 
 class GbNeso(Source):
@@ -51,7 +57,7 @@ def parse_catalogue(resources: list[dict]) -> list[Archive]:
     for res in resources:
         url = str(res.get("url") or "")
         m = _FILE_RE.search(url)
-        if not m:
+        if not m or not _trusted_url(url):
             continue
         month = f"{int(m.group(1)):04d}-{int(m.group(2)):02d}"
         version = f"{res.get('id')}@{res.get('last_modified') or res.get('metadata_modified') or ''}"
@@ -67,7 +73,32 @@ def _open_csv(path: Path) -> io.BufferedIOBase | Path:
         names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
         if len(names) != 1:
             raise GridRefsError("internal", f"{path.name}: expected one CSV inside, found {len(names)}")
-        return io.BytesIO(zf.read(names[0]))
+        info = zf.getinfo(names[0])
+        if info.file_size > MAX_CSV_BYTES:
+            raise _too_big(path, f"declares {info.file_size} bytes")
+        if info.compress_size > 0 and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
+            raise _too_big(path, f"compression ratio {info.file_size / info.compress_size:.0f}:1")
+        out = io.BytesIO()
+        with zf.open(info) as member:
+            while chunk := member.read(_CHUNK):
+                if out.tell() + len(chunk) > MAX_CSV_BYTES:
+                    raise _too_big(path, "expands past its declared size")
+                out.write(chunk)
+        out.seek(0)
+        return out
+
+
+def _too_big(path: Path, why: str) -> GridRefsError:
+    return GridRefsError(
+        "internal",
+        f"{path.name}: CSV inside {why}; refusing archives over {MAX_CSV_BYTES // 2**20} MiB "
+        f"or {MAX_COMPRESSION_RATIO}:1 compression",
+    )
+
+
+def _trusted_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme == "https" and (parts.hostname or "") in ARCHIVE_HOSTS
 
 
 def parse_csv(src: io.BufferedIOBase | Path) -> Samples:

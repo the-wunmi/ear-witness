@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
@@ -43,6 +44,16 @@ const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 export function isRetryable(err: unknown): boolean {
   if (err instanceof AppError) return err.statusCode >= 500 && err.statusCode !== 504;
   return true;
+}
+
+/**
+ * The text a failure may show on the public case page. Only client-side AppErrors (status below
+ * 500) carry a message written for users; anything else may hold paths, hosts or stderr.
+ */
+export function publicError(err: unknown, step: StepName): { message: string; ref: string | null } {
+  if (err instanceof AppError && err.statusCode < 500) return { message: err.message, ref: null };
+  const ref = randomBytes(4).toString('hex');
+  return { message: `Internal error during ${step}. Reference ${ref}.`, ref };
 }
 
 /** Runs a case through fetch → extract → analyze → match → verdict → render → archive → notify. */
@@ -112,9 +123,8 @@ export class PipelineService implements OnModuleInit {
           this.repo.finishStep(slug, step, outcome.status, outcome.detail);
         } catch (err) {
           if (ctx.signal.aborted) throw err;
-          const message = errorMessage(err);
-          if (!(err instanceof AppError))
-            this.logger.error({ err }, `Step ${step} crashed for case ${slug}`);
+          const { message, ref } = publicError(err, step);
+          if (ref) this.logger.error({ err, slug, step, ref }, `Step ${step} failed (ref ${ref})`);
           if (NON_FATAL.has(step)) {
             this.repo.finishStep(slug, step, 'failed', 'Continued without this step', message);
             continue;
@@ -158,7 +168,12 @@ export class PipelineService implements OnModuleInit {
       (s) => statuses.get(s) !== 'succeeded' && statuses.get(s) !== 'skipped',
     );
     const step = PIPELINE_STEPS[Math.max(0, idx)]!;
-    this.failCase(slug, step, 'retries_exhausted', error, PIPELINE_STEPS.slice(idx + 1));
+    const { message, ref } = publicError(new Error(error), step);
+    this.logger.error(
+      { err: error, slug, step, ref },
+      `Case ${slug} gave up at ${step} (ref ${ref})`,
+    );
+    this.failCase(slug, step, 'retries_exhausted', message, PIPELINE_STEPS.slice(idx + 1));
   }
 
   private failCase(
