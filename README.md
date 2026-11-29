@@ -135,7 +135,7 @@ With the server running (locally after `install-sample`, or on the Sprite):
 demo/run-demo.sh                        # or: demo/run-demo.sh https://<your-sprite-url>
 ```
 
-It uploads all three and prints the case URLs. Each case takes 10 to 40 seconds.
+It uploads all three and prints the case URLs. Each case finishes in about 3 to 5 seconds on a laptop; allow longer on a small Sprite.
 
 ### Two-minute demo script
 

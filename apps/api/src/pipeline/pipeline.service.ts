@@ -2,11 +2,13 @@ import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
+  clipAlignSec,
   type AnalyzeResult,
   type EngineArtifact,
   PIPELINE_STEPS,
   type StepName,
   TERMINAL_CASE_STATUSES,
+  utcAtOffset,
 } from '@ear-witness/contracts';
 import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../config/config';
@@ -284,8 +286,18 @@ export class PipelineService implements OnModuleInit {
 
   private async match(c: CaseRow, signal: AbortSignal): Promise<StepOutcome> {
     const analysis = this.requireAnalysis(c.id);
-    if (!analysis.enf.detected) return { status: 'skipped', detail: 'No ENF trace to match' };
-    if (analysis.grid.nominalHz === null) return { status: 'skipped', detail: 'Grid undetermined' };
+    if (analysis.grid.nominalHz === null || !analysis.enf.detected) {
+      // Analysis ran without references, so its match says "not_requested"; record why instead.
+      const reason = analysis.grid.nominalHz === null ? 'grid_unknown' : 'no_enf';
+      this.repo.saveAnalysis(c.id, {
+        ...analysis,
+        match: { ...analysis.match, status: 'not_applicable', reason },
+      });
+      return {
+        status: 'skipped',
+        detail: reason === 'no_enf' ? 'No ENF trace to match' : 'Grid undetermined',
+      };
+    }
     const outDir = path.join(this.repo.caseDir(c.id), 'engine');
     await mkdir(this.config.refsDir, { recursive: true });
     const range =
@@ -305,7 +317,7 @@ export class PipelineService implements OnModuleInit {
     const best = res.match.candidates[0];
     const detail =
       res.match.status === 'matched' && best
-        ? `Matched ${best.area} at ${best.startUtc} (r=${best.correlation.toFixed(2)})`
+        ? `Matched ${best.area}, recording from ${utcAtOffset(best.startUtc, clipAlignSec(analysis), 0)} (r=${best.correlation.toFixed(2)})`
         : `${res.match.status}${res.match.reason ? ` (${res.match.reason})` : ''}; ${res.match.searched.length} reference source(s) searched`;
     return { status: 'succeeded', detail };
   }

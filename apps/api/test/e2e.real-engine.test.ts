@@ -126,8 +126,12 @@ describe.skipIf(!haveEngine)(`end to end with the real engine (${REAL_ENF})`, ()
     expect(d.enfDetected).toBe(false);
     expect(d.analysis!.edits.status).toBe('not_assessed');
     expect(d.analysis!.match.status).toBe('not_applicable');
+    expect(d.analysis!.match.reason).toBe('grid_unknown');
     expect(d.steps.find((s) => s.step === 'match')!.status).toBe('skipped');
     expect(d.headline).toMatch(/No ENF detected/);
+    expect(d.verdict!.findings.find((f) => f.topic === 'time')!.statement).not.toMatch(
+      /not requested/,
+    );
   });
 
   it('marks a splice within 2 s', async () => {
