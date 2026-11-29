@@ -107,7 +107,7 @@ timestamps, `duration_ms`, `detail`, `error`) and emits an SSE update.
 | Step | What | Failure policy |
 |------|------|----------------|
 | fetch   | Upload: already stored, so record media. URL: if it looks like a direct media file (by Content-Type `audio/*`, `video/*`, `application/octet-stream` with a media extension), download over HTTP with an SSRF guard, a size cap and a timeout. Otherwise, when Apify is enabled, run the actor through the gateway (`POST /v2/acts/<APIFY_ACTOR_ID>/run-sync-get-dataset-items`), take the first media URL from the dataset items, and download it with the same guards. Otherwise fail with code `unsupported_url`. | fatal |
-| extract | `ffprobe` (duration, format, original sample rate), then `ffmpeg -nostdin -i <in> -vn -ac 1 -ar <EXTRACT_SAMPLE_RATE> -c:a pcm_s16le -t <MAX_DURATION_SEC> <case>/audio.wav`. Reject inputs with no audio stream (`no_audio`). Record `media`. | fatal |
+| extract | `ffprobe` (duration, format, original sample rate), then `ffmpeg -nostdin -protocol_whitelist file -format_whitelist <media demuxers> -i <in> -vn -ac 1 -ar <EXTRACT_SAMPLE_RATE> -c:a pcm_s16le -t <MAX_DURATION_SEC> <case>/audio.wav`. Reject inputs with no audio stream (`no_audio`). Record `media`. The same input whitelists apply to `ffprobe`, so playlist formats (HLS, concat, DASH) cannot make ffmpeg fetch URLs or read other local files. | fatal |
 | analyze | `enf analyze <wav> --out <case>/engine --grid <auto\|50\|60>`. Validate stdout with `AnalyzeResult` and store it in `analyses`. Register PNG artifacts. | fatal |
 | match   | When `analysis.enf.detected && analysis.grid.nominalHz`: `enf match <case>/engine/analysis.json --refs <REFS_DIR> --out <case>/engine [--from ISO --to ISO]`, validated with `MatchCommandResult`, then merged into the stored analysis (`match`, plus artifacts appended). Otherwise `skipped` with the reason. | non-fatal: on failure the step is `failed`, `match` stays `not_applicable`, and the pipeline continues |
 | verdict | Build `Verdict`. If an LLM is configured, ask it for a `VerdictDraft` (JSON), validate it with Zod, and force each finding's `confidence` to the level derived deterministically from the numbers (section 9). On any failure or timeout, use the deterministic template. | never fatal (template fallback) |
@@ -191,7 +191,8 @@ jobs
 
 Case files go in `DATA_DIR/cases/<slug>/`: `input/<sanitized-name>`, `audio.wav`,
 `engine/{analysis.json,match.json,*.png}`, and `evidence.json`. Deleting a case removes its
-directory.
+directory and aborts its job if it is running (download, ffmpeg and engine processes are killed).
+Replacing an artifact's content gives it a new id, because artifact URLs are served as immutable.
 
 ## 6. REST API
 
@@ -347,6 +348,7 @@ reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `
 | NODE_ENV | development | |
 | HOST / PORT | 0.0.0.0 / 8080 | |
 | PUBLIC_BASE_URL | http://localhost:8080 | absolute links in notifications and archives |
+| TRUST_PROXY | 1 | proxy hops whose X-Forwarded-For entries are trusted for client IPs (rate limits); `true` = 1, `false` = 0 |
 | DATA_DIR | ./data (repo root) | persistent root; on the Sprite, /home/sprite/ear-witness-data |
 | DATABASE_PATH | $DATA_DIR/ear-witness.db | |
 | REFS_DIR | $DATA_DIR/refs | |
