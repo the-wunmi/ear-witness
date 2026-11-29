@@ -46,7 +46,7 @@ export class HealthController {
     } catch {
       db = false;
     }
-    const tools = await this.tools();
+    const [tools] = await Promise.all([this.tools(), this.refs.ready()]);
     return {
       status: db && tools.engine && tools.ffmpeg ? 'ok' : 'degraded',
       version: APP_VERSION,

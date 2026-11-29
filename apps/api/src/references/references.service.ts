@@ -30,6 +30,8 @@ export class ReferencesService
   private readonly logger = new Logger(ReferencesService.name);
   private timer: NodeJS.Timeout | null = null;
   private nextSyncAt: string | null = null;
+  /** Boot-time read of the archive; readers wait for it so a just-woken Sprite never looks empty. */
+  private initialRead: Promise<void> = Promise.resolve();
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -44,7 +46,7 @@ export class ReferencesService
   }
 
   onApplicationBootstrap(): void {
-    void this.refresh().catch((err: unknown) =>
+    this.initialRead = this.refresh().catch((err: unknown) =>
       this.logger.warn(`Could not read reference archive: ${errorMessage(err)}`),
     );
     if (this.config.refSyncIntervalMin > 0) this.schedule(FIRST_SYNC_DELAY_MS);
@@ -53,6 +55,10 @@ export class ReferencesService
   onApplicationShutdown(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+  }
+
+  async ready(): Promise<void> {
+    await this.initialRead;
   }
 
   response(): ReferencesResponse {

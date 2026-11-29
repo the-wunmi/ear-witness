@@ -8,7 +8,8 @@ export class ReferencesController {
   constructor(private readonly refs: ReferencesService) {}
 
   @Get()
-  list(): ReferencesResponse {
+  async list(): Promise<ReferencesResponse> {
+    await this.refs.ready();
     return this.refs.response();
   }
 
