@@ -25,7 +25,7 @@ import {
 } from '@ear-witness/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { APP_CONFIG, type AppConfig } from '../config/config';
-import { AdminGuard } from '../common/admin.guard';
+import { AdminGuard, assertAdmin } from '../common/admin.guard';
 import { CaseCreateRoute } from '../common/throttle';
 import { AppError, notFound } from '../common/errors';
 import { ZodPipe } from '../common/zod';
@@ -68,8 +68,13 @@ export class CasesController {
     );
   }
 
+  /** Reports are reachable by link only: listing every case needs the admin token. */
   @Get()
-  list(@Query(new ZodPipe(ListCasesQuery)) q: ListCasesQuery): ListCasesResponse {
+  list(
+    @Query(new ZodPipe(ListCasesQuery)) q: ListCasesQuery,
+    @Req() req: FastifyRequest,
+  ): ListCasesResponse {
+    if (!q.slugs) assertAdmin(this.config, req);
     return this.cases.list(q);
   }
 

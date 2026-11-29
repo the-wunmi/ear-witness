@@ -1,16 +1,17 @@
 import {
   type CaseDetail,
+  claimEntered,
   type ClaimPart,
   claimPlace,
   type EngineThresholds,
+  GRID_REGIONS,
   type GridResult,
 } from '@ear-witness/contracts';
-import { fmtDateTime, fmtDb, fmtNum, fmtTime, keepUnits } from '../../lib/format';
+import { fmtDb, fmtNum, fmtSpan, keepUnits } from '../../lib/format';
 import { gridMargin, type Strength } from '../../lib/strength';
 
-export function StrengthWord({ s }: { s: Strength | null }) {
-  if (s === null) return <span className="strength strength--none">not graded</span>;
-  return <span className={`strength${s === 'not established' ? ' strength--none' : ''}`}>{s}</span>;
+export function StrengthWord({ s }: { s: Strength }) {
+  return <span className="strength">{s}</span>;
 }
 
 const PART_NAME: Record<ClaimPart['part'], string> = {
@@ -19,44 +20,42 @@ const PART_NAME: Record<ClaimPart['part'], string> = {
   time: 'Time',
 };
 
-const STAMP: Record<ClaimPart['verdict'], string> = {
-  consistent: 'Consistent',
-  contradicts: 'Contradicts',
-  cant_tell: "Can't tell",
+const VERDICT: Record<ClaimPart['verdict'], string> = {
+  consistent: 'consistent',
+  contradicts: 'inconsistent',
+  cant_tell: 'cannot tell',
 };
 
-/** The claim exactly as entered, then one verdict per part. Nothing is drawn when none was entered. */
-export function ClaimCheck({ d, parts }: { d: CaseDetail; parts: ClaimPart[] | null }) {
+/** One claimed part, set inline: "Unedited: inconsistent. The hum breaks at 7:00…" */
+export function Verdict({ p }: { p: ClaimPart }) {
+  return (
+    <span className={`verdict verdict--${p.verdict}`}>
+      <span className="verdict__word">
+        {PART_NAME[p.part]}: {VERDICT[p.verdict]}.
+      </span>{' '}
+      <span className="verdict__why">{keepUnits(p.reason)}</span>
+    </span>
+  );
+}
+
+export function verdictWord(v: ClaimPart['verdict']): string {
+  return VERDICT[v];
+}
+
+/** The claim exactly as entered, quoted; the verdicts sit beside each finding. */
+export function ClaimLine({ d }: { d: CaseDetail }) {
   const c = d.claim;
-  if (!c) return <p className="noclaim">No claim of place or time was entered.</p>;
+  if (!claimEntered(c)) return <p className="claimline">No claim of place or time was entered.</p>;
   const place = claimPlace(c.place);
   const asEntered = [
     place ? `recorded in ${place.name}` : null,
     c.unedited ? 'unedited' : null,
-    c.time ? `made between ${fmtDateTime(c.time.from)} and ${fmtTime(c.time.to, false)}` : null,
+    c.time ? `made between ${fmtSpan(c.time.from, c.time.to)}` : null,
   ].filter(Boolean);
   return (
-    <section className="claimcheck" aria-labelledby="claim-h">
-      <h2 id="claim-h" className="sr-only">
-        The claim checked against the findings
-      </h2>
-      <p className="claimcheck__asis">
-        Claim, as entered: <q>{asEntered.join('; ')}</q>
-      </p>
-      {parts === null ? (
-        <p className="small">Each part is checked when the report is finished.</p>
-      ) : (
-        <div className="claimcheck__parts">
-          {parts.map((p) => (
-            <div key={p.part} className={`claimpart claimpart--${p.verdict}`}>
-              <p className="claimpart__name">{PART_NAME[p.part]}</p>
-              <p className={`stamp stamp--${p.verdict}`}>{STAMP[p.verdict]}</p>
-              <p className="claimpart__why">{keepUnits(p.reason)}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
+    <p className="claimline">
+      Claim, as entered: <q>{asEntered.join('; ')}</q>
+    </p>
   );
 }
 
@@ -70,7 +69,7 @@ export function GridTable({ g, t, id }: { g: GridResult; t: EngineThresholds; id
   const won = g.nominalHz;
   const cell = (v: number, mine: boolean, combined: boolean) => (
     <>
-      <span className={combined ? 'h3' : undefined}>{fmtDb(v)}</span>
+      <span className={combined ? 'num num--strong' : 'num'}>{fmtDb(v)}</span>
       <span className="bar-track" aria-hidden="true">
         <span className={`bar${mine ? '' : ' bar--other'}`} style={{ width: pct(v) }} />
         {combined && <span className="threshold" style={{ left: pct(t.gridMinCombinedSnrDb) }} />}
@@ -89,7 +88,7 @@ export function GridTable({ g, t, id }: { g: GridResult; t: EngineThresholds; id
                   {h} harmonic
                 </th>
               ))}
-              <th scope="col">Combined</th>
+              <th scope="col">Combined, against the {fmtDb(t.gridMinCombinedSnrDb)} threshold</th>
             </tr>
           </thead>
           <tbody>
@@ -105,12 +104,7 @@ export function GridTable({ g, t, id }: { g: GridResult; t: EngineThresholds; id
                       {cell(h.snrDb, mine, false)}
                     </td>
                   ))}
-                  <td data-label="Combined">
-                    {cell(c.combinedSnrDb, mine, true)}
-                    {!mine && c.combinedSnrDb < t.gridMinCombinedSnrDb && (
-                      <span className="small muted"> noise floor</span>
-                    )}
-                  </td>
+                  <td data-label="Combined">{cell(c.combinedSnrDb, mine, true)}</td>
                 </tr>
               );
             })}
@@ -120,15 +114,18 @@ export function GridTable({ g, t, id }: { g: GridResult; t: EngineThresholds; id
       <figcaption className="caption">
         <b>Fig. 2.</b> Hum at each harmonic of both mains frequencies over the whole recording: the
         peak&rsquo;s height above the noise beside it, every bar on one scale from 0 to{' '}
-        {fmtNum(max, 0)} dB. The dashed mark is {fmtDb(t.gridMinCombinedSnrDb)}, the combined level
-        a family needs before a grid is called.
+        {fmtNum(max, 0)} dB. Only the combined level has a threshold: a family must reach{' '}
+        {fmtDb(t.gridMinCombinedSnrDb)}, the dashed mark, before a grid is called. <b>50 Hz</b> is
+        used in {GRID_REGIONS[50]}. <b>60 Hz</b> is used in {GRID_REGIONS[60]}.
       </figcaption>
     </figure>
   );
 }
 
-export function gridBasis(g: GridResult): string {
+export function gridBasis(g: GridResult, t: EngineThresholds): string {
   const { winner, loser } = gridMargin(g);
   const other = g.nominalHz === 60 ? 50 : 60;
-  return `${g.nominalHz} Hz harmonics ${fmtDb(winner)} above the noise; ${other} Hz ${fmtDb(loser)}`;
+  const otherWord =
+    loser < t.gridMinCombinedSnrDb ? `no ${other} Hz hum` : `${other} Hz hum is weaker`;
+  return `${g.nominalHz} Hz hum is clear and ${otherWord} (${fmtDb(winner)} and ${fmtDb(loser)} above the noise)`;
 }

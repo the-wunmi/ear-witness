@@ -1,6 +1,6 @@
 import type { MatchReason, NoEnfReason, StepName } from '@ear-witness/contracts';
 
-/** Steps a reader sees while a case runs. Archive and notify are station chores, not evidence. */
+/** Steps a reader sees while a case runs. Archive and notify are housekeeping, not evidence. */
 export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done: string }> = [
   { step: 'fetch', doing: 'Receiving', done: 'Received' },
   { step: 'extract', doing: 'Decoding', done: 'Decoded' },
@@ -12,7 +12,7 @@ export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done:
 export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
   no_hum: {
     h1: 'No mains hum in this recording',
-    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises above the background noise. So the recording cannot be placed on a grid, checked for cuts or timed. This is common for outdoor, battery-powered or heavily processed audio, and it is not evidence of fakery.',
+    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises above the background noise. So the recording cannot be placed on a grid, checked for cuts or timed. This is common for outdoor, battery-powered or heavily processed audio, and hum can also be filtered out on purpose. Either way it is not evidence of fakery.',
   },
   low_snr: {
     h1: 'The hum is too faint to trace',
@@ -37,8 +37,8 @@ export const MATCH_REASON: Record<MatchReason, string> = {
   no_enf: 'There is no hum trace to compare with a grid record.',
   grid_unknown: 'The grid could not be determined, so there is no record to compare with.',
   clip_too_short: 'Too little clean hum to place in time; a match needs at least two minutes.',
-  no_reference_for_grid: 'This station holds no grid record for this frequency.',
-  no_reference_in_range: 'This station holds no grid record for the time searched.',
+  no_reference_for_grid: 'Ear Witness holds no grid record for this frequency.',
+  no_reference_in_range: 'Ear Witness holds no grid record for the time searched.',
   weak_peak: 'The record was searched, but no placement stands out clearly from chance.',
 };
 
@@ -57,15 +57,15 @@ export const FAILURE: Record<string, { what: string; next: string }> = {
     next: 'A useful trace needs at least a minute of audio.',
   },
   url_blocked: {
-    what: 'That address points to a private network, which this station never connects to.',
+    what: 'That address points to a private network, which Ear Witness never connects to.',
     next: 'Use a public link, or upload the file.',
   },
   unsupported_media: {
-    what: 'The file is not a recording this station can read.',
+    what: 'The file is not a recording Ear Witness can read.',
     next: 'Upload a common audio or video format such as WAV, MP3, M4A, FLAC or MP4.',
   },
   payload_too_large: {
-    what: 'The recording is larger than this station accepts.',
+    what: 'The recording is larger than Ear Witness accepts.',
     next: 'Trim it to the part in question and upload that.',
   },
   apify_no_media: {
@@ -77,11 +77,11 @@ export const FAILURE: Record<string, { what: string; next: string }> = {
     next: 'Check the link opens the file itself, or download it and upload it.',
   },
   fetch_timeout: {
-    what: 'The download took longer than this station allows.',
+    what: 'The download took longer than Ear Witness allows.',
     next: 'Download the recording and upload the file.',
   },
   extract_timeout: {
-    what: 'Decoding the audio took longer than this station allows.',
+    what: 'Decoding the audio took longer than Ear Witness allows.',
     next: 'Trim the recording to the part in question and upload that.',
   },
   unsupported_audio: {
@@ -91,7 +91,7 @@ export const FAILURE: Record<string, { what: string; next: string }> = {
 };
 
 export const FAILURE_FALLBACK = {
-  what: 'The station could not finish this case.',
+  what: 'Ear Witness could not finish this case.',
   next: 'Start a new case with the same recording. If it fails again, try another copy of the file.',
 };
 

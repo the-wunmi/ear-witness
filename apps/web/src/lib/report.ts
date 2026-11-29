@@ -8,7 +8,7 @@ import {
   utcAtOffset,
 } from '@ear-witness/contracts';
 import { fmtDate } from './format';
-import { type Graded, gradeTime, type Strength, thresholdsOf } from './strength';
+import { type Graded, gradeTime, type Strength, STRENGTH_ORDER, thresholdsOf } from './strength';
 
 /** A stretch of the recording placed on a grid record. */
 export interface Placement {
@@ -27,15 +27,62 @@ export interface Piece extends Placement {
   shiftSec: number | null;
 }
 
+/** Where one matched piece meets the next, judged against continuous playback. */
+export interface Joint {
+  /** Recording time (s) of the join. */
+  atSec: number;
+  /** 1-based piece numbers either side. */
+  from: number;
+  to: number;
+  shiftSec: number;
+  /**
+   * missing: the later piece lands later on the grid record. repeated: it lands earlier, on grid
+   * time an earlier piece already covers. reordered: earlier, on grid time no piece covers.
+   */
+  kind: 'continuous' | 'missing' | 'repeated' | 'reordered';
+}
+
 export interface Timing {
   /** UTC of the recording's first instant. */
   recordingStartUtc: string;
   first: Placement;
   /** Matched pieces between cuts; empty when the whole recording was placed in one go. */
   pieces: Piece[];
+  joints: Joint[];
+  /** Total of all gaps where material is missing; null when no join was measured. */
   missingSec: number | null;
+  missingJoints: number;
+  /** Total length by which pieces jump back on the grid record. */
+  backSec: number;
+  repeatedJoints: number;
+  reorderedJoints: number;
   missingStrength: Strength | null;
   resolutionSec: number;
+}
+
+/** Joins between consecutive matched pieces; a join under one second is continuous. */
+export function jointsOf(pieces: Piece[]): Joint[] {
+  const span = (p: Piece) => {
+    const start = Date.parse(p.startUtc);
+    return [start, start + (p.endSec - p.startSec) * 1000] as const;
+  };
+  return pieces.slice(1).flatMap((p, i) => {
+    if (p.shiftSec === null) return [];
+    const [s0, s1] = span(p);
+    const overlaps = pieces.slice(0, i + 1).some((q) => {
+      const [q0, q1] = span(q);
+      return s0 < q1 - 1000 && q0 < s1 - 1000;
+    });
+    const kind: Joint['kind'] =
+      Math.abs(p.shiftSec) < 1
+        ? 'continuous'
+        : p.shiftSec > 0
+          ? 'missing'
+          : overlaps
+            ? 'repeated'
+            : 'reordered';
+    return [{ atSec: p.startSec, from: i + 1, to: i + 2, shiftSec: p.shiftSec, kind }];
+  });
 }
 
 export function resolutionSec(a: AnalyzeResult): number {
@@ -73,10 +120,12 @@ export function matchedPieces(a: AnalyzeResult): Piece[] {
   );
 }
 
-const ORDER: Strength[] = ['not established', 'moderate', 'strong', 'decisive'];
-
 export function weaker(a: Strength, b: Strength): Strength {
-  return ORDER[Math.min(ORDER.indexOf(a), ORDER.indexOf(b))]!;
+  return STRENGTH_ORDER[Math.min(STRENGTH_ORDER.indexOf(a), STRENGTH_ORDER.indexOf(b))]!;
+}
+
+export function stronger(a: Strength, b: Strength): Strength {
+  return STRENGTH_ORDER[Math.max(STRENGTH_ORDER.indexOf(a), STRENGTH_ORDER.indexOf(b))]!;
 }
 
 /**
@@ -88,14 +137,20 @@ export function timingOf(a: AnalyzeResult): Timing | null {
   const res = resolutionSec(a);
   const first = pieces[0];
   if (first) {
-    const shifts = pieces.slice(1).filter((p) => p.shiftSec !== null);
-    const missing = shifts.reduce((n, p) => n + Math.max(0, p.shiftSec ?? 0), 0);
+    const joints = jointsOf(pieces);
+    const missing = joints.filter((j) => j.kind === 'missing');
+    const back = joints.filter((j) => j.kind === 'repeated' || j.kind === 'reordered');
     return {
       recordingStartUtc: new Date(Date.parse(first.startUtc) - first.startSec * 1000).toISOString(),
       first,
       pieces,
-      missingSec: shifts.length ? missing : null,
-      missingStrength: shifts.length ? pieces.map((p) => p.graded.strength).reduce(weaker) : null,
+      joints,
+      missingSec: joints.length ? missing.reduce((n, j) => n + j.shiftSec, 0) : null,
+      missingJoints: missing.length,
+      backSec: back.reduce((n, j) => n - j.shiftSec, 0),
+      repeatedJoints: joints.filter((j) => j.kind === 'repeated').length,
+      reorderedJoints: joints.filter((j) => j.kind === 'reordered').length,
+      missingStrength: joints.length ? pieces.map((p) => p.graded.strength).reduce(weaker) : null,
       resolutionSec: res,
     };
   }
@@ -105,7 +160,12 @@ export function timingOf(a: AnalyzeResult): Timing | null {
     recordingStartUtc: whole.startUtc,
     first: whole,
     pieces: [],
+    joints: [],
     missingSec: null,
+    missingJoints: 0,
+    backSec: 0,
+    repeatedJoints: 0,
+    reorderedJoints: 0,
     missingStrength: null,
     resolutionSec: res,
   };
@@ -136,4 +196,21 @@ export function stepDone(d: CaseDetail, step: CaseDetail['steps'][number]['step'
 /** The runner-up placement more than five minutes away, for the gap in z. */
 export function runnerUp(a: AnalyzeResult): MatchCandidate | null {
   return a.match.candidates[1] ?? null;
+}
+
+/** Totals over the joins of a piece-by-piece timing, from the per-join shifts alone. */
+export function shiftTotals(shiftsSec: number[]): {
+  missingSec: number;
+  missingJoints: number;
+  backSec: number;
+  backJoints: number;
+} {
+  const missing = shiftsSec.filter((s) => s >= 1);
+  const back = shiftsSec.filter((s) => s <= -1);
+  return {
+    missingSec: missing.reduce((n, s) => n + s, 0),
+    missingJoints: missing.length,
+    backSec: back.reduce((n, s) => n - s, 0),
+    backJoints: back.length,
+  };
 }

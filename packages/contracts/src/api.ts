@@ -173,6 +173,16 @@ export const ListCasesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   /** Opaque cursor from a previous response's nextCursor. */
   cursor: z.string().max(200).optional(),
+  /**
+   * Comma-separated slugs: lists only those cases, newest first, with no cursor. Reports are
+   * reachable by link only, so the full list without this filter needs the admin token.
+   */
+  slugs: z
+    .string()
+    .max(100 * 23)
+    .transform((v) => v.split(',').filter(Boolean))
+    .pipe(z.array(CaseSlug).max(100))
+    .optional(),
 });
 export type ListCasesQuery = z.infer<typeof ListCasesQuery>;
 

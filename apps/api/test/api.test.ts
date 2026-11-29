@@ -233,16 +233,29 @@ describe('upload cases', () => {
     for (let i = 0; i < 2; i++)
       await upload({}, { name: `c${i}.wav`, mime: 'audio/wav', data: wav });
     await drain();
-    const first = ListCasesResponse.parse((await req({ url: '/api/cases?limit=2' })).json());
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    expect((await req({ url: '/api/cases?limit=2' })).statusCode).toBe(401);
+    const first = ListCasesResponse.parse(
+      (await req({ url: '/api/cases?limit=2', headers: auth })).json(),
+    );
     expect(first.items).toHaveLength(2);
     expect(first.items[0]!.title).toBe('c1.wav');
     expect(first.nextCursor).not.toBeNull();
     const second = ListCasesResponse.parse(
-      (await req({ url: `/api/cases?limit=2&cursor=${first.nextCursor}` })).json(),
+      (await req({ url: `/api/cases?limit=2&cursor=${first.nextCursor}`, headers: auth })).json(),
     );
     expect(second.items.map((c) => c.slug)).toContain(slug);
-    expect((await req({ url: '/api/cases?cursor=%%%' })).statusCode).toBe(400);
-    expect((await req({ url: '/api/cases?limit=1000' })).statusCode).toBe(400);
+    expect((await req({ url: '/api/cases?cursor=%%%', headers: auth })).statusCode).toBe(400);
+    expect((await req({ url: '/api/cases?limit=1000', headers: auth })).statusCode).toBe(400);
+  });
+
+  it('lists only the cases asked for by slug, without the admin token', async () => {
+    const mine = ListCasesResponse.parse(
+      (await req({ url: `/api/cases?slugs=${slug},AAAAAAAAAAAAAAAAAAAAAA` })).json(),
+    );
+    expect(mine.items.map((c) => c.slug)).toEqual([slug]);
+    expect(mine.nextCursor).toBeNull();
+    expect((await req({ url: '/api/cases?slugs=not-a-slug' })).statusCode).toBe(400);
   });
 
   it('keeps the claim as entered and lists it with the findings', async () => {
@@ -254,7 +267,9 @@ describe('upload cases', () => {
     const created = CaseDetail.parse(res.json());
     expect(created.claim).toEqual({ place: 'UA', unedited: true, time: null });
     await drain();
-    const list = ListCasesResponse.parse((await req({ url: '/api/cases?limit=1' })).json());
+    const list = ListCasesResponse.parse(
+      (await req({ url: `/api/cases?slugs=${created.slug}` })).json(),
+    );
     expect(list.items[0]).toMatchObject({
       slug: created.slug,
       claim: { place: 'UA', unedited: true },
@@ -472,7 +487,11 @@ describe('URL cases', () => {
 
 describe('admin endpoints', () => {
   it('require the admin token', async () => {
-    const list = ListCasesResponse.parse((await req({ url: '/api/cases?limit=1' })).json());
+    const list = ListCasesResponse.parse(
+      (
+        await req({ url: '/api/cases?limit=1', headers: { authorization: `Bearer ${ADMIN}` } })
+      ).json(),
+    );
     const slug = list.items[0]!.slug;
     expect((await req({ method: 'DELETE', url: `/api/cases/${slug}` })).statusCode).toBe(401);
     expect(

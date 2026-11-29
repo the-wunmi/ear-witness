@@ -1,33 +1,69 @@
-import { type CaseDetail, checkClaim } from '@ear-witness/contracts';
+import { type CaseDetail, checkClaim, claimEntered } from '@ear-witness/contracts';
 import { Link } from 'react-router';
 import { FAILURE, FAILURE_FALLBACK, NO_ENF, VISIBLE_STEPS } from '../../lib/copy';
-import { fmtBytes, fmtDateTime, fmtDb, fmtDuration, fmtUtc, shortSlug } from '../../lib/format';
+import { fmtDb, fmtUtc } from '../../lib/format';
 import { thresholdsOf } from '../../lib/strength';
-import { ClaimCheck } from './parts';
+import { Exhibit } from './Exhibit';
+import { ClaimLine, Verdict } from './parts';
+import { ReportFrame } from './ReportFrame';
 
-/** No hum: one block, about one screen. The outcome is the heading; the case title is context. */
+/** State carried to the home page so a retry keeps what was typed. */
+export interface RetryState {
+  url?: string;
+  title?: string;
+  place?: string | null;
+  unedited?: boolean;
+  from?: string;
+  to?: string;
+}
+
+function retryState(d: CaseDetail): RetryState {
+  return {
+    url: d.sourceUrl ?? undefined,
+    title: d.title,
+    place: d.claim?.place ?? null,
+    unedited: d.claim?.unedited ?? false,
+    from: d.claim?.time?.from,
+    to: d.claim?.time?.to,
+  };
+}
+
+/** No hum: the same frame as any report, with the outcome as the finding. */
 export function NoHumReport({ d }: { d: CaseDetail }) {
   const a = d.analysis!;
   const reason = NO_ENF[a.enf.noEnfReason ?? 'no_hum'];
   const t = thresholdsOf(a);
-  const m = d.media;
+  const claims = checkClaim(d.claim, d.gridHz, d.enfDetected, d.brief);
   return (
-    <article className="page outcome-page">
-      <div className="outcome">
-        <p className="report__meta">
-          Report <span className="mono">{shortSlug(d.slug)}</span> for {d.title}, received{' '}
-          {fmtDateTime(d.createdAt)}
+    <ReportFrame
+      d={d}
+      toc={[
+        { id: 'findings', label: 'Finding' },
+        { id: 'next', label: 'What to try' },
+        { id: 'method', label: 'Method' },
+      ]}
+    >
+      <Exhibit d={d} a={a} series={null} />
+      <ClaimLine d={d} />
+      <section id="findings" className="outcome" aria-labelledby="outcome-h">
+        <h2 id="outcome-h" className="outcome__h">
+          {reason.h1}
+        </h2>
+        <p className="outcome__body">{reason.body}</p>
+        {claimEntered(d.claim) && (
+          <ul className="verdicts">
+            {claims.map((p) => (
+              <li key={p.part}>
+                <Verdict p={p} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="table-caption">
+          Hum at either mains frequency, combined over its harmonics. A grid is called at{' '}
+          {fmtDb(t.gridMinCombinedSnrDb)} above the noise; both families fall short.
         </p>
-        <h1 className="title">{reason.h1}</h1>
-        <p className="lede" style={{ fontSize: 21, marginTop: 18 }}>
-          {reason.body}
-        </p>
-        <ClaimCheck d={d} parts={checkClaim(d.claim, d.gridHz, d.enfDetected, d.brief)} />
-        <table className="table" style={{ marginTop: 28, maxWidth: 460 }}>
-          <caption>
-            Hum at either mains frequency, combined over its harmonics. A grid needs{' '}
-            {fmtDb(t.gridMinCombinedSnrDb)} above the noise; pure noise scores about 4 to 7 dB.
-          </caption>
+        <table className="table outcome__table">
           <thead>
             <tr>
               <th scope="col">Family</th>
@@ -39,60 +75,71 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
           <tbody>
             {a.grid.candidates.map((c) => (
               <tr key={c.nominalHz}>
-                <td>{c.nominalHz} Hz</td>
+                <td className="num-text">{c.nominalHz} Hz</td>
                 <td className="num">{fmtDb(c.combinedSnrDb)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="small" style={{ marginTop: 14 }}>
-          Which grid: not established. Was it cut: not assessed. When: not assessed.
+        <p className="small">
+          Which grid, whether it was cut, and when: cannot tell without a hum trace.
         </p>
-      </div>
-      <div className="outcome" style={{ paddingTop: 0 }}>
-        <section className="section" aria-labelledby="method-h">
-          <h2 id="method-h" className="h2">
-            Method and provenance
-          </h2>
-          <dl className="method">
-            <dt>Report</dt>
-            <dd>
-              <span className="mono">{d.slug}</span>
-            </dd>
-            {m && (
-              <>
-                <dt>Recording</dt>
-                <dd>
-                  {m.originalFilename ? (
-                    <span className="mono">{m.originalFilename}</span>
-                  ) : (
-                    'From a link'
-                  )}
-                  , {fmtDuration(m.durationSec)}, {fmtBytes(m.sizeBytes)}
-                </dd>
-                <dt>SHA-256 of the file</dt>
-                <dd>
-                  <span className="mono">{m.sha256}</span>
-                </dd>
-              </>
-            )}
-            <dt>Engine</dt>
-            <dd>
-              {a.engineVersion}, analysed {fmtUtc(d.updatedAt)}.{' '}
-              <a href={`/api/cases/${d.slug}/analysis.json`} download>
-                Engine analysis (JSON)
-              </a>
-            </dd>
-          </dl>
-        </section>
-        <p className="endmark">
-          <span>
-            End of report <span className="mono">{d.slug}</span>
-          </span>
-        </p>
-      </div>
-    </article>
+      </section>
+      <section id="next" className="section" aria-labelledby="next-h">
+        <h2 id="next-h" className="h2">
+          What to try
+        </h2>
+        <ul className="limits">
+          <li>
+            <b>The original file.</b> A copy that was re-encoded, compressed for messaging or
+            cleaned up for broadcast may have lost hum the original still has.
+          </li>
+          <li>
+            <b>A longer stretch.</b> Mains frequency drifts slowly; a few minutes of audio gives far
+            more to follow than a few seconds.
+          </li>
+          <li>
+            <b>Other evidence.</b> No hum is common outdoors and on battery recorders. Absence of
+            hum says nothing either way about whether the recording is genuine.
+          </li>
+        </ul>
+      </section>
+      <section id="method" className="section" aria-labelledby="method-h">
+        <h2 id="method-h" className="h2">
+          Method
+        </h2>
+        <dl className="method">
+          <dt>Search</dt>
+          <dd>
+            Harmonics {a.params.harmonics.join(', ')} of 50 Hz and of 60 Hz, each peak measured
+            against the noise beside it and combined per family.
+          </dd>
+          <dt>Files</dt>
+          <dd>
+            <a href={`/api/cases/${d.slug}/analysis.json`} download>
+              Engine analysis (JSON)
+            </a>
+            , written {fmtUtc(d.updatedAt)}.
+          </dd>
+        </dl>
+      </section>
+    </ReportFrame>
   );
+}
+
+/** "HTTP 404" in a stored message, read as plain words. */
+export function httpStatus(message: string): string | null {
+  const m = /HTTP (\d{3})/.exec(message);
+  if (!m) return null;
+  const code = Number(m[1]);
+  const words: Record<number, string> = {
+    401: 'the file needs a login',
+    403: 'access to the file is refused',
+    404: 'the file does not exist',
+    410: 'the file has been removed',
+    429: 'too many requests were made',
+  };
+  return `The server said ${words[code] ?? (code >= 500 ? 'it had a problem' : 'it would not send the file')} (HTTP ${code}).`;
 }
 
 export function FailedReport({ d }: { d: CaseDetail }) {
@@ -106,16 +153,23 @@ export function FailedReport({ d }: { d: CaseDetail }) {
     failedStep === 'fetch' && d.sourceType === 'url'
       ? 'Download'
       : (VISIBLE_STEPS.find((s) => s.step === failedStep)?.doing ?? 'Processing');
+  const status = httpStatus(d.error?.message ?? '');
   return (
-    <article className="page">
-      <div className="outcome">
-        <p className="report__meta">
-          Case <span className="mono">{shortSlug(d.slug)}</span> for {d.title}, received{' '}
-          {fmtDateTime(d.createdAt)}
-        </p>
-        <h1 className="title">No report</h1>
-        <p className="lede" style={{ fontSize: 21, marginTop: 18 }}>
-          {why.what} Nothing was concluded about the recording.
+    <ReportFrame
+      d={d}
+      toc={[
+        { id: 'findings', label: 'What happened' },
+        { id: 'details', label: 'Technical details' },
+      ]}
+      actions={false}
+    >
+      <ClaimLine d={d} />
+      <section id="findings" className="outcome" aria-labelledby="outcome-h">
+        <h2 id="outcome-h" className="outcome__h">
+          No report
+        </h2>
+        <p className="outcome__body">
+          {why.what} {status} Nothing was concluded about the recording.
         </p>
         <p>{why.next}</p>
         {d.sourceUrl && (
@@ -123,25 +177,34 @@ export function FailedReport({ d }: { d: CaseDetail }) {
             Link: <span className="mono">{d.sourceUrl}</span>
           </p>
         )}
-        <p style={{ marginTop: 24 }}>
-          <Link className="btn" to="/">
-            Start a new case
+        <p className="outcome__actions">
+          <Link className="btn" to="/" state={retryState(d)}>
+            {d.sourceType === 'url' ? 'Try another link' : 'Try another file'}
           </Link>
+          <span className="small">
+            {claimEntered(d.claim) ? 'The title and claim are kept.' : 'The title is kept.'}
+          </span>
         </p>
-        <p className="small" style={{ marginTop: 28 }}>
-          {[...reached.map((r) => `${r} ✓`), `${failedWord} failed`, 'later steps not run'].join(
-            ', ',
-          )}
-          .
-        </p>
-        <details className="disclose">
-          <summary>Technical details</summary>
-          <p className="small">
-            Error code <span className="mono">{code || 'unknown'}</span> at the{' '}
-            {failedStep ?? 'unknown'} step, {fmtUtc(d.updatedAt)}.
-          </p>
-        </details>
-      </div>
-    </article>
+      </section>
+      <section id="details" className="section" aria-labelledby="details-h">
+        <h2 id="details-h" className="h2">
+          Technical details
+        </h2>
+        <dl className="method">
+          <dt>Steps</dt>
+          <dd>
+            {[...reached.map((r) => `${r} ✓`), `${failedWord} failed`, 'later steps not run'].join(
+              ', ',
+            )}
+            .
+          </dd>
+          <dt>Error</dt>
+          <dd>
+            <span className="mono">{code || 'unknown'}</span> at the {failedStep ?? 'unknown'} step
+            {d.error?.message ? `: ${d.error.message}` : ''}. {fmtUtc(d.updatedAt)}.
+          </dd>
+        </dl>
+      </section>
+    </ReportFrame>
   );
 }

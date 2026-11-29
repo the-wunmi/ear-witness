@@ -209,7 +209,7 @@ satisfy them. Errors always use `ApiError`:
 | GET  | /api/config | | `PublicConfig` |
 | POST | /api/cases | `CreateCaseFromUrlRequest` | 201 `CaseDetail` |
 | POST | /api/cases/upload | multipart: `file` part plus `CreateCaseUploadFields` text parts | 201 `CaseDetail` |
-| GET  | /api/cases | `ListCasesQuery` (`limit`, `cursor`) | `ListCasesResponse` (newest first) |
+| GET  | /api/cases | `ListCasesQuery` (`slugs`, or admin with `limit`, `cursor`) | `ListCasesResponse` (newest first). Reports are reachable by link only: with `slugs` it returns just those cases; the full list needs the admin token |
 | GET  | /api/cases/:slug | | `CaseDetail` |
 | GET  | /api/cases/:slug/events | | `text/event-stream` (section 7) |
 | GET  | /api/cases/:slug/artifacts/:id | | file bytes with stored mime, `Cache-Control: public, max-age=31536000, immutable`, `ETag` = sha256 |
@@ -389,31 +389,44 @@ React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runti
 `@ear-witness/contracts`. The dev server proxies `/api` to :8080. The build goes to
 `apps/web/dist`, served by the API.
 
-- **Look**: a printed report. Paper `#F4F1EA`, one ink, blue `#1F3F73` for the measured signal,
-  vermilion `#A8321F` only where the evidence disagrees with something (a cut, missing time, a
-  contradicted claim). Newsreader for text, Public Sans for interface and data, IBM Plex Mono
-  for hashes and identifiers only; all self-hosted through Fontsource. Rules, not boxes; no
-  shadows, gradients or glow. Print is A4, one column, with the full case id in the page header.
-- **Home** (`/`): one sentence, then the intake (link or file, Analyse, Cancel during upload) and
-  an optional claim: title, claimed place (`CLAIM_PLACES`, Japan split east/west), "presented as
-  unedited" and a claimed time in UTC with a live preview (it also bounds the time search).
-  Below: the latest real report with its trace, a can/cannot table and the station's grid records,
-  including that 60 Hz recordings get no time.
-- **Case** (`/cases/:slug`): the claim as entered with one verdict per part (consistent,
-  contradicts, can't tell; nothing is inferred from the title), one lede sentence, a findings
-  table (question, finding, basis, strength), Fig. 1 (hum-band image above the trace, ±1σ band,
-  labelled cuts, keyboard slider), then numbered sections in the table's order: which grid
-  (harmonic table), was it cut (listen to the join, jump to the cut), what is missing (pieces on
-  the grid record's UTC clock with the gap shaded and a residual strip), when (candidates and
-  the whole-recording overlay behind a disclosure), limits, and method and provenance (published
-  thresholds, file and reference checksums, engine plates behind a disclosure).
+- **Look**: an instrument's report. Cold grey paper `#EEF0F1`, one ink, blue `#1D4E89` for the
+  measured signal, vermilion `#B3261E` only where the evidence is inconsistent with an entered
+  claim, plus the cut mark inside figures. Source Serif 4 for text, Public Sans for interface and
+  data, IBM Plex Mono for measured values, hashes and identifiers; all self-hosted through
+  Fontsource. A type scale of 12/14/17/21/28/44 px. A heavy rule opens a section; hairlines live
+  only inside tables. No boxes, shadows, gradients or glow. Print is A4, one column, with the full
+  case id in the page header.
+- **Home** (`/`): one sentence, the intake (link or file, Analyse, Cancel during upload), a line
+  saying who can see a report, and the claim behind a disclosure: title, claimed place
+  (`CLAIM_PLACES`, Japan split east/west), "presented as unedited", a claimed time typed as UTC
+  (`YYYY-MM-DD HH:MM`) with a live preview (it also bounds the time search), and the grid override.
+  Beside it, Fig. 1 as a report draws it from the engine's output on the bundled synthetic test
+  recording, and one line naming the grid records held, who publishes them and their lag.
+- **Case** (`/cases/:slug`): the exhibit first (file, SHA-256, hum quality, grid record and its
+  day-file checksums, engine), the claim as entered, then one findings table: question, finding
+  with its strength, basis in plain words with the statistic in brackets, and, when a claim was
+  entered, each part's verdict (consistent, inconsistent, cannot tell; unclaimed parts say so).
+  Four rows are reserved from the start: which grid, was it cut, what is missing, when; a fifth,
+  "Is any audio repeated?", appears when a later piece lands on grid time an earlier piece covers.
+  Missing time is the total over every gap. Fig. 1 (trace, ±1σ band, cut marks, keyboard slider
+  whose readout line always holds a summary), then numbered sections in the table's order, limits
+  (including checks not performed), and method (tracing, grid record search, published
+  thresholds, processing, files; raw engine plots behind a disclosure).
 - **Strength** is computed, never hand-assigned: the measured value over the engine's own
-  threshold (`analysis.thresholds`): decisive at 4×, strong at 2×, moderate at 1×. Time and
-  missing time never exceed moderate. Absence (no cut) is not graded.
-- Running cases show the real steps and elapsed time, reserve space for findings, and announce
-  each finding once through a polite live region. No-hum and failed cases are one plain block.
-  Malformed and unknown links share one not-found page, checked before fetching.
-- **Register** (`/cases`): received, title, grid, cuts, recorded time, claim check.
+  threshold (`analysis.thresholds`): well above threshold at 4×, above at 2×, at threshold at 1×,
+  below threshold under that. The thresholds are not validated against casework and no error rate
+  is claimed. A time is always called a candidate. Absence (no cut) is not graded.
+- Absence uses two terms: "not found" for measured and absent, "cannot tell" for not measurable.
+- Running cases keep the report frame and index mounted, show the real steps and elapsed time,
+  reserve the findings rows, and announce each finding once through a polite live region.
+  No-hum and failed cases use the same frame; a failed case states the HTTP status it got and
+  offers a retry that keeps the title and claim. Malformed and unknown links share one not-found
+  page, checked before fetching.
+- **Cases** (`/cases`): the reports created or opened in this browser (kept in localStorage and
+  fetched with `slugs`): received, title, grid, cuts with total missing and jumps back, recorded
+  time, claim check. Nothing is listed publicly.
+- **Method** (`/method`): what the hum can and cannot show, the grid records with publisher,
+  resolution, publication lag, licence and days held, and the strength scale.
 
 ## 14. Deployment (deploy/)
 

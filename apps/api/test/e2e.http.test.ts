@@ -194,8 +194,12 @@ describe.skipIf(!ready)('demo case over HTTP (built server, real engine, real re
     expect(raw.status).toBe(200);
     expect(AnalyzeResult.parse(await raw.json()).match.segments).toHaveLength(2);
 
-    const list = ListCasesResponse.parse(await (await fetch(`${base}/api/cases`)).json());
-    expect(list.items.map((c) => c.slug)).toContain(d.slug);
+    expect((await fetch(`${base}/api/cases`)).status).toBe(401);
+    const list = ListCasesResponse.parse(
+      await (await fetch(`${base}/api/cases?slugs=${d.slug}`)).json(),
+    );
+    expect(list.items.map((c) => c.slug)).toEqual([d.slug]);
+    expect(list.items[0]!.brief!.shiftsSec).toHaveLength(1);
 
     // Claim: entered at intake, checked part by part against the findings.
     expect(d.claim).toEqual({ place: 'GB', unedited: true, time: null });

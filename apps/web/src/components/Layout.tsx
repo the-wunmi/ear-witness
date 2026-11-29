@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useConfig } from '../api/queries';
 
 /** The mark: a hum line that breaks where a cut falls. */
@@ -9,18 +9,18 @@ export function Mark() {
       <path
         d="M1 12c2-3 4-5 6-3s3 2 6 0"
         fill="none"
-        stroke="#1f3f73"
+        stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
       />
       <path
         d="M17 7c2-2 4-1 5 1s3 1 7-2"
         fill="none"
-        stroke="#1f3f73"
+        stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
       />
-      <path d="M15 1v16" stroke="#a8321f" strokeWidth="1.5" />
+      <path d="M15 1v16" stroke="var(--alarm)" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -56,7 +56,10 @@ export function Layout() {
               New case
             </NavLink>
             <NavLink to="/cases" end>
-              Register
+              Cases
+            </NavLink>
+            <NavLink to="/method" end>
+              Method
             </NavLink>
           </nav>
         </div>
@@ -65,7 +68,11 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="colophon">
-        <p>Ear Witness{config.data ? ` ${config.data.version}` : ''}</p>
+        <p>
+          Ear Witness{config.data ? ` ${config.data.version}` : ''}. Grid frequency records from the
+          National Energy System Operator (NESO) and Fingrid, used under their open licences.{' '}
+          <Link to="/method">Method and sources</Link>
+        </p>
       </footer>
     </>
   );

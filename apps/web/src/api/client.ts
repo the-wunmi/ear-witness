@@ -94,11 +94,12 @@ export const api = {
       'case',
       signal ? { signal } : undefined,
     ),
-  listCases: (cursor: string | null, limit = 20) => {
-    const qs = new URLSearchParams({ limit: String(limit) });
-    if (cursor) qs.set('cursor', cursor);
-    return request(ListCasesResponse, `/api/cases?${qs.toString()}`, 'case list');
-  },
+  listCases: (slugs: string[]) =>
+    request(
+      ListCasesResponse,
+      `/api/cases?${new URLSearchParams({ slugs: slugs.join(',') }).toString()}`,
+      'case list',
+    ),
   referenceSeries: (source: string, from: string, to: string) =>
     request(
       ReferenceSeries,
@@ -182,18 +183,18 @@ export function uploadCase(
 }
 
 const MESSAGES: Record<string, string> = {
-  network: 'Could not reach the station. Check your connection and try again.',
+  network: 'Could not reach Ear Witness. Check your connection and try again.',
   aborted: 'Upload cancelled.',
   rate_limited: 'Too many new cases from this address in the last hour. Try again later.',
   payload_too_large:
-    'That file is larger than this station accepts. Trim it to the part in question.',
-  unsupported_media: 'That file is not an audio or video recording this station can read.',
+    'That file is larger than Ear Witness accepts. Trim it to the part in question.',
+  unsupported_media: 'That file is not an audio or video recording Ear Witness can read.',
   url_blocked: 'That address points to a private network. Use a public link, or upload the file.',
   unsupported_url: 'That link is not an audio or video file. Download the recording and upload it.',
   validation_failed:
     'Some of the details were not accepted. Check the link, the claim and the time window.',
   contract_mismatch:
-    'The station answered in a form this page does not understand. Reload the page.',
+    'Ear Witness answered in a form this page does not understand. Reload the page.',
 };
 
 /** A sentence to show the user. Never includes validation internals or error codes. */
@@ -202,8 +203,8 @@ export function describeError(err: unknown): string {
     return (
       MESSAGES[err.code] ??
       (err.status >= 500
-        ? 'The station had a problem with that request. Try again in a minute.'
-        : 'The station did not accept that request.')
+        ? 'Ear Witness had a problem with that request. Try again in a minute.'
+        : 'Ear Witness did not accept that request.')
     );
   }
   return 'Something went wrong. Try again.';

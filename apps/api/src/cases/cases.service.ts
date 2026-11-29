@@ -183,6 +183,7 @@ export class CasesService {
   }
 
   list(q: ListCasesQuery): ListCasesResponse {
+    if (q.slugs) return { items: this.repo.listBySlugs(q.slugs), nextCursor: null };
     const cursor = q.cursor ? decodeCursor(q.cursor) : null;
     const { items, next } = this.repo.list(q.limit, cursor);
     return { items, nextCursor: next ? encodeCursor(next.createdAt, next.id) : null };

@@ -91,11 +91,17 @@ export function fmtDateTime(iso: string, seconds = false): string {
   return `${fmtDate(iso)}, ${fmtTime(iso, seconds)}`;
 }
 
-/** Machine form: "2026-10-15 13:20:00 UTC". */
-export function fmtUtc(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = rounded(iso);
-  return d ? `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC` : iso;
+/** To the second, in the one human form used everywhere: "15 Oct 2026, 13:20:00 UTC". */
+export function fmtUtc(iso: string): string {
+  return rounded(iso) ? fmtDateTime(iso, true) : iso;
+}
+
+/** "29 Nov 2026, 01:48 UTC to 01:49 UTC", or one time when both fall in the same minute. */
+export function fmtSpan(fromIso: string, toIso: string): string {
+  const a = fmtDateTime(fromIso);
+  const b = fmtDateTime(toIso);
+  if (a === b) return a;
+  return sameUtcDay(fromIso, toIso) ? `${a} to ${fmtTime(toIso, false)}` : `${a} to ${b}`;
 }
 
 export function sameUtcDay(a: string, b: string): boolean {
@@ -126,11 +132,15 @@ export function fmtBytes(bytes: number | null | undefined): string {
   return `${i === 0 ? v : nf(v < 10 ? 1 : 0).format(v)} ${units[i]}`;
 }
 
-/** Converts a value from <input type="datetime-local">, read as UTC wall time, to ISO-8601. */
+/** Reads "2026-10-15 12:00" (or with a T, or seconds) as UTC wall time; null if it is not one. */
 export function utcInputToIso(value: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return null;
-  const d = new Date(`${value.length === 16 ? `${value}:00` : value}Z`);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  const m = /^\s*(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(value);
+  if (!m) return null;
+  const [, y, mo, da, h, mi, se] = m;
+  const ms = Date.UTC(+y!, +mo! - 1, +da!, +h!, +mi!, se ? +se : 0);
+  const d = new Date(ms);
+  if (d.getUTCMonth() !== +mo! - 1 || d.getUTCDate() !== +da! || +h! > 23 || +mi! > 59) return null;
+  return d.toISOString();
 }
 
 export function addSecondsIso(iso: string, sec: number): string {

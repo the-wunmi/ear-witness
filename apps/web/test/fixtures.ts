@@ -380,6 +380,48 @@ export function splicedAnalysis(): AnalyzeResult {
   };
 }
 
+/**
+ * The spliced clip played twice back to back (20 minutes): gaps of 2:00 at 5:00 and 15:00, and
+ * at 10:00 the audio jumps back 12:00 to repeat the start.
+ */
+export function repeatedAnalysis(): AnalyzeResult {
+  const a = splicedAnalysis();
+  const first = a.match.segments[0]!.candidate!;
+  const piece = (startSec: number, base: number, shiftSec: number | null, z: number) => ({
+    startSec,
+    endSec: startSec + 300,
+    status: 'matched' as const,
+    reason: null,
+    candidate: {
+      ...first,
+      startUtc: new Date(Date.parse(DAY) + (base + startSec + 4) * 1000).toISOString(),
+      alignSec: startSec + 4,
+      zScore: z,
+    },
+    shiftSec,
+  });
+  return {
+    ...a,
+    input: { ...a.input, durationSec: 1200, samples: 1200000 },
+    edits: {
+      ...a.edits,
+      discontinuities: [300, 600, 900].map((timeSec) => ({
+        ...a.edits.discontinuities[0]!,
+        timeSec,
+      })),
+    },
+    match: {
+      ...a.match,
+      segments: [
+        piece(0, START, null, 8.9),
+        piece(300, START + 120, 120, 6.1),
+        piece(600, START - 600, -720, 9),
+        piece(900, START - 480, 120, 6.1),
+      ],
+    },
+  };
+}
+
 export function referenceSeries(from: string, to: string): ReferenceSeries {
   const t0 = Math.floor(Date.parse(from) / 1000);
   const n = Math.ceil(Date.parse(to) / 1000) - t0;

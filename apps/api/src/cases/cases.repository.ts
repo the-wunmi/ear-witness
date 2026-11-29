@@ -358,6 +358,36 @@ export class CasesRepository {
     };
   }
 
+  listBySlugs(slugs: string[]): CaseSummary[] {
+    if (!slugs.length) return [];
+    const rows = this.db
+      .select()
+      .from(cases)
+      .where(inArray(cases.id, slugs))
+      .orderBy(desc(cases.createdAt), desc(cases.id))
+      .all();
+    return this.summaries(rows);
+  }
+
+  private summaries(page: CaseRow[]): CaseSummary[] {
+    const analysed = page.length
+      ? this.db
+          .select({ caseId: analyses.caseId, json: analyses.resultJson })
+          .from(analyses)
+          .where(
+            inArray(
+              analyses.caseId,
+              page.map((r) => r.id),
+            ),
+          )
+          .all()
+      : [];
+    const byCase = new Map(
+      analysed.map((a) => [a.caseId, AnalyzeResultSchema.parse(JSON.parse(a.json))]),
+    );
+    return page.map((r) => toSummary(r, byCase.get(r.id) ?? null));
+  }
+
   list(
     limit: number,
     cursor: { createdAt: string; id: string } | null,
@@ -376,23 +406,8 @@ export class CasesRepository {
       .limit(limit + 1)
       .all();
     const page = rows.slice(0, limit);
-    const analysed = page.length
-      ? this.db
-          .select({ caseId: analyses.caseId, json: analyses.resultJson })
-          .from(analyses)
-          .where(
-            inArray(
-              analyses.caseId,
-              page.map((r) => r.id),
-            ),
-          )
-          .all()
-      : [];
-    const byCase = new Map(
-      analysed.map((a) => [a.caseId, AnalyzeResultSchema.parse(JSON.parse(a.json))]),
-    );
     return {
-      items: page.map((r) => toSummary(r, byCase.get(r.id) ?? null)),
+      items: this.summaries(page),
       next: rows.length > limit ? page[page.length - 1]! : null,
     };
   }

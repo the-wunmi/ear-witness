@@ -19,7 +19,9 @@ describe('rate limits', () => {
       const limited = await create();
       expect(limited.statusCode).toBe(429);
       expect(ApiError.parse(limited.json()).error.code).toBe('rate_limited');
-      expect((await http.inject({ url: '/api/cases' })).statusCode).toBe(200);
+      expect(
+        (await http.inject({ url: '/api/cases?slugs=AAAAAAAAAAAAAAAAAAAAAA' })).statusCode,
+      ).toBe(200);
     } finally {
       await app.close();
     }

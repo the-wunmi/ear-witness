@@ -8,15 +8,24 @@ import type {
 import { fmtDb, fmtDegrees, fmtHz, fmtNum, fmtR } from './format';
 
 /**
- * One graded scale for every finding. A word is never chosen by hand: it is the measured value
- * divided by the threshold at which the engine reports the finding at all.
+ * One scale for every finding, named for what it measures: how far the value clears the
+ * threshold at which the engine reports the finding at all. The thresholds are the engine's own
+ * and have not been validated against casework, so the words claim no error rate.
  */
-export type Strength = 'decisive' | 'strong' | 'moderate' | 'not established';
+export type Strength =
+  'well above threshold' | 'above threshold' | 'at threshold' | 'below threshold';
 
 export const STRENGTH_STEPS: ReadonlyArray<{ word: Strength; atLeast: number }> = [
-  { word: 'decisive', atLeast: 4 },
-  { word: 'strong', atLeast: 2 },
-  { word: 'moderate', atLeast: 1 },
+  { word: 'well above threshold', atLeast: 4 },
+  { word: 'above threshold', atLeast: 2 },
+  { word: 'at threshold', atLeast: 1 },
+];
+
+export const STRENGTH_ORDER: Strength[] = [
+  'below threshold',
+  'at threshold',
+  'above threshold',
+  'well above threshold',
 ];
 
 /** Used only for analyses written before the engine published its constants. */
@@ -40,15 +49,7 @@ export function thresholdsOf(a: AnalyzeResult | null | undefined): EngineThresho
 }
 
 export function strengthOf(ratio: number): Strength {
-  return STRENGTH_STEPS.find((s) => ratio >= s.atLeast)?.word ?? 'not established';
-}
-
-/** A time placement is a candidate: only the days this station holds were searched. */
-const TIME_CAP: Strength = 'moderate';
-
-function capped(s: Strength, cap: Strength): Strength {
-  const order: Strength[] = ['not established', 'moderate', 'strong', 'decisive'];
-  return order[Math.min(order.indexOf(s), order.indexOf(cap))]!;
+  return STRENGTH_STEPS.find((s) => ratio >= s.atLeast)?.word ?? 'below threshold';
 }
 
 export interface Graded {
@@ -68,9 +69,9 @@ export function gridMargin(g: GridResult): { winner: number; loser: number; marg
 }
 
 export function gradeGrid(g: GridResult, t: EngineThresholds): Graded {
-  if (g.nominalHz === null) return { strength: 'not established', ratio: 0 };
+  if (g.nominalHz === null) return { strength: 'below threshold', ratio: 0 };
   const { winner, margin } = gridMargin(g);
-  if (winner < t.gridMinCombinedSnrDb) return { strength: 'not established', ratio: 0 };
+  if (winner < t.gridMinCombinedSnrDb) return { strength: 'below threshold', ratio: 0 };
   const ratio = margin / t.gridMinMarginDb;
   return { strength: strengthOf(ratio), ratio };
 }
@@ -89,7 +90,7 @@ export function gradeCut(d: Discontinuity, t: EngineThresholds): Graded {
 
 export function gradeTime(c: MatchCandidate, t: EngineThresholds): Graded {
   const ratio = Math.min(c.zScore / t.matchZ, c.correlation / t.matchCorrelation);
-  return { strength: capped(strengthOf(ratio), TIME_CAP), ratio };
+  return { strength: strengthOf(ratio), ratio };
 }
 
 /** Rows of the published table in Method, built from the same constants used above. */
@@ -101,20 +102,15 @@ export function methodRows(t: EngineThresholds): Array<{ finding: string; rule: 
     },
     {
       finding: 'Was it cut?',
-      rule: `A phase step is reported above robust z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step above z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Either must also reach a combined confidence of ${fmtNum(t.editMinConfidence, 1)}. Strength is the smaller ratio of size and z to their thresholds.`,
+      rule: `A phase step is reported above z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step above z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Either must also reach a combined confidence of ${fmtNum(t.editMinConfidence, 1)}. Strength is the smaller ratio of size and z to their thresholds.`,
     },
     {
       finding: 'When? and What is missing?',
-      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. Strength is the smaller ratio, and never above moderate, because only the days this station holds were searched. A gap between pieces takes the weaker piece's strength.`,
+      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. Strength is the smaller ratio. Only the days Ear Witness holds are searched, so a time is always a candidate, whatever its strength. A gap between pieces takes the weaker piece's strength.`,
     },
     {
       finding: 'Scale',
-      rule: `${STRENGTH_STEPS.map((s) => `${s.word} at ${s.atLeast}× the threshold`)
-        .concat(['not established below it'])
-        .join(', ')
-        .replace(/^./, (c) =>
-          c.toUpperCase(),
-        )}. A finding of absence, such as no cut, gets no strength word.`,
+      rule: `The measured value divided by its threshold: well above threshold at ${STRENGTH_STEPS[0]!.atLeast}× or more, above threshold from ${STRENGTH_STEPS[1]!.atLeast}×, at threshold from ${STRENGTH_STEPS[2]!.atLeast}×, below threshold under that. A finding of absence, such as no cut, gets no strength word. The thresholds are the engine's own and have not been validated against casework; no error rate is claimed.`,
     },
   ];
 }

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { api } from './client';
 
 export const queryKeys = {
@@ -23,12 +23,16 @@ export function useReferences() {
   });
 }
 
-export function useCaseList() {
-  return useInfiniteQuery({
-    queryKey: queryKeys.cases,
-    queryFn: ({ pageParam }) => api.listCases(pageParam),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.nextCursor,
+/** The cases created or opened in this browser; the server lists no others. */
+export function useMyCases(slugs: string[]) {
+  return useQuery({
+    queryKey: [...queryKeys.cases, slugs.join(',')],
+    queryFn: () => api.listCases(slugs),
+    enabled: slugs.length > 0,
+    refetchInterval: (q) =>
+      q.state.data?.items.some((c) => c.status === 'queued' || c.status === 'running')
+        ? 5_000
+        : false,
   });
 }
 

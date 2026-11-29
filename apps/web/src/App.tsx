@@ -4,6 +4,7 @@ import { Layout } from './components/Layout';
 import { CasePage } from './pages/CasePage';
 import { CasesPage } from './pages/CasesPage';
 import { HomePage } from './pages/HomePage';
+import { MethodPage } from './pages/MethodPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 const router = createBrowserRouter([
@@ -13,6 +14,7 @@ const router = createBrowserRouter([
       { path: '/', element: <HomePage /> },
       { path: '/cases', element: <CasesPage /> },
       { path: '/cases/:slug', element: <CasePage /> },
+      { path: '/method', element: <MethodPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

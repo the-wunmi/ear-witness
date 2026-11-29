@@ -1,9 +1,10 @@
-import type { CaseDetail } from '@ear-witness/contracts';
+import { type CaseDetail, claimEntered } from '@ear-witness/contracts';
 import { useEffect, useState } from 'react';
 import { VISIBLE_STEPS } from '../../lib/copy';
 import { fmtClock } from '../../lib/format';
-import { ClaimCheck } from './parts';
-import { ReportFrame } from './ReportFrame';
+import { Exhibit } from './Exhibit';
+import { ClaimLine } from './parts';
+import { ReportFrame, type TocEntry } from './ReportFrame';
 
 function useElapsed(fromIso: string, running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -84,12 +85,15 @@ export function StepStrip({ d }: { d: CaseDetail }) {
   return (
     <ol className="steps" aria-label="Progress">
       {d.status === 'queued' ? (
-        <li data-state="now">Waiting for an analyser</li>
+        <li data-state="now">
+          Waiting for an analyser<span aria-hidden="true">…</span>
+        </li>
       ) : (
         steps.map((s) => (
           <li key={s.label} data-state={s.state}>
             {s.label}
             {s.state === 'done' && <span aria-hidden="true"> ✓</span>}
+            {s.state === 'now' && <span aria-hidden="true">…</span>}
             <span className="sr-only">
               {s.state === 'done'
                 ? ', done'
@@ -111,49 +115,59 @@ export function StepStrip({ d }: { d: CaseDetail }) {
   );
 }
 
-const PENDING_ROWS = ['Which grid?', 'Was it cut?', 'When was it recorded?'];
+const PENDING_ROWS = ['Which grid?', 'Was it cut?', 'What is missing?', 'When was it recorded?'];
+
+export const PENDING_TOC: TocEntry[] = [
+  { id: 'findings', label: 'Findings' },
+  { id: 'grid', no: 1, label: 'Which grid?' },
+  { id: 'cut', no: 2, label: 'Was it cut?' },
+  { id: 'when', no: 3, label: 'When was it recorded?' },
+];
 
 /** A case still running, before there is a hum trace to show. Heights are reserved so nothing jumps. */
 export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolean }) {
   const body = (
-    <>
+    <div className="progress-strip">
       <StepStrip d={d} />
-      <p className="small" style={{ marginTop: 8 }}>
+      <p className="small">
         This page fills in by itself. You can leave and come back: the link is the report.
       </p>
-    </>
+    </div>
   );
   if (inline) return body;
   return (
-    <ReportFrame d={d} toc={null}>
+    <ReportFrame d={d} toc={PENDING_TOC} actions={false}>
       {body}
-      <ClaimCheck d={d} parts={null} />
-      <table className="table findings stack" style={{ marginTop: 30 }}>
-        <caption className="sr-only">Findings, still being worked out</caption>
-        <thead>
-          <tr>
-            <th scope="col">Question</th>
-            <th scope="col">Finding</th>
-            <th scope="col">Basis</th>
-            <th scope="col">Strength</th>
-          </tr>
-        </thead>
-        <tbody>
-          {PENDING_ROWS.map((q) => (
-            <tr key={q} className="is-pending">
-              <td className="findings__q">{q}</td>
-              <td>
-                <span className="findings__value dots">···</span>
-              </td>
-              <td className="findings__basis" data-label="Basis">
-                not yet measured
-              </td>
-              <td data-label="Strength" />
+      <Exhibit d={d} a={null} series={null} />
+      <ClaimLine d={d} />
+      <section id="findings" aria-label="Findings">
+        <table className="table findings stack">
+          <caption className="sr-only">Findings, still being worked out</caption>
+          <thead>
+            <tr>
+              <th scope="col">Question</th>
+              <th scope="col">Finding</th>
+              <th scope="col">Basis</th>
+              {claimEntered(d.claim) && <th scope="col">Claim</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="reserve" aria-hidden="true">
+          </thead>
+          <tbody>
+            {PENDING_ROWS.map((q) => (
+              <tr key={q} className="is-pending">
+                <th scope="row" className="findings__q">
+                  {q}
+                </th>
+                <td className="findings__finding">
+                  <span className="findings__value dots">···</span>
+                </td>
+                <td className="findings__basis">not yet measured</td>
+                {claimEntered(d.claim) && <td className="findings__claim" />}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <div className="reserve" id="grid" aria-hidden="true">
         Fig. 1 appears here once the hum is traced.
       </div>
     </ReportFrame>

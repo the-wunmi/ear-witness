@@ -23,6 +23,7 @@ export function OverlayFigure({
   const [ref, width] = useElementWidth<HTMLDivElement>(900);
   const ov = a.match.overlay;
   if (!ov) return null;
+  if (width <= 0) return <div ref={ref} style={{ minHeight: 314 }} />;
   const narrow = width < 560;
   const m = { left: narrow ? 52 : 60, right: narrow ? 10 : 16, top: 46 };
   const plotH = narrow ? 180 : 220;
@@ -52,11 +53,11 @@ export function OverlayFigure({
             className="missing"
             x={sx(cutSec)}
             y={m.top}
-            width={x1 - sx(cutSec)}
+            width={Math.max(0, x1 - sx(cutSec))}
             height={plotH}
           />
         )}
-        <YAxis ticks={yTicks} sy={sy} x0={m.left} x1={x1} format={(v) => fmtNum(v, 2)} title="Hz" />
+        <YAxis ticks={yTicks} sy={sy} x0={m.left} x1={x1} format={(v) => fmtNum(v, 2)} unit="Hz" />
         <line className="baseline" x1={m.left} x2={x1} y1={m.top + plotH} y2={m.top + plotH} />
         <path className="ref" d={linePath(ov.offsetsSec, ov.refHz, sx, sy)} />
         <path className="rec" d={linePath(ov.offsetsSec, ov.enfHz, sx, sy)} />
@@ -74,6 +75,7 @@ export function OverlayFigure({
           y={m.top}
           top
           format={(v) => fmtTimeBare(new Date(startMs + v * 1000).toISOString(), false)}
+          x0={m.left}
           x1={x1}
         />
         <text className="axis-title" x={x1} y={m.top - 28} textAnchor="end">
@@ -85,34 +87,9 @@ export function OverlayFigure({
           y={m.top + plotH}
           format={(v) => fmtClock(v)}
           title="time into the recording (m:ss)"
+          x0={m.left}
           x1={x1}
         />
-      </svg>
-    </div>
-  );
-}
-
-/** A small real trace with its cuts, for the home page's latest report. */
-export function Sparkline({ a, label }: { a: AnalyzeResult; label: string }) {
-  const [ref, width] = useElementWidth<HTMLDivElement>(640);
-  const h = 72;
-  const sx = linearScale(0, a.input.durationSec, 0, width);
-  const ys = a.enf.freqHz.filter((v): v is number => v !== null);
-  const sy = linearScale(Math.min(...ys), Math.max(...ys), h - 4, 4);
-  return (
-    <div ref={ref}>
-      <svg className="chart" width={width} height={h} role="img" aria-label={label}>
-        <path className="rec" d={linePath(a.enf.timesSec, a.enf.freqHz, sx, sy)} />
-        {a.edits.discontinuities.map((d) => (
-          <line
-            key={d.timeSec}
-            className="cut"
-            x1={sx(d.timeSec)}
-            x2={sx(d.timeSec)}
-            y1={0}
-            y2={h}
-          />
-        ))}
       </svg>
     </div>
   );

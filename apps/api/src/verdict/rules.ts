@@ -102,7 +102,7 @@ const MATCH_REASON_PHRASE: Record<string, string> = {
   no_enf: 'there is no usable hum trace to match',
   grid_unknown: 'the grid could not be determined',
   clip_too_short: 'the usable hum trace is too short to match reliably (under a minute)',
-  no_reference_for_grid: 'this station holds no public reference data for that grid',
+  no_reference_for_grid: 'Ear Witness holds no public reference data for that grid',
   no_reference_in_range:
     'the stored references do not cover the requested time window, or the window is shorter than the recording',
   weak_peak: 'no window stood out clearly from chance',

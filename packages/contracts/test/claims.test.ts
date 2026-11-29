@@ -15,6 +15,7 @@ const spliced: CaseBrief = {
   recordingStartUtc: '2026-10-15T13:20:00.000Z',
   matchArea: 'Great Britain',
   missingSec: 120,
+  shiftsSec: [120],
 };
 
 const clean60: CaseBrief = {
@@ -25,6 +26,7 @@ const clean60: CaseBrief = {
   recordingStartUtc: null,
   matchArea: null,
   missingSec: null,
+  shiftsSec: [],
 };
 
 describe('claim places', () => {

@@ -1,10 +1,12 @@
 import { CaseSlug } from '@ear-witness/contracts';
+import { useEffect } from 'react';
 import { useParams } from 'react-router';
 import { ApiRequestError, describeError } from '../api/client';
 import { FailedReport, NoHumReport } from '../components/report/Outcomes';
 import { Announcer } from '../components/report/Progress';
 import { Report } from '../components/report/Report';
 import { useCaseStream } from '../hooks/useCaseStream';
+import { rememberCase } from '../lib/mine';
 import { NoReportPage } from './NotFoundPage';
 
 export function CasePage() {
@@ -15,10 +17,14 @@ export function CasePage() {
 
 function CaseView({ slug }: { slug: string }) {
   const { data: d, error, isPending } = useCaseStream(slug);
+  const found = !!d;
+  useEffect(() => {
+    if (found) rememberCase(slug);
+  }, [found, slug]);
   if (isPending) {
     return (
       <div className="page">
-        <p className="outcome meta" role="status">
+        <p className="notfound meta" role="status">
           Opening the report…
         </p>
       </div>
@@ -28,7 +34,7 @@ function CaseView({ slug }: { slug: string }) {
     if (error instanceof ApiRequestError && error.status === 404) return <NoReportPage />;
     return (
       <div className="page">
-        <div className="outcome">
+        <div className="notfound">
           <h1 className="title">The report could not be loaded.</h1>
           <p>{describeError(error)}</p>
         </div>

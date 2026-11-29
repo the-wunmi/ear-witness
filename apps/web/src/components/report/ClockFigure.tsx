@@ -26,6 +26,8 @@ interface Props {
   /** Cursor in UTC epoch seconds. */
   cursor: number | null;
   onCursor: (t: number | null) => void;
+  /** Mean absolute difference over the placed pieces, Hz. */
+  mean: number | null;
 }
 
 interface Point {
@@ -38,7 +40,7 @@ interface Point {
 }
 
 /** The recording's pieces placed on the grid record's own clock, with the record drawn throughout. */
-export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
+export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>(900);
   const narrow = width < 560;
   const period = series.periodSec;
@@ -78,14 +80,29 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
 
   const u0 = refStart;
   const u1 = refStart + series.values.length * period;
-  const m = { left: narrow ? 52 : 60, right: narrow ? 10 : 16, top: 44 };
+  const m = { left: narrow ? 46 : 60, right: narrow ? 4 : 16, top: 44 };
   const plotH = narrow ? 190 : 240;
-  const residGap = 64;
-  const residH = narrow ? 56 : 64;
+  const residGap = 66;
+  const residH = narrow ? 60 : 72;
   const residTop = m.top + plotH + residGap;
-  const bracketsTop = residTop + residH + 22;
-  const height = bracketsTop + pieces.length * 20 + 12;
+  const bracketsTop = residTop + residH + 24;
+  const height = bracketsTop + 36;
   const x1 = width - m.right;
+  const idle = (
+    <>
+      <span className="key key--rec" aria-hidden="true" /> recording{' '}
+      <span className="key key--ref" aria-hidden="true" /> {series.area} grid record
+      {mean !== null ? `; mean absolute difference ${fmtMilliHz(mean)}` : ''}
+    </>
+  );
+  if (width <= 0) {
+    return (
+      <div ref={ref}>
+        <p className="readout">{idle}</p>
+        <div style={{ height }} />
+      </div>
+    );
+  }
   const sx = linearScale(u0, u1, m.left, x1);
 
   const ys = [...all.map((p) => p.f), ...refValues].filter((v): v is number => v !== null);
@@ -109,10 +126,29 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
   const rLim = Math.ceil(rMax * 1000) / 1000;
   const sr = linearScale(-rLim, rLim, residTop + residH, residTop);
 
-  const gaps = pieces.slice(1).map((p, i) => {
-    const prev = pieces[i]!;
-    return { from: prev.endU, to: p.startU, shift: p.startU - prev.endU };
-  });
+  const gaps = pieces
+    .slice(1)
+    .map((p, i) => {
+      const prev = pieces[i]!;
+      return { from: prev.endU, to: p.startU, shift: p.startU - prev.endU };
+    })
+    .filter((g, i, all) => all.findIndex((h) => Math.abs(h.from - g.from) < 2) === i);
+  /** Pieces that land on the same grid stretch share one bracket: "1, 3, 5, 7". */
+  const brackets = pieces.reduce<Array<{ startU: number; endU: number; names: number[] }>>(
+    (acc, p, k) => {
+      const same = acc.find((b) => {
+        const overlap = Math.min(b.endU, p.endU) - Math.max(b.startU, p.startU);
+        return overlap > 0.5 * Math.min(b.endU - b.startU, p.endU - p.startU);
+      });
+      if (same) {
+        same.names.push(k + 1);
+        same.startU = Math.min(same.startU, p.startU);
+        same.endU = Math.max(same.endU, p.endU);
+      } else acc.push({ startU: p.startU, endU: p.endU, names: [k + 1] });
+      return acc;
+    },
+    [],
+  );
 
   const xTicks = clockTicks(u0, u1, x1 - m.left);
 
@@ -162,11 +198,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
         onChange={onCursor}
         valueText={valueText}
         readout={readout}
-        hint={
-          narrow
-            ? 'Tap the chart to compare the two at one instant.'
-            : 'Point at the chart, or focus it and use the arrow keys, to compare the two at one instant.'
-        }
+        idle={idle}
         pxToValue={(px) => u0 + ((px - m.left) / (x1 - m.left)) * (u1 - u0)}
       >
         <svg className="chart" width={width} height={height} aria-hidden="true">
@@ -181,19 +213,14 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
                   height={plotH}
                 />
                 <text
-                  className="label-alarm"
+                  className="label-strong"
                   x={(sx(g.from) + sx(g.to)) / 2}
                   y={m.top - 22}
                   textAnchor="middle"
                 >
                   {fmtClock(g.shift)} not in the recording
                 </text>
-                <text
-                  className="label-alarm"
-                  x={(sx(g.from) + sx(g.to)) / 2}
-                  y={m.top - 7}
-                  textAnchor="middle"
-                >
+                <text x={(sx(g.from) + sx(g.to)) / 2} y={m.top - 7} textAnchor="middle">
                   {fmtTimeBare(iso(g.from))} to {fmtTimeBare(iso(g.to))}
                 </text>
               </g>
@@ -205,7 +232,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
             x0={m.left}
             x1={x1}
             format={(v) => fmtNum(v, 2)}
-            title="Hz"
+            unit="Hz"
           />
           <line className="baseline" x1={m.left} x2={x1} y1={m.top + plotH} y2={m.top + plotH} />
           <path className="ref" d={linePath(refXs, refValues, sx, sy)} />
@@ -221,14 +248,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
               )}
             />
           ))}
-          {pieces[0] && (
-            <text className="label-rec" x={sx(pieces[0].startU) + 4} y={m.top + 14}>
-              recording
-            </text>
-          )}
-          <text className="label-ref" x={x1} y={m.top + plotH - 8} textAnchor="end">
-            {series.area} grid record, {fmtNum(period, 0)} s readings
-          </text>
+
           {cursorPt && (
             <line
               className="cursor"
@@ -244,17 +264,22 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
             y={m.top + plotH}
             format={(v) => fmtTimeBare(iso(v), false)}
             title={`UTC, ${fmtDayLabel(series.startUtc)}`}
+            x0={m.left}
             x1={x1}
           />
 
-          <line className="gridline" x1={m.left} x2={x1} y1={sr(0)} y2={sr(0)} />
+          <line className="gridline" x1={m.left} x2={x1} y1={sr(rLim)} y2={sr(rLim)} />
+          <line className="gridline" x1={m.left} x2={x1} y1={sr(-rLim)} y2={sr(-rLim)} />
           <text x={m.left - 8} y={sr(rLim) + 4} textAnchor="end">
             +{fmtNum(rLim * 1000, 0)}
+          </text>
+          <text x={m.left - 8} y={sr(0) + 4} textAnchor="end">
+            0
           </text>
           <text x={m.left - 8} y={sr(-rLim) + 4} textAnchor="end">
             {fmtNum(-rLim * 1000, 0)}
           </text>
-          <text className="axis-title" x={m.left} y={residTop - 6}>
+          <text className="axis-title" x={m.left} y={residTop - 8}>
             recording minus record, mHz
           </text>
           {pieces.map((p) => (
@@ -269,41 +294,42 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
               )}
             />
           ))}
-          <line
-            className="baseline"
-            x1={m.left}
-            x2={x1}
-            y1={residTop + residH}
-            y2={residTop + residH}
-          />
+          <line className="baseline" x1={m.left} x2={x1} y1={sr(0)} y2={sr(0)} />
 
-          {pieces.map((p, k) => {
-            const y = bracketsTop + k * 20;
+          {brackets.map((b) => {
+            const y = bracketsTop;
+            const name =
+              pieces.length === 1
+                ? narrow
+                  ? pieces[0]!.short
+                  : pieces[0]!.label
+                : `${b.names.length > 1 ? 'pieces' : 'piece'} ${b.names.join(', ')}`;
+            const wide = sx(b.endU) - sx(b.startU);
+            const label =
+              name.length * 6.2 <= wide + 24 || pieces.length === 1 ? name : b.names.join(', ');
             return (
-              <g key={p.label}>
-                <line className="baseline" x1={sx(p.startU)} x2={sx(p.endU)} y1={y} y2={y} />
+              <g key={b.startU}>
+                <line className="baseline" x1={sx(b.startU)} x2={sx(b.endU)} y1={y} y2={y} />
                 <line
                   className="baseline"
-                  x1={sx(p.startU)}
-                  x2={sx(p.startU)}
+                  x1={sx(b.startU)}
+                  x2={sx(b.startU)}
                   y1={y - 4}
                   y2={y + 4}
                 />
-                <line className="baseline" x1={sx(p.endU)} x2={sx(p.endU)} y1={y - 4} y2={y + 4} />
-                {(() => {
-                  const text = narrow ? p.short : p.label;
-                  const fits = sx(p.startU) + 6 + text.length * 6.6 <= x1;
-                  return (
-                    <text
-                      className="label-strong"
-                      x={fits ? sx(p.startU) + 6 : x1}
-                      y={y + 15}
-                      textAnchor={fits ? 'start' : 'end'}
-                    >
-                      {text}
-                    </text>
-                  );
-                })()}
+                <line className="baseline" x1={sx(b.endU)} x2={sx(b.endU)} y1={y - 4} y2={y + 4} />
+                <text
+                  className="label-strong"
+                  x={
+                    pieces.length === 1
+                      ? sx(b.startU) + 6
+                      : Math.min(x1, Math.max(m.left, (sx(b.startU) + sx(b.endU)) / 2))
+                  }
+                  y={y + 17}
+                  textAnchor={pieces.length === 1 ? 'start' : 'middle'}
+                >
+                  {label}
+                </text>
               </g>
             );
           })}

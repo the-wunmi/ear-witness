@@ -13,11 +13,12 @@ import {
   fmtHz,
   fmtMilliHz,
   fmtTime,
+  fmtSpan,
   fmtUtc,
   keepUnits,
   utcInputToIso,
 } from '../src/lib/format';
-import { searchedSpan, timingOf } from '../src/lib/report';
+import { searchedSpan, shiftTotals, timingOf } from '../src/lib/report';
 import {
   ENGINE_DEFAULTS,
   gradeCut,
@@ -26,7 +27,7 @@ import {
   methodRows,
   strengthOf,
 } from '../src/lib/strength';
-import { analysisFixture, splicedAnalysis } from './fixtures';
+import { analysisFixture, repeatedAnalysis, splicedAnalysis } from './fixtures';
 
 const id = linearScale(0, 1, 0, 1);
 
@@ -60,7 +61,11 @@ describe('formatters', () => {
     expect(fmtClock(3725.5, true)).toBe('1:02:05.5');
     expect(fmtTime('2026-10-15T13:20:00.139Z')).toBe('13:20:00 UTC');
     expect(fmtDate('2026-10-15T13:20:00Z')).toBe('15 Oct 2026');
-    expect(fmtUtc('2026-11-28T12:03:07.000Z')).toBe('2026-11-28 12:03:07 UTC');
+    expect(fmtUtc('2026-11-28T12:03:07.000Z')).toBe('28 Nov 2026, 12:03:07 UTC');
+    expect(fmtSpan('2026-11-29T01:48:10Z', '2026-11-29T01:48:50Z')).toBe('29 Nov 2026, 01:48 UTC');
+    expect(fmtSpan('2026-10-15T12:00:00Z', '2026-10-15T15:00:00Z')).toBe(
+      '15 Oct 2026, 12:00 UTC to 15:00 UTC',
+    );
     expect(fmtHz(50.0123, 3)).toBe('50.012 Hz');
   });
 
@@ -72,6 +77,9 @@ describe('formatters', () => {
 
   it('reads the claimed-time inputs as UTC, not local time', () => {
     expect(utcInputToIso('2026-10-15T12:00')).toBe('2026-10-15T12:00:00.000Z');
+    expect(utcInputToIso('2026-10-15 9:05')).toBe('2026-10-15T09:05:00.000Z');
+    expect(utcInputToIso('2026-02-30 12:00')).toBeNull();
+    expect(utcInputToIso('15/10/2026 12:00')).toBeNull();
     expect(utcInputToIso('')).toBeNull();
   });
 
@@ -84,32 +92,33 @@ describe('strength', () => {
   const t = ENGINE_DEFAULTS;
 
   it('maps the ratio to the engine threshold onto one scale', () => {
-    expect(strengthOf(0.9)).toBe('not established');
-    expect(strengthOf(1)).toBe('moderate');
-    expect(strengthOf(2.5)).toBe('strong');
-    expect(strengthOf(4)).toBe('decisive');
+    expect(strengthOf(0.9)).toBe('below threshold');
+    expect(strengthOf(1)).toBe('at threshold');
+    expect(strengthOf(2.5)).toBe('above threshold');
+    expect(strengthOf(4)).toBe('well above threshold');
   });
 
   it('grades the grid on its margin over the other family', () => {
-    expect(gradeGrid(analysisFixture().grid, t).strength).toBe('decisive');
+    expect(gradeGrid(analysisFixture().grid, t).strength).toBe('well above threshold');
   });
 
   it('grades a cut on the weaker of its size and z', () => {
     const cut = splicedAnalysis().edits.discontinuities[0]!;
-    expect(gradeCut(cut, t)).toMatchObject({ strength: 'strong' });
+    expect(gradeCut(cut, t)).toMatchObject({ strength: 'above threshold' });
     expect(gradeCut(cut, t).ratio).toBeCloseTo(3.45, 2);
   });
 
-  it('never grades a time placement above moderate', () => {
+  it('grades a time placement on the weaker of z and r, like every other finding', () => {
     const c = splicedAnalysis().match.candidates[0]!;
-    expect(gradeTime({ ...c, zScore: 40, correlation: 1 }, t).strength).toBe('moderate');
-    expect(gradeTime({ ...c, zScore: 3 }, t).strength).toBe('not established');
+    expect(gradeTime({ ...c, zScore: 40, correlation: 1 }, t).strength).toBe('at threshold');
+    expect(gradeTime({ ...c, zScore: 3 }, t).strength).toBe('below threshold');
   });
 
   it('publishes the rules it grades by', () => {
     const rows = methodRows(t);
     expect(rows.map((r) => r.finding)).toContain('Was it cut?');
-    expect(rows.find((r) => r.finding === 'Was it cut?')!.rule).toContain('robust z 10 and 29°');
+    expect(rows.find((r) => r.finding === 'Was it cut?')!.rule).toContain('z 10 and 29°');
+    expect(rows.find((r) => r.finding === 'Scale')!.rule).toContain('no error rate is claimed');
   });
 });
 
@@ -122,7 +131,27 @@ describe('timing', () => {
       '2026-10-15T13:27:00.000Z',
     ]);
     expect(tm.missingSec).toBe(120);
-    expect(tm.missingStrength).toBe('moderate');
+    expect(tm.joints).toEqual([{ atSec: 300, from: 1, to: 2, shiftSec: 120, kind: 'missing' }]);
+    expect(tm.missingStrength).toBe('at threshold');
+  });
+
+  it('adds up every gap and names material that repeats', () => {
+    const tm = timingOf(repeatedAnalysis())!;
+    expect(tm.joints.map((j) => [j.atSec, j.kind])).toEqual([
+      [300, 'missing'],
+      [600, 'repeated'],
+      [900, 'missing'],
+    ]);
+    expect(tm.missingSec).toBe(240);
+    expect(tm.missingJoints).toBe(2);
+    expect(tm.backSec).toBe(720);
+    expect(tm.repeatedJoints).toBe(1);
+    expect(shiftTotals([120, -720, 120])).toEqual({
+      missingSec: 240,
+      missingJoints: 2,
+      backSec: 720,
+      backJoints: 1,
+    });
   });
 
   it('says which days were searched', () => {

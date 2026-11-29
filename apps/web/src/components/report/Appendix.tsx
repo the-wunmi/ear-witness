@@ -1,16 +1,6 @@
 import type { AnalyzeResult, CaseDetail, ReferenceSeries } from '@ear-witness/contracts';
 import { plateCaption, VISIBLE_STEPS } from '../../lib/copy';
-import {
-  fmtBytes,
-  fmtDb,
-  fmtDuration,
-  fmtHz,
-  fmtInt,
-  fmtMilliHz,
-  fmtMs,
-  fmtNum,
-  fmtUtc,
-} from '../../lib/format';
+import { fmtDb, fmtInt, fmtMilliHz, fmtMs, fmtNum, fmtUtc, plural } from '../../lib/format';
 import { offsetsTried, searchedSpan, type Timing } from '../../lib/report';
 import { methodRows, thresholdsOf } from '../../lib/strength';
 
@@ -39,10 +29,28 @@ export function Limits({ a, timing }: { a: AnalyzeResult | null; timing: Timing 
       'Other days',
       `Only ${searchedSpan(s)} of the ${s.area} record was searched. ${timing ? 'The time found is a candidate: a match on another day cannot be ruled out.' : 'A match outside it cannot be ruled out.'}`,
     ]);
-  items.push([
-    'Recordings without hum',
-    'Anything, if there is no hum. That is common and is not evidence of fakery.',
-  ]);
+  const unchecked: Array<[string, string]> = [
+    [
+      'Speed and clock drift',
+      'A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, shifts the whole trace. No speed correction was tried.',
+    ],
+    [
+      'Where the hum came from',
+      'Hum can enter through playback and re-recording, not only at the scene. A copy of a copy carries the hum of the last room it was played in.',
+    ],
+    [
+      'Hum added or removed',
+      'Hum can be filtered out or laid in on purpose. Nothing here tests for that.',
+    ],
+    [
+      'The grid record itself',
+      'The record is taken as published, gaps and timestamps included, and is not checked against a second source.',
+    ],
+    [
+      'Shared grids',
+      'Every place on one synchronous grid carries the same frequency at the same moment, so a match fits the whole grid, not one city.',
+    ],
+  ];
   return (
     <section id="limits" className="section" aria-labelledby="limits-h">
       <h2 id="limits-h" className="h2">
@@ -50,6 +58,14 @@ export function Limits({ a, timing }: { a: AnalyzeResult | null; timing: Timing 
       </h2>
       <ul className="limits">
         {items.map(([k, v]) => (
+          <li key={k}>
+            <b>{k}.</b> {v}
+          </li>
+        ))}
+      </ul>
+      <h3 className="h3 limits__h">Checks not performed</h3>
+      <ul className="limits">
+        {unchecked.map(([k, v]) => (
           <li key={k}>
             <b>{k}.</b> {v}
           </li>
@@ -83,8 +99,6 @@ export function Appendix({
   series: ReferenceSeries | null;
 }) {
   const t = thresholdsOf(a);
-  const m = d.media;
-  const st = a.enf.stats;
   const s = a.match.searched[0];
   const plates = d.artifacts.filter((x) => x.mime === 'image/png');
   const evidence = d.artifacts.find((x) => x.kind === 'evidence_json');
@@ -97,30 +111,6 @@ export function Appendix({
           Method and provenance
         </h2>
         <dl className="method">
-          <dt>Report</dt>
-          <dd>
-            <span className="mono">{d.slug}</span>
-          </dd>
-          {m && (
-            <>
-              <dt>Recording</dt>
-              <dd>
-                {m.originalFilename ? (
-                  <span className="mono">{m.originalFilename}</span>
-                ) : (
-                  'From a link'
-                )}
-                {m.format ? `, ${m.format}` : ''}, {fmtDuration(m.durationSec)},{' '}
-                {fmtBytes(m.sizeBytes)}
-                {m.originalSampleRate ? `, recorded at ${fmtInt(m.originalSampleRate)} Hz` : ''};
-                analysed as mono at {fmtInt(m.analysisSampleRate)} Hz
-              </dd>
-              <dt>SHA-256 of the file</dt>
-              <dd>
-                <span className="mono">{m.sha256}</span>
-              </dd>
-            </>
-          )}
           <dt>Tracing</dt>
           <dd>
             Engine {a.engineVersion}. Short-time spectrum in {fmtNum(a.params.frameSec, 0)} s frames
@@ -131,16 +121,6 @@ export function Appendix({
             {a.quality.frameErrorHz !== null &&
               ` Frame error, 1σ: ${fmtMilliHz(a.quality.frameErrorHz)}.`}
           </dd>
-          {st && (
-            <>
-              <dt>The hum</dt>
-              <dd>
-                Mean {fmtHz(st.meanHz, 4)}, spread {fmtMilliHz(st.stdHz)} (1σ), range{' '}
-                {fmtHz(st.minHz, 3)} to {fmtHz(st.maxHz, 3)}; median signal {fmtDb(st.medianSnrDb)}{' '}
-                above noise; {fmtNum(st.validFrameRatio * 100, 0)}% of seconds readable.
-              </dd>
-            </>
-          )}
           {s && (
             <>
               <dt>Grid record</dt>
@@ -157,29 +137,23 @@ export function Appendix({
                   </>
                 )}{' '}
                 Searched {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}, {fmtInt(offsetsTried(a))}{' '}
-                alignments.
+                alignments. Each placement scores r, the correlation of the two curves, and z, how
+                far that r stands out from all the others tried.
               </dd>
-              {series &&
-                series.days.map((day) => (
-                  <div key={day.date} style={{ display: 'contents' }}>
-                    <dt>Day file {day.date}</dt>
-                    <dd>
-                      SHA-256 <span className="mono">{day.sha256}</span>
-                    </dd>
-                  </div>
-                ))}
             </>
           )}
           <dt id="method-strength">Strength</dt>
           <dd>
+            <p className="method__lead">
+              Strength is one scale for every finding: how far the measurement clears the
+              engine&rsquo;s own threshold for reporting it at all.
+            </p>
             <table className="table table--dense">
               <caption className="sr-only">How each strength word is computed</caption>
               <tbody>
                 {methodRows(t).map((r) => (
                   <tr key={r.finding}>
-                    <th scope="row" style={{ border: 0, paddingTop: 7, verticalAlign: 'top' }}>
-                      {r.finding}
-                    </th>
+                    <th scope="row">{r.finding}</th>
                     <td>{r.rule}</td>
                   </tr>
                 ))}
@@ -205,7 +179,10 @@ export function Appendix({
         </dl>
         {plates.length > 0 && (
           <details className="disclose no-print">
-            <summary>Engine plates ({plates.length} PNG, as drawn by the analyser)</summary>
+            <summary>
+              Raw engine output: {plural(plates.length, 'plot')} as drawn by the analyser, unstyled,
+              x axis in seconds
+            </summary>
             <div className="plates">
               {plates.map((p) => (
                 <figure key={p.id}>
@@ -216,7 +193,7 @@ export function Appendix({
                     width={1200}
                     height={500}
                   />
-                  <figcaption className="caption" style={{ marginTop: 6 }}>
+                  <figcaption className="caption">
                     {plateCaption(p.kind, tracked, a.enf.detected)}
                   </figcaption>
                 </figure>

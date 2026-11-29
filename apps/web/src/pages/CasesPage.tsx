@@ -1,23 +1,41 @@
 import { type CaseSummary, checkClaim } from '@ear-witness/contracts';
 import { Link } from 'react-router';
 import { describeError } from '../api/client';
-import { useCaseList } from '../api/queries';
+import { useMyCases } from '../api/queries';
 import { fmtClock, fmtDate, fmtDateTime, fmtTime, plural } from '../lib/format';
+import { forgetCase, useMySlugs } from '../lib/mine';
+import { shiftTotals } from '../lib/report';
 
-function claimCell(c: CaseSummary): { text: string; alarm: boolean } {
-  if (!c.claim) return { text: 'no claim entered', alarm: false };
-  if (c.status !== 'completed') return { text: 'not checked yet', alarm: false };
+function claimCell(c: CaseSummary): { text: string; against: boolean } {
+  if (!c.claim) return { text: 'not claimed', against: false };
+  if (c.status !== 'completed') return { text: 'not checked yet', against: false };
   const parts = checkClaim(c.claim, c.gridHz, c.enfDetected, c.brief);
   const bad = parts.filter((p) => p.verdict === 'contradicts').map((p) => p.part);
   const name = {
     place: 'the claimed place',
-    unedited: 'the claim it is unedited',
+    unedited: 'one unedited recording',
     time: 'the claimed time',
   };
   if (bad.length)
-    return { text: `contradicts ${bad.map((b) => name[b]).join(' and ')}`, alarm: true };
-  if (parts.every((p) => p.verdict === 'consistent')) return { text: 'consistent', alarm: false };
-  return { text: "partly can't tell", alarm: false };
+    return { text: `inconsistent with ${bad.map((b) => name[b]).join(' and ')}`, against: true };
+  if (parts.every((p) => p.verdict === 'consistent')) return { text: 'consistent', against: false };
+  return { text: 'partly cannot tell', against: false };
+}
+
+/** "cut at 7:00, 2:00 missing" or "7 cuts; 8:01 missing in 4 gaps; 3 jumps back". */
+export function cutCell(c: CaseSummary): string {
+  const b = c.brief;
+  if (!b || b.editsStatus === 'not_assessed') return 'cannot tell';
+  if (!b.cutsSec.length) return 'not found';
+  const t = shiftTotals(b.shiftsSec);
+  const parts = [
+    b.cutsSec.length === 1 ? `cut at ${fmtClock(b.cutsSec[0]!)}` : `${b.cutsSec.length} cuts`,
+  ];
+  if (t.missingJoints === 1) parts.push(`${fmtClock(t.missingSec)} missing`);
+  else if (t.missingJoints > 1)
+    parts.push(`${fmtClock(t.missingSec)} missing in ${t.missingJoints} gaps`);
+  if (t.backJoints) parts.push(plural(t.backJoints, 'jump back', 'jumps back'));
+  return parts.join(t.backJoints || t.missingJoints > 1 ? '; ' : ', ');
 }
 
 function Row({ c }: { c: CaseSummary }) {
@@ -25,7 +43,7 @@ function Row({ c }: { c: CaseSummary }) {
   const claim = claimCell(c);
   const running = c.status === 'queued' || c.status === 'running';
   return (
-    <tr className={claim.alarm ? 'is-flagged' : undefined}>
+    <tr>
       <td data-label="Received" className="nowrap">
         {fmtDateTime(c.createdAt)}
       </td>
@@ -42,109 +60,96 @@ function Row({ c }: { c: CaseSummary }) {
         </td>
       ) : (
         <>
-          <td data-label="Grid" className="register__grid nowrap">
+          <td data-label="Grid" className="nowrap">
             {c.enfDetected === false ? (
-              <span className="muted" style={{ fontSize: 17 }}>
-                no hum
-              </span>
+              <span className="muted">hum not found</span>
             ) : c.gridHz ? (
-              `${c.gridHz} Hz`
+              <span className="num-text">{c.gridHz} Hz</span>
             ) : (
-              '—'
+              <span className="muted">cannot tell</span>
             )}
           </td>
-          <td data-label="Cut">
-            {!b || b.editsStatus === 'not_assessed' ? (
-              <span className="muted">not assessed</span>
-            ) : b.cutsSec.length ? (
-              <span className="alarm">
-                {b.cutsSec.map((t) => fmtClock(t)).join(', ')}
-                {b.missingSec !== null && b.missingSec >= 1
-                  ? `, ${fmtClock(b.missingSec)} missing`
-                  : ''}
-              </span>
-            ) : (
-              'none found'
-            )}
-          </td>
-          <td data-label="When" className="nowrap">
+          <td data-label="Cut">{cutCell(c)}</td>
+          <td data-label="Recorded" className="nowrap">
             {b?.recordingStartUtc ? (
-              `${fmtDate(b.recordingStartUtc)}, ${fmtTime(b.recordingStartUtc, false)}`
+              <>
+                {fmtDate(b.recordingStartUtc)}, {fmtTime(b.recordingStartUtc, false)}
+              </>
             ) : (
-              <span className="muted">can&rsquo;t tell</span>
+              <span className="muted">cannot tell</span>
             )}
           </td>
           <td
             data-label="Claim"
-            className={
-              claim.alarm ? 'alarm' : claim.text === 'no claim entered' ? 'muted' : undefined
-            }
+            className={claim.against ? 'alarm' : claim.text === 'not claimed' ? 'muted' : undefined}
           >
             {claim.text}
           </td>
         </>
       )}
+      <td data-label="" className="register__forget no-print">
+        <button
+          type="button"
+          className="linkbtn"
+          onClick={() => forgetCase(c.slug)}
+          aria-label={`Remove ${c.title} from this browser's list`}
+        >
+          Remove
+        </button>
+      </td>
     </tr>
   );
 }
 
 export function CasesPage() {
-  const list = useCaseList();
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const slugs = useMySlugs();
+  const list = useMyCases(slugs);
+  const items = list.data?.items ?? [];
   return (
-    <div className="page" style={{ maxWidth: 1180 }}>
-      <div className="outcome" style={{ maxWidth: 'none' }}>
-        <h1 className="title">Register</h1>
-        {list.isPending ? (
-          <p className="meta" role="status" style={{ marginTop: 16 }}>
-            Reading the register…
-          </p>
-        ) : list.isError ? (
-          <p style={{ marginTop: 16 }}>{describeError(list.error)}</p>
-        ) : items.length === 0 ? (
-          <p style={{ marginTop: 16 }}>
-            No reports yet. Start one from <Link to="/">New case</Link>.
-          </p>
-        ) : (
-          <>
-            <p className="meta" style={{ marginTop: 8 }}>
-              {plural(items.length, 'report')}
-              {list.hasNextPage ? ' so far' : ''}, newest first. Times are UTC.
-            </p>
-            <div className="scroller register" role="region" aria-label="Reports" tabIndex={0}>
-              <table className="table stack">
-                <thead>
-                  <tr>
-                    <th scope="col">Received</th>
-                    <th scope="col">Case</th>
-                    <th scope="col">Grid</th>
-                    <th scope="col">Cut</th>
-                    <th scope="col">Recorded</th>
-                    <th scope="col">Claim</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((c) => (
-                    <Row key={c.slug} c={c} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {list.hasNextPage && (
-              <p style={{ marginTop: 18 }}>
-                <button
-                  type="button"
-                  className="linkbtn"
-                  onClick={() => void list.fetchNextPage()}
-                  disabled={list.isFetchingNextPage}
-                >
-                  {list.isFetchingNextPage ? 'Loading…' : 'Show older reports'}
-                </button>
-              </p>
-            )}
-          </>
-        )}
-      </div>
+    <div className="page page--wide">
+      <h1 className="title">Cases</h1>
+      <p className="doc__lede">
+        Reports created or opened in this browser. Ear Witness does not list reports publicly:
+        anyone with a report&rsquo;s link can open it, and nobody can browse for it. Removing a
+        report here only takes it off this list.
+      </p>
+      {slugs.length === 0 ? (
+        <p className="doc__p">
+          No reports in this browser yet. <Link to="/">Start a new case</Link>.
+        </p>
+      ) : list.isPending ? (
+        <p className="meta" role="status">
+          Reading the list…
+        </p>
+      ) : list.isError ? (
+        <p className="doc__p">{describeError(list.error)}</p>
+      ) : (
+        <>
+          <p className="meta">{plural(items.length, 'report')}, newest first. Times are UTC.</p>
+          <div className="scroller register" role="region" aria-label="Reports" tabIndex={0}>
+            <table className="table stack">
+              <thead>
+                <tr>
+                  <th scope="col">Received</th>
+                  <th scope="col">Case</th>
+                  <th scope="col">Grid</th>
+                  <th scope="col">Cut</th>
+                  <th scope="col">Recorded</th>
+                  <th scope="col">Claim</th>
+                  <th scope="col">
+                    <span className="sr-only">Remove</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((c) => (
+                  <Row key={c.slug} c={c} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useId, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { Scale } from '../../lib/chart';
 
 export interface Box {
@@ -15,6 +15,7 @@ export function XAxis({
   format,
   title,
   top = false,
+  x0 = 0,
   x1,
 }: {
   ticks: number[];
@@ -23,21 +24,28 @@ export function XAxis({
   format: (v: number) => string;
   title?: string;
   top?: boolean;
+  x0?: number;
   x1: number;
 }) {
   const dir = top ? -1 : 1;
   return (
     <g>
-      {ticks.map((t) => (
-        <g key={t} transform={`translate(${sx(t)},${y})`}>
-          <line className="tick" y2={5 * dir} />
-          <text y={top ? -9 : 18} textAnchor="middle">
-            {format(t)}
-          </text>
-        </g>
-      ))}
+      {ticks.map((t) => {
+        const x = sx(t);
+        const label = format(t);
+        const half = label.length * 3.4;
+        const anchor = x + half > x1 ? 'end' : x - half < x0 ? 'start' : 'middle';
+        return (
+          <g key={t} transform={`translate(${x},${y})`}>
+            <line className="tick" y2={5 * dir} />
+            <text y={top ? -9 : 18} textAnchor={anchor}>
+              {label}
+            </text>
+          </g>
+        );
+      })}
       {title && (
-        <text className="axis-title" x={x1} y={top ? y - 26 : y + 36} textAnchor="end">
+        <text className="axis-title" x={x1} y={top ? y - 26 : y + 38} textAnchor="end">
           {title}
         </text>
       )}
@@ -51,42 +59,39 @@ export function YAxis({
   x0,
   x1,
   format,
-  title,
+  unit,
 }: {
   ticks: number[];
   sy: Scale;
   x0: number;
   x1: number;
   format: (v: number) => string;
-  title?: string;
+  /** Set on the top tick only: "50.10 Hz". */
+  unit?: string;
 }) {
   return (
     <g>
-      {ticks.map((t) => (
+      {ticks.map((t, i) => (
         <g key={t}>
           <line className="gridline" x1={x0} x2={x1} y1={sy(t)} y2={sy(t)} />
           <text x={x0 - 8} y={sy(t) + 4} textAnchor="end">
             {format(t)}
           </text>
+          {unit && i === ticks.length - 1 && (
+            <text x={x0 - 8} y={sy(t) - 12} textAnchor="end" className="axis-title">
+              {unit}
+            </text>
+          )}
         </g>
       ))}
-      {title && (
-        <text
-          className="axis-title"
-          x={x0 - 8}
-          y={sy(ticks[ticks.length - 1] ?? 0) - 14}
-          textAnchor="end"
-        >
-          {title}
-        </text>
-      )}
     </g>
   );
 }
 
 /**
  * A figure the reader can step through: a slider over the x domain, driven by pointer, touch and
- * keys (arrows one step, Page Up/Down a big step, Home/End the ends). The readout sits above it.
+ * keys (arrows one step, Page Up/Down a big step, Home/End the ends). The readout line above it
+ * always holds something, so nothing moves when the reader starts pointing.
  */
 export function Scrubber({
   label,
@@ -98,7 +103,7 @@ export function Scrubber({
   onChange,
   valueText,
   readout,
-  hint,
+  idle,
   pxToValue,
   children,
 }: {
@@ -111,11 +116,12 @@ export function Scrubber({
   onChange: (v: number | null) => void;
   valueText: string;
   readout: ReactNode;
-  hint: string;
+  /** Shown while no position is chosen. */
+  idle: ReactNode;
   pxToValue: (px: number) => number;
   children: ReactNode;
 }) {
-  const [focused, setFocused] = useState(false);
+  const help = useId();
   const clamp = (v: number) => Math.min(max, Math.max(min, v));
   const onKey = (e: KeyboardEvent) => {
     const at = value ?? min;
@@ -141,28 +147,25 @@ export function Scrubber({
   return (
     <div className="plot">
       <p className="readout" aria-hidden="true">
-        {value === null ? <span className="readout__hint">{hint}</span> : readout}
-        {focused && (
-          <span className="readout__hint readout__keys">
-            {' '}
-            (arrow keys 1 s, Page Up and Page Down 1 min, Home and End)
-          </span>
-        )}
+        {value === null ? <span className="readout__idle">{idle}</span> : readout}
       </p>
+      <span id={help} className="sr-only">
+        Arrow keys move one second, Page Up and Page Down one minute, Home and End to the ends.
+      </span>
       <div
+        className="plot__area"
         role="slider"
         tabIndex={0}
         aria-label={label}
+        aria-describedby={help}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value ?? min}
         aria-valuetext={valueText}
         onKeyDown={onKey}
         onFocus={() => {
-          setFocused(true);
           if (value === null) onChange(min);
         }}
-        onBlur={() => setFocused(false)}
         onPointerDown={fromPointer}
         onPointerMove={(e) => {
           if (e.pointerType === 'mouse' || e.buttons > 0) fromPointer(e);

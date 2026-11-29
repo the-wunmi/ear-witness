@@ -7,7 +7,7 @@ import { clipAlignSec, segmentAlignSec, utcAtOffset } from './timing.js';
  * Nominal mains frequency by country, for checking a claimed place against the detected grid.
  * Japan is split between a 50 Hz east and a 60 Hz west, so it appears twice. Countries whose
  * networks mix both frequencies are left out rather than guessed. `area` names the synchronous
- * area only where this station holds, or plans to hold, a reference for it.
+ * area only where Ear Witness holds, or plans to hold, a reference for it.
  */
 export interface ClaimPlaceInfo {
   code: string;
@@ -203,6 +203,12 @@ export const CaseBrief = z.object({
   matchArea: z.string().nullable(),
   /** Sum of positive gaps between matched pieces, in seconds; null when not measured. */
   missingSec: z.number().nullable(),
+  /**
+   * Shift at each join between matched pieces against continuous playback, in seconds: positive
+   * where material is missing, negative where the next piece lands earlier on the grid record
+   * (repeated or out of order). Empty when the recording was not timed piece by piece.
+   */
+  shiftsSec: z.array(z.number()).default([]),
 });
 export type CaseBrief = z.infer<typeof CaseBrief>;
 
@@ -238,6 +244,7 @@ export function briefOf(a: AnalyzeResult): CaseBrief {
     recordingStartUtc,
     matchArea,
     missingSec,
+    shiftsSec: shifts,
   };
 }
 
@@ -325,8 +332,8 @@ export function checkClaim(
         verdict: 'contradicts',
         reason:
           at.length === 1
-            ? `The hum breaks at ${at[0]}, where two pieces of audio meet.`
-            : `The hum breaks ${at.length} times, at ${at.join(', ')}.`,
+            ? `The hum breaks at ${at[0]}. One uninterrupted capture does not do that; an edit, a pause and resume, or a dropout does.`
+            : `The hum breaks ${at.length} times, first at ${at[0]}. One uninterrupted capture does not do that; edits, pauses or dropouts do.`,
       });
     } else {
       parts.push({
@@ -356,14 +363,14 @@ export function checkClaim(
         verdict: 'cant_tell',
         reason:
           gridHz === null
-            ? 'This station holds no grid record to compare with.'
-            : `This station holds no ${gridHz} Hz grid record to compare with.`,
+            ? 'Ear Witness holds no grid record to compare with.'
+            : `Ear Witness holds no ${gridHz} Hz grid record to compare with.`,
       });
     } else if (brief.matchReason === 'no_reference_in_range') {
       parts.push({
         part: 'time',
         verdict: 'cant_tell',
-        reason: `This station holds no grid record for ${window}.`,
+        reason: `Ear Witness holds no grid record for ${window}.`,
       });
     } else {
       parts.push({

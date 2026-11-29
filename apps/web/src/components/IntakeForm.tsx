@@ -6,17 +6,12 @@ import {
 } from '@ear-witness/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { api, describeError, uploadCase } from '../api/client';
 import { queryKeys } from '../api/queries';
-import {
-  fmtBytes,
-  fmtDateTime,
-  fmtDuration,
-  fmtTime,
-  sameUtcDay,
-  utcInputToIso,
-} from '../lib/format';
+import { fmtBytes, fmtDuration, fmtSpan, utcInputToIso } from '../lib/format';
+import { rememberCase } from '../lib/mine';
+import type { RetryState } from './report/Outcomes';
 
 const MEDIA_ACCEPT =
   'audio/*,video/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus,.mp4,.mov,.mkv,.webm,.avi';
@@ -36,14 +31,27 @@ function windowPreview(from: string, to: string): string | null {
   const a = utcInputToIso(from);
   const b = utcInputToIso(to);
   if (!a || !b || Date.parse(a) >= Date.parse(b)) return null;
-  return sameUtcDay(a, b)
-    ? `${fmtDateTime(a)} to ${fmtTime(b, false)}`
-    : `${fmtDateTime(a)} to ${fmtDateTime(b)}`;
+  return fmtSpan(a, b);
 }
+
+/** ISO to the typed form, "2026-10-15 12:00". */
+function isoToInput(iso: string | undefined): string {
+  return iso ? iso.slice(0, 16).replace('T', ' ') : '';
+}
+
+/** "1 hour", "90 minutes". */
+function spoken(sec: number): string {
+  if (sec % 3600 === 0) return sec === 3600 ? '1 hour' : `${sec / 3600} hours`;
+  return sec % 60 === 0 ? `${sec / 60} minutes` : fmtDuration(sec);
+}
+
+const coarse = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const retry = (useLocation().state ?? null) as RetryState | null;
   const id = useId();
   const ids = {
     link: `${id}-link`,
@@ -53,24 +61,27 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     place: `${id}-place`,
     from: `${id}-from`,
     to: `${id}-to`,
+    when: `${id}-when`,
     grid: `${id}-grid`,
     error: `${id}-error`,
   };
 
-  const [link, setLink] = useState('');
+  const [link, setLink] = useState(retry?.url ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [title, setTitle] = useState('');
-  const [place, setPlace] = useState('');
-  const [unedited, setUnedited] = useState(false);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [title, setTitle] = useState(retry?.title ?? '');
+  const [place, setPlace] = useState(retry?.place ?? '');
+  const [unedited, setUnedited] = useState(retry?.unedited ?? false);
+  const [from, setFrom] = useState(isoToInput(retry?.from));
+  const [to, setTo] = useState(isoToInput(retry?.to));
   const [grid, setGrid] = useState<GridRequest>('auto');
   const [notify, setNotify] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{ lead: string; text: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const touch = coarse();
 
   const maxBytes = config?.limits.maxUploadBytes;
 
@@ -97,6 +108,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
       );
     },
     onSuccess: (created) => {
+      rememberCase(created.slug);
       queryClient.setQueryData(queryKeys.case(created.slug), created);
       void queryClient.invalidateQueries({ queryKey: queryKeys.cases });
       void navigate(`/cases/${created.slug}`);
@@ -113,16 +125,37 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     mutation.reset();
   };
 
-  const validate = (): string | null => {
+  const validate = (): { lead: string; text: string } | null => {
     if (!file) {
-      if (!link.trim()) return 'Paste a link to a recording, or choose a file.';
-      if (!isHttpUrl(link)) return 'The link must start with http:// or https://.';
+      if (!link.trim())
+        return {
+          lead: 'Nothing to analyse.',
+          text: 'Paste a link to a recording, or choose a file.',
+        };
+      if (!isHttpUrl(link))
+        return { lead: 'Cannot use this link.', text: 'It must start with http:// or https://.' };
     } else if (maxBytes && file.size > maxBytes) {
-      return `That file is ${fmtBytes(file.size)}; this station accepts up to ${fmtBytes(maxBytes)}.`;
+      return {
+        lead: 'Cannot use this file.',
+        text: `It is ${fmtBytes(file.size)}; Ear Witness accepts up to ${fmtBytes(maxBytes)}.`,
+      };
     }
-    if ((from && !to) || (!from && to)) return 'Give both ends of the claimed time, or neither.';
+    const bad = (v: string) => v.trim() !== '' && !utcInputToIso(v);
+    if (bad(from) || bad(to))
+      return {
+        lead: 'Check the claimed time.',
+        text: 'Write each end as year-month-day hour:minute, for example 2026-10-15 12:00.',
+      };
+    if ((from && !to) || (!from && to))
+      return {
+        lead: 'Check the claimed time.',
+        text: 'Give both ends of the claimed time, or neither.',
+      };
     if (from && to && !windowPreview(from, to))
-      return 'The claimed time must start before it ends.';
+      return {
+        lead: 'Check the claimed time.',
+        text: 'The claimed time must start before it ends.',
+      };
     return null;
   };
 
@@ -149,10 +182,20 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
 
   const busy = mutation.isPending;
   const uploading = busy && progress !== null;
-  const shownError = formError ?? (mutation.isError ? describeError(mutation.error) : null);
+  const shownError =
+    formError ??
+    (mutation.isError
+      ? {
+          lead: file ? 'Cannot use this file.' : 'Cannot use this link.',
+          text: describeError(mutation.error),
+        }
+      : null);
+  const linkInvalid = !!shownError && shownError.lead !== 'Check the claimed time.' && !file;
   const preview = windowPreview(from, to);
   const pct = progress === null ? null : Math.round(progress * 100);
   const announced = pct === null ? null : Math.floor(pct / 10) * 10;
+  const limit = config ? `Up to ${spoken(config.limits.maxDurationSec)} of audio is analysed.` : '';
+  const claimOpen = !!(retry?.place || retry?.unedited || retry?.from);
 
   return (
     <form className="intake" onSubmit={onSubmit} noValidate>
@@ -170,11 +213,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
         </label>
         <div className="source">
           {file ? (
-            <div
-              className="input"
-              aria-live="polite"
-              style={{ display: 'flex', alignItems: 'center' }}
-            >
+            <div className="input input--file" aria-live="polite">
               {file.name}
             </div>
           ) : (
@@ -185,10 +224,14 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              placeholder="Link to an audio or video file, or drop a file here"
+              placeholder={
+                touch
+                  ? 'Link to an audio or video file'
+                  : 'Link to an audio or video file, or drop one here'
+              }
               value={link}
-              aria-describedby={ids.hint}
-              aria-invalid={formError !== null && !file ? true : undefined}
+              aria-describedby={[ids.hint, shownError && ids.error].filter(Boolean).join(' ')}
+              aria-invalid={linkInvalid ? true : undefined}
               onChange={(e) => {
                 setLink(e.target.value);
                 clearErrors();
@@ -200,14 +243,11 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
             {uploading ? 'Uploading…' : busy ? 'Opening…' : 'Analyse'}
           </button>
         </div>
-        <div className="source__file">
+        <div className="source__file" id={ids.hint}>
           {file ? (
             <>
               <span>
-                {fmtBytes(file.size)}
-                {config
-                  ? `; the first ${fmtDuration(config.limits.maxDurationSec)} is analysed`
-                  : ''}
+                {fmtBytes(file.size)}. {limit}
               </span>
               <button
                 type="button"
@@ -220,21 +260,30 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
             </>
           ) : (
             <>
-              <label htmlFor={ids.file} className="linkbtn" style={{ cursor: 'pointer' }}>
+              <button
+                type="button"
+                className={touch ? 'btn btn--quiet' : 'linkbtn'}
+                onClick={() => fileInput.current?.click()}
+                disabled={busy}
+              >
                 Choose a file
-              </label>
+              </button>
               <input
+                ref={fileInput}
                 id={ids.file}
                 type="file"
                 accept={MEDIA_ACCEPT}
                 className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
                 disabled={busy}
                 onChange={(e) => choose(e.target.files?.[0] ?? null)}
               />
-              <span id={ids.hint}>
+              <span>
                 {config?.connectors.apify
                   ? 'Links to posts on social and video sites work too.'
-                  : 'Paste a direct link to an audio or video file. For a post on a social site, download the file and upload it.'}
+                  : 'For a post on a social site, download the recording and upload it.'}{' '}
+                {limit}
               </span>
             </>
           )}
@@ -244,7 +293,9 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
             <div className="progress__bar" aria-hidden="true">
               <span style={{ width: `${pct}%` }} />
             </div>
-            <span aria-hidden="true">{pct}%</span>
+            <span aria-hidden="true" className="num">
+              {pct}%
+            </span>
             <span className="sr-only" aria-live="polite">
               {announced !== null ? `Uploaded ${announced}%` : ''}
             </span>
@@ -256,119 +307,113 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
       </div>
 
       {shownError && (
-        <p
-          id={ids.error}
-          className="error"
-          role="alert"
-          tabIndex={-1}
-          ref={errorRef}
-          style={{ marginTop: 16 }}
-        >
-          {shownError}
+        <p id={ids.error} className="error" role="alert" tabIndex={-1} ref={errorRef}>
+          <b>{shownError.lead}</b> {shownError.text}
         </p>
       )}
 
-      <fieldset className="claim" disabled={busy}>
-        <legend>What is the recording claimed to be?</legend>
-        <p className="claim__intro">
-          Optional. Each part you enter is checked against the hum and marked consistent,
-          contradicts or can&rsquo;t tell. Nothing is read from the title.
-        </p>
-        <div className="claim__grid">
-          <div className="span">
-            <label htmlFor={ids.title} className="label">
-              Title
-            </label>
-            <input
-              id={ids.title}
-              className="input"
-              maxLength={200}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Interview recording, said to be unedited"
-            />
-          </div>
-          <div>
-            <label htmlFor={ids.place} className="label">
-              Claimed place
-            </label>
-            <select
-              id={ids.place}
-              className="input"
-              value={place}
-              onChange={(e) => setPlace(e.target.value)}
-            >
-              <option value="">No place claimed</option>
-              {PLACES.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.name}, {p.hz} Hz
-                </option>
-              ))}
-            </select>
-          </div>
-          <div style={{ alignSelf: 'end', paddingBottom: 12 }}>
-            <label className="check">
+      <p className="privacy">
+        Anyone with a report&rsquo;s link can open it. Reports are not listed anywhere public; this
+        browser keeps its own list under Cases.
+      </p>
+
+      <details className="claim" open={claimOpen || undefined}>
+        <summary>Add what it is claimed to be</summary>
+        <fieldset disabled={busy}>
+          <legend className="sr-only">What the recording is claimed to be</legend>
+          <p className="hint">
+            Each part you enter is checked against the hum. The title is not read.
+          </p>
+          <div className="claim__grid">
+            <div className="span">
+              <label htmlFor={ids.title} className="label">
+                Title
+              </label>
               <input
-                type="checkbox"
-                checked={unedited}
-                onChange={(e) => setUnedited(e.target.checked)}
+                id={ids.title}
+                className="input"
+                maxLength={200}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Interview recording, said to be unedited"
               />
-              Presented as one unedited recording
-            </label>
-          </div>
-          <div className="span">
-            <span className="label" id={`${id}-time`}>
-              Claimed time, UTC
-            </span>
-            <div className="window" role="group" aria-labelledby={`${id}-time`}>
-              <div>
-                <label htmlFor={ids.from} className="sr-only">
-                  From, UTC
-                </label>
-                <input
-                  id={ids.from}
-                  type="datetime-local"
-                  className="input"
-                  value={from}
-                  onChange={(e) => {
-                    setFrom(e.target.value);
-                    setFormError(null);
-                  }}
-                />
-              </div>
-              <div>
-                <label htmlFor={ids.to} className="sr-only">
-                  To, UTC
-                </label>
-                <input
-                  id={ids.to}
-                  type="datetime-local"
-                  className="input"
-                  value={to}
-                  onChange={(e) => {
-                    setTo(e.target.value);
-                    setFormError(null);
-                  }}
-                />
-              </div>
             </div>
-            <p className="hint" aria-live="polite">
+            <div>
+              <label htmlFor={ids.place} className="label">
+                Claimed place
+              </label>
+              <select
+                id={ids.place}
+                className="input select"
+                value={place ?? ''}
+                onChange={(e) => setPlace(e.target.value)}
+              >
+                <option value="">No place claimed</option>
+                {PLACES.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.name}, {p.hz} Hz
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="claim__check">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={unedited}
+                  onChange={(e) => setUnedited(e.target.checked)}
+                />
+                Presented as one unedited recording
+              </label>
+            </div>
+            <div>
+              <label htmlFor={ids.from} className="label">
+                From (UTC)
+              </label>
+              <input
+                id={ids.from}
+                className="input num"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="2026-10-15 12:00"
+                aria-describedby={ids.when}
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  setFormError(null);
+                }}
+              />
+            </div>
+            <div>
+              <label htmlFor={ids.to} className="label">
+                To (UTC)
+              </label>
+              <input
+                id={ids.to}
+                className="input num"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="2026-10-15 15:00"
+                aria-describedby={ids.when}
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  setFormError(null);
+                }}
+              />
+            </div>
+            <p className="hint span" id={ids.when} aria-live="polite">
               {preview
                 ? `Read as ${preview}. Only this window is searched for a time match.`
-                : 'Enter both times in UTC, not your local time. Only this window is then searched.'}
+                : 'UTC, not your local time. Only this window is then searched.'}
             </p>
-          </div>
-        </div>
-        <details className="more">
-          <summary>More options</summary>
-          <div className="claim__grid">
             <div>
               <label htmlFor={ids.grid} className="label">
                 Grid frequency
               </label>
               <select
                 id={ids.grid}
-                className="input"
+                className="input select"
                 value={grid}
                 onChange={(e) => setGrid(e.target.value as GridRequest)}
               >
@@ -378,20 +423,20 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               </select>
             </div>
             {config?.connectors.pushover && (
-              <div style={{ alignSelf: 'end', paddingBottom: 12 }}>
+              <div className="claim__check">
                 <label className="check">
                   <input
                     type="checkbox"
                     checked={notify}
                     onChange={(e) => setNotify(e.target.checked)}
                   />
-                  Notify the station owner when it finishes
+                  Notify the owner of this Ear Witness when it finishes
                 </label>
               </div>
             )}
           </div>
-        </details>
-      </fieldset>
+        </fieldset>
+      </details>
     </form>
   );
 }
