@@ -42,6 +42,18 @@ export function useReferenceSeries(source: string | null, from: string | null, t
     queryFn: () => api.referenceSeries(source!, from!, to!),
     enabled: !!source && !!from && !!to,
     staleTime: Infinity,
+    retry: 2,
+    retryDelay: 1_500,
+  });
+}
+
+/** A finished case shown on the home page as a worked example; never polled. */
+export function useExampleCase(slug: string | null | undefined) {
+  return useQuery({
+    queryKey: queryKeys.case(slug ?? ''),
+    queryFn: ({ signal }) => api.getCase(slug!, signal),
+    enabled: !!slug,
+    staleTime: 5 * 60_000,
     retry: false,
   });
 }

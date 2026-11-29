@@ -2,75 +2,97 @@ import type { AnalyzeResult, CaseDetail, ReferenceSeries } from '@ear-witness/co
 import { plateCaption, VISIBLE_STEPS } from '../../lib/copy';
 import { fmtDb, fmtInt, fmtMilliHz, fmtMs, fmtNum, fmtUtc, plural } from '../../lib/format';
 import { offsetsTried, searchedSpan, type Timing } from '../../lib/report';
-import { methodRows, thresholdsOf } from '../../lib/strength';
+import { methodRows, NO_ERROR_RATE, thresholdsOf } from '../../lib/strength';
+import { Provenance } from './Exhibit';
 
-export function Limits({ a, timing }: { a: AnalyzeResult | null; timing: Timing | null }) {
-  const s = a?.match.searched[0];
-  const items: Array<[string, string]> = [
-    [
-      'Where on the grid',
-      'A grid spans many countries. The hum can rule out countries on the other frequency; it cannot place a recording within its own grid.',
-    ],
-    [
-      'Why it was cut',
-      'A cut can be an honest edit. It shows that material is missing, not that it was hidden.',
-    ],
-    [
-      'The people',
-      'Who is speaking, or whether they are telling the truth. The hum carries nothing about them.',
-    ],
-    [
-      'Small cuts',
-      'A cut that lands at a matching phase and frequency can be missed, so finding no break is weaker evidence than finding one.',
-    ],
-  ];
+type Limit = [string, string];
+
+/** The limits that bear on this recording in particular, first. */
+function caseLimits(a: AnalyzeResult, timing: Timing | null): Limit[] {
+  const s = a.match.searched[0];
+  const cuts = a.edits.discontinuities.length;
+  const out: Limit[] = [];
   if (s)
-    items.push([
+    out.push([
       'Other days',
       `Only ${searchedSpan(s)} of the ${s.area} record was searched. ${timing ? 'The time found is a candidate: a match on another day cannot be ruled out.' : 'A match outside it cannot be ruled out.'}`,
     ]);
-  const unchecked: Array<[string, string]> = [
-    [
-      'Speed and clock drift',
-      'A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, shifts the whole trace. No speed correction was tried.',
-    ],
-    [
-      'Where the hum came from',
-      'Hum can enter through playback and re-recording, not only at the scene. A copy of a copy carries the hum of the last room it was played in.',
-    ],
-    [
-      'Hum added or removed',
-      'Hum can be filtered out or laid in on purpose. Nothing here tests for that.',
-    ],
-    [
-      'The grid record itself',
-      'The record is taken as published, gaps and timestamps included, and is not checked against a second source.',
-    ],
-    [
-      'Shared grids',
-      'Every place on one synchronous grid carries the same frequency at the same moment, so a match fits the whole grid, not one city.',
-    ],
-  ];
+  if (cuts)
+    out.push([
+      'Why it was cut',
+      'A cut can be an honest edit, a pause and resume, or a dropout. It shows that the recording is not one continuous capture, not that anything was hidden.',
+    ]);
+  else
+    out.push([
+      'Small cuts',
+      'A cut that lands at a matching phase and frequency can be missed, so finding no cut is weaker evidence than finding one.',
+    ]);
+  return out;
+}
+
+const GENERAL: Limit[] = [
+  [
+    'Where on the grid',
+    'A grid spans many countries. The hum can rule out countries on the other frequency; it cannot place a recording within its own grid.',
+  ],
+  [
+    'The people',
+    'Who is speaking, or whether they are telling the truth. The hum carries nothing about them.',
+  ],
+  [
+    'Other sources of hum',
+    'Generators, inverters, UPS units and equipment built for the other frequency make hum too. A hum that contradicts a claimed place may come from such a source rather than the grid.',
+  ],
+  [
+    'Compression and resampling',
+    'Lossy codecs, noise suppression and resampling can weaken or smear the hum. A clean trace survives them; a faint one may not, and a re-encoded copy can lose hum the original had.',
+  ],
+];
+
+const UNCHECKED: Limit[] = [
+  [
+    'Speed and clock drift',
+    'A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, shifts the whole trace. No speed correction was tried.',
+  ],
+  [
+    'Where the hum came from',
+    'Hum can enter through playback and re-recording, not only at the scene. A copy of a copy carries the hum of the last room it was played in.',
+  ],
+  [
+    'Hum added or removed',
+    'Hum can be filtered out or laid in on purpose. Nothing here tests for that.',
+  ],
+  [
+    'The grid record itself',
+    'The record is taken as published, gaps and timestamps included, and is not checked against a second source.',
+  ],
+];
+
+function LimitList({ items }: { items: Limit[] }) {
+  return (
+    <dl className="limits">
+      {items.map(([k, v]) => (
+        <div key={k} className="limits__item">
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Limits({ a, timing }: { a: AnalyzeResult; timing: Timing | null }) {
   return (
     <section id="limits" className="section" aria-labelledby="limits-h">
       <h2 id="limits-h" className="h2">
         What this cannot tell you
       </h2>
-      <ul className="limits">
-        {items.map(([k, v]) => (
-          <li key={k}>
-            <b>{k}.</b> {v}
-          </li>
-        ))}
-      </ul>
+      <h3 className="h3 limits__h">For this recording</h3>
+      <LimitList items={caseLimits(a, timing)} />
+      <h3 className="h3 limits__h">In general</h3>
+      <LimitList items={GENERAL} />
       <h3 className="h3 limits__h">Checks not performed</h3>
-      <ul className="limits">
-        {unchecked.map(([k, v]) => (
-          <li key={k}>
-            <b>{k}.</b> {v}
-          </li>
-        ))}
-      </ul>
+      <LimitList items={UNCHECKED} />
     </section>
   );
 }
@@ -110,48 +132,43 @@ export function Appendix({
         <h2 id="method-h" className="h2">
           Method and provenance
         </h2>
+        <Provenance d={d} a={a} series={series} />
         <dl className="method">
           <dt>Tracing</dt>
           <dd>
-            Engine {a.engineVersion}. Short-time spectrum in {fmtNum(a.params.frameSec, 0)} s frames
-            every {fmtNum(a.params.hopSec, 0)} s around harmonics{' '}
+            A short-time spectrum in {fmtNum(a.params.frameSec, 0)} s frames every{' '}
+            {fmtNum(a.params.hopSec, 0)} s around harmonics{' '}
             {a.enf.harmonicsUsed.join(', ') || a.params.harmonics.join(', ')} of {a.grid.nominalHz}{' '}
-            Hz, peaks interpolated between bins and combined at the fundamental. A frame counts when
-            its hum is {fmtDb(t.frameSnrDb)} above the noise.
+            Hz. A frame counts when its hum is {fmtDb(t.frameSnrDb)} above the noise beside it.
             {a.quality.frameErrorHz !== null &&
-              ` Frame error, 1σ: ${fmtMilliHz(a.quality.frameErrorHz)}.`}
+              ` Frame error, 1σ: ${fmtMilliHz(a.quality.frameErrorHz)}.`}{' '}
+            Because each one-second reading comes from a frame {fmtNum(a.params.frameSec, 0)} s
+            long, neighbouring readings share most of their audio and are not independent.
+            Correlations between such curves run higher than independent samples would give, so r
+            and z are used to rank placements, not as probabilities.
           </dd>
           {s && (
             <>
-              <dt>Grid record</dt>
+              <dt>Time search</dt>
               <dd>
-                {series ? (
-                  <>
-                    {series.title}, {series.area}, one reading every {fmtNum(series.periodSec, 0)}{' '}
-                    s. Licence: {series.license}. Source:{' '}
-                    <a href={series.url}>{new URL(series.url).hostname}</a>.
-                  </>
-                ) : (
-                  <>
-                    {s.source}, {s.area}.
-                  </>
-                )}{' '}
                 Searched {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}, {fmtInt(offsetsTried(a))}{' '}
-                alignments. Each placement scores r, the correlation of the two curves, and z, how
-                far that r stands out from all the others tried.
+                alignments, at the record&rsquo;s {s.periodSec ? `${fmtNum(s.periodSec, 0)} s` : ''}{' '}
+                resolution. Each placement scores r, the correlation of the two curves, and z, how
+                far that r stands out from all the others tried. The record is averaged over the
+                same {fmtNum(a.params.frameSec, 0)} s as each reading before it is compared.
               </dd>
             </>
           )}
-          <dt id="method-strength">Strength</dt>
+          <dt id="method-bars">Bars</dt>
           <dd>
             <p className="method__lead">
-              Strength is one scale for every finding: how far the measurement clears the
-              engine&rsquo;s own threshold for reporting it at all.
+              The value each kind of finding must reach before it is reported. They measure
+              different things and are not one scale. {NO_ERROR_RATE}
             </p>
             <table className="table table--dense">
-              <caption className="sr-only">How each strength word is computed</caption>
+              <caption className="sr-only">What each finding needs</caption>
               <tbody>
-                {methodRows(t).map((r) => (
+                {methodRows(t, a.params.frameSec).map((r) => (
                   <tr key={r.finding}>
                     <th scope="row">{r.finding}</th>
                     <td>{r.rule}</td>
@@ -159,6 +176,16 @@ export function Appendix({
                 ))}
               </tbody>
             </table>
+          </dd>
+          <dt>Practice</dt>
+          <dd>
+            The approach is the electric network frequency (ENF) criterion first set out for
+            forensic use by C. Grigoras, &ldquo;Digital audio recording analysis: the Electric
+            Network Frequency (ENF) Criterion&rdquo;,{' '}
+            <i>International Journal of Speech, Language and the Law</i> 12(1), 2005. For recognised
+            practice in audio authentication, see the ENFSI Forensic Speech and Audio Analysis
+            Working Group&rsquo;s best practice manual for digital audio authenticity analysis. Ear
+            Witness is not accredited against either.
           </dd>
           <dt>Processing</dt>
           <dd>{processingRecord(d)}</dd>

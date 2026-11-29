@@ -20,12 +20,14 @@ import {
 } from '../src/lib/format';
 import { searchedSpan, shiftTotals, timingOf } from '../src/lib/report';
 import {
+  cutMeasure,
   ENGINE_DEFAULTS,
-  gradeCut,
-  gradeGrid,
-  gradeTime,
+  gridMeasure,
+  measureText,
   methodRows,
-  strengthOf,
+  NO_ERROR_RATE,
+  timeMeasure,
+  weakestCut,
 } from '../src/lib/strength';
 import { analysisFixture, repeatedAnalysis, splicedAnalysis } from './fixtures';
 
@@ -88,37 +90,35 @@ describe('formatters', () => {
   });
 });
 
-describe('strength', () => {
+describe('bars', () => {
   const t = ENGINE_DEFAULTS;
 
-  it('maps the ratio to the engine threshold onto one scale', () => {
-    expect(strengthOf(0.9)).toBe('below threshold');
-    expect(strengthOf(1)).toBe('at threshold');
-    expect(strengthOf(2.5)).toBe('above threshold');
-    expect(strengthOf(4)).toBe('well above threshold');
+  it('reads the grid on its own two bars, level and margin', () => {
+    const m = gridMeasure(analysisFixture().grid, t)!;
+    expect(m.readings.map((r) => r.needs)).toEqual(['10.0 dB', '3.0 dB']);
+    expect(m.readings[1]!.value).toMatch(/ over 60 Hz$/);
   });
 
-  it('grades the grid on its margin over the other family', () => {
-    expect(gradeGrid(analysisFixture().grid, t).strength).toBe('well above threshold');
-  });
-
-  it('grades a cut on the weaker of its size and z', () => {
+  it('reads a cut by its z and its size, each against its own bar', () => {
     const cut = splicedAnalysis().edits.discontinuities[0]!;
-    expect(gradeCut(cut, t)).toMatchObject({ strength: 'above threshold' });
-    expect(gradeCut(cut, t).ratio).toBeCloseTo(3.45, 2);
+    expect(measureText(cutMeasure(cut, t))).toMatch(/^z 34\.5 \(needs 10\), \d+° \(needs 29°\)$/);
+    expect(cutMeasure(cut, t).ratio).toBeCloseTo(3.45, 2);
+    expect(weakestCut([cut, { ...cut, zScore: 12 }], t)!.readings[0]!.value).toBe('z 12.0');
   });
 
-  it('grades a time placement on the weaker of z and r, like every other finding', () => {
+  it('reads a placement by z and r without folding them into a word', () => {
     const c = splicedAnalysis().match.candidates[0]!;
-    expect(gradeTime({ ...c, zScore: 40, correlation: 1 }, t).strength).toBe('at threshold');
-    expect(gradeTime({ ...c, zScore: 3 }, t).strength).toBe('below threshold');
+    expect(measureText(timeMeasure({ ...c, zScore: 8.9, correlation: 0.997 }, t))).toBe(
+      'z 8.9 (needs 5), r 0.997 (needs 0.80)',
+    );
   });
 
-  it('publishes the rules it grades by', () => {
-    const rows = methodRows(t);
-    expect(rows.map((r) => r.finding)).toContain('Was it cut?');
+  it('publishes the bars and claims no error rate', () => {
+    const rows = methodRows(t, 8);
     expect(rows.find((r) => r.finding === 'Was it cut?')!.rule).toContain('z 10 and 29°');
-    expect(rows.find((r) => r.finding === 'Scale')!.rule).toContain('no error rate is claimed');
+    expect(rows.find((r) => r.finding === 'Hum in a frame')!.rule).toContain('8 s frame');
+    expect(rows.some((r) => /one scale/.test(r.rule))).toBe(false);
+    expect(NO_ERROR_RATE).toContain('no error rate is claimed');
   });
 });
 
@@ -132,7 +132,9 @@ describe('timing', () => {
     ]);
     expect(tm.missingSec).toBe(120);
     expect(tm.joints).toEqual([{ atSec: 300, from: 1, to: 2, shiftSec: 120, kind: 'missing' }]);
-    expect(tm.missingStrength).toBe('at threshold');
+    expect(tm.weakest).toBe(
+      tm.pieces.reduce((w, p) => (p.measure.ratio < w.measure.ratio ? p : w)),
+    );
   });
 
   it('adds up every gap and names material that repeats', () => {
@@ -152,6 +154,8 @@ describe('timing', () => {
       backSec: 720,
       backJoints: 1,
     });
+    // Each gap is rounded before summing, so the total matches the gaps as printed.
+    expect(shiftTotals([120.4, 120.4, 120.4, 120.4]).missingSec).toBe(480);
   });
 
   it('says which days were searched', () => {

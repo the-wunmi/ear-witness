@@ -1,5 +1,17 @@
 import type { AnalyzeResult, CaseDetail, ReferenceSeries } from '@ear-witness/contracts';
-import { fmtBytes, fmtDate, fmtDb, fmtDuration, fmtInt, fmtNum, keepUnits } from '../../lib/format';
+import { useReferences } from '../../api/queries';
+import {
+  fmtBytes,
+  fmtDate,
+  fmtDb,
+  fmtDuration,
+  fmtInt,
+  fmtNum,
+  fmtUtc,
+  keepUnits,
+} from '../../lib/format';
+import { thresholdsOf } from '../../lib/strength';
+import { dateline } from './ReportFrame';
 
 function host(url: string | null): string | null {
   try {
@@ -9,8 +21,64 @@ function host(url: string | null): string | null {
   }
 }
 
-/** What was examined and against what, before any finding: identity, reference and quality. */
-export function Exhibit({
+/** "fc609f…8c77": enough to tell two files apart at a glance; the full hash is in Method. */
+function shortHash(h: string): string {
+  return `${h.slice(0, 6)}…${h.slice(-4)}`;
+}
+
+function fileName(d: CaseDetail): string {
+  const from = d.sourceType === 'url' ? host(d.sourceUrl) : null;
+  return (
+    d.media?.originalFilename ??
+    d.received?.filename ??
+    (from ? `the file at ${from}` : 'the uploaded file')
+  );
+}
+
+/** One line under the lede: which file, its fingerprint and when it was received. */
+export function FileLine({ d }: { d: CaseDetail }) {
+  const m = d.media;
+  const sha = m?.sha256 ?? d.received?.sha256 ?? null;
+  const facts = [
+    m ? fmtDuration(m.durationSec) : null,
+    fmtBytes(m?.sizeBytes ?? d.received?.sizeBytes ?? null),
+  ].filter((x) => x && x !== '—');
+  return (
+    <p className="fileline">
+      <span>
+        {!m && !d.received && d.sourceUrl ? (
+          <>
+            Link to <span className="fileline__name">{host(d.sourceUrl) ?? d.sourceUrl}</span>
+          </>
+        ) : (
+          <>
+            File <span className="fileline__name">{fileName(d)}</span>
+          </>
+        )}
+        {facts.length > 0 && <>, {keepUnits(facts.join(', '))}</>}
+      </span>
+      {sha && (
+        <span>
+          SHA-256{' '}
+          <a className="mono" href="#provenance" title={sha}>
+            {shortHash(sha)}
+          </a>
+        </span>
+      )}
+      <span>{dateline(d)}</span>
+    </p>
+  );
+}
+
+/** Format names as ffprobe gives them, without the repeats ("flac / flac" is "flac"). */
+function formatOf(f: string | null): string | null {
+  if (!f) return null;
+  const parts = [...new Set(f.split(' / '))];
+  return parts.join(' / ');
+}
+
+/** What was examined and against what: identity, custody, reference and engine settings. */
+export function Provenance({
   d,
   a,
   series,
@@ -19,34 +87,63 @@ export function Exhibit({
   a: AnalyzeResult | null;
   series: ReferenceSeries | null;
 }) {
+  const refs = useReferences();
   const m = d.media;
   const st = a?.enf.stats ?? null;
-  const from = d.sourceType === 'url' ? host(d.sourceUrl) : null;
-  const file = m
-    ? [
-        m.originalFilename ?? (from ? `fetched from ${from}` : 'uploaded file'),
-        m.format && new Set(m.format.split(' / ')).size === 1 ? m.format.split(' / ')[0] : m.format,
-        fmtDuration(m.durationSec),
-        fmtBytes(m.sizeBytes),
-        m.originalSampleRate ? `${fmtInt(m.originalSampleRate)} Hz` : null,
-      ]
-        .filter(Boolean)
-        .join(', ')
-    : from
-      ? `Link to ${from}`
-      : 'Uploaded file';
+  const t = thresholdsOf(a);
   const searched = a?.match.searched[0] ?? null;
+  const held = searched ? refs.data?.sources.find((s) => s.source === searched.source) : undefined;
+  const source =
+    d.sourceType === 'url'
+      ? m?.fetchedVia === 'apify'
+        ? 'Downloaded from a post at this link by a media extractor'
+        : 'Downloaded from this link'
+      : 'Uploaded to this station';
   return (
-    <dl className="exhibit" aria-label="Exhibit">
+    <dl className="exhibit" id="provenance" aria-label="Provenance">
       <dt>File</dt>
       <dd>
-        {keepUnits(file)}
-        {m && <>; analysed as mono at {fmtInt(m.analysisSampleRate)}&nbsp;Hz</>}
+        {keepUnits(
+          [
+            fileName(d),
+            formatOf(m?.format ?? null),
+            m ? fmtDuration(m.durationSec) : null,
+            fmtBytes(m?.sizeBytes ?? d.received?.sizeBytes ?? null),
+            m?.originalSampleRate ? `${fmtInt(m.originalSampleRate)} Hz` : null,
+          ]
+            .filter((x) => x && x !== '—')
+            .join(', '),
+        )}
       </dd>
-      {m && (
+      <dt>Source</dt>
+      <dd>
+        {source}
+        {d.sourceUrl && (
+          <>
+            : <span className="mono">{d.sourceUrl}</span>
+          </>
+        )}
+        .
+      </dd>
+      {(m || d.received) && (
         <>
           <dt>SHA-256</dt>
-          <dd className="mono">{m.sha256}</dd>
+          <dd>
+            <span className="mono">{m?.sha256 ?? d.received?.sha256}</span>
+            <span className="exhibit__note">
+              Of the bytes as received. The analysed audio is decoded from these bytes and resampled
+              to mono{m ? ` at ${fmtInt(m.analysisSampleRate)} Hz` : ''}, with no lossy step in
+              between.
+            </span>
+          </dd>
+        </>
+      )}
+      <dt>Received</dt>
+      <dd>{fmtUtc(d.createdAt)}</dd>
+      {d.status === 'completed' && (
+        <>
+          <dt>Finished</dt>
+          <dd>{fmtUtc(d.updatedAt)}</dd>
         </>
       )}
       {a && a.grid.nominalHz !== null && (
@@ -58,8 +155,9 @@ export function Exhibit({
             )}
             {st &&
               keepUnits(
-                `; median signal ${fmtDb(st.medianSnrDb)} above noise; ${fmtNum(st.validFrameRatio * 100, 0)}% of seconds readable`,
+                `; median per-frame signal ${fmtDb(st.medianSnrDb)} above noise (a frame counts from ${fmtDb(t.frameSnrDb)}); ${fmtNum(st.validFrameRatio * 100, 0)}% of seconds readable`,
               )}
+            .
           </dd>
         </>
       )}
@@ -67,20 +165,31 @@ export function Exhibit({
         <>
           <dt>Grid record</dt>
           <dd>
-            {series ? series.title : `${searched.source}, ${searched.area}`}
+            {series?.title ?? held?.title ?? `${searched.area} grid record`}
             {series?.days.map((day) => (
               <span key={day.date} className="exhibit__day">
-                {fmtDate(`${day.date}T00:00:00Z`)}, SHA-256{' '}
+                Day file {fmtDate(`${day.date}T00:00:00Z`)}, SHA-256{' '}
                 <span className="mono">{day.sha256}</span>
               </span>
             ))}
+            {held?.lastSyncAt && (
+              <span className="exhibit__day">
+                Held on this station; last checked against the publisher {fmtUtc(held.lastSyncAt)}.
+              </span>
+            )}
           </dd>
         </>
       )}
       {a && (
         <>
           <dt>Engine</dt>
-          <dd>Ear Witness hum engine {a.engineVersion}</dd>
+          <dd>
+            Ear Witness hum engine {a.engineVersion}. Hann window of {fmtNum(a.params.frameSec, 0)}{' '}
+            s every {fmtNum(a.params.hopSec, 0)} s, zero-padded to bins of at most 0.01 Hz; each
+            peak placed between bins on a log-parabola; harmonics combined at the fundamental. Grid
+            requested:{' '}
+            {a.params.gridRequested === 'auto' ? 'detect' : `${a.params.gridRequested} Hz`}.
+          </dd>
         </>
       )}
     </dl>

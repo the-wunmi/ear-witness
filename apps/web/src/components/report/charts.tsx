@@ -176,3 +176,62 @@ export function Scrubber({
     </div>
   );
 }
+
+/** Values between consecutive ticks, `parts` divisions per interval. */
+function between(ticks: number[], parts: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < ticks.length - 1; i++) {
+    const a = ticks[i]!;
+    const step = (ticks[i + 1]! - a) / parts;
+    for (let k = 1; k < parts; k++) out.push(a + k * step);
+  }
+  return out;
+}
+
+/**
+ * Chart-recorder paper under a plot: fine rules between the ticks, heavier rules on them, and a
+ * time-marker edge along the top, so every figure reads off the same strip.
+ */
+export function Ruling({
+  xTicks,
+  yTicks,
+  sx,
+  sy,
+  x0,
+  x1,
+  y0,
+  y1,
+}: {
+  xTicks: number[];
+  yTicks: number[];
+  sx: Scale;
+  sy: Scale;
+  x0: number;
+  x1: number;
+  /** Top and bottom of the plot, in pixels. */
+  y0: number;
+  y1: number;
+}) {
+  const inX = (x: number) => x > x0 + 0.5 && x < x1 - 0.5;
+  const inY = (y: number) => y > y0 + 0.5 && y < y1 - 0.5;
+  const minorX = between(xTicks, 4).map(sx).filter(inX);
+  const majorX = xTicks.map(sx).filter(inX);
+  const minorY = between(yTicks, 2).map(sy).filter(inY);
+  return (
+    <g aria-hidden="true">
+      {minorY.map((y) => (
+        <line key={`y${y}`} className="rule-minor" x1={x0} x2={x1} y1={y} y2={y} />
+      ))}
+      {minorX.map((x) => (
+        <line key={`x${x}`} className="rule-minor" x1={x} x2={x} y1={y0} y2={y1} />
+      ))}
+      {majorX.map((x) => (
+        <line key={`X${x}`} className="gridline" x1={x} x2={x} y1={y0} y2={y1} />
+      ))}
+      <line className="rule-edge" x1={x0} x2={x1} y1={y0} y2={y0} />
+      {[...minorX, ...majorX].map((x) => (
+        <line key={`m${x}`} className="rule-edge" x1={x} x2={x} y1={y0} y2={y0 + 3} />
+      ))}
+    </g>
+  );
+}

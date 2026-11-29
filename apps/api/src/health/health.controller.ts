@@ -77,6 +77,7 @@ export class HealthController {
         maxUploadBytes: this.config.maxUploadBytes,
         maxDurationSec: this.config.maxDurationSec,
       },
+      exampleCase: this.config.exampleCase,
     };
   }
 

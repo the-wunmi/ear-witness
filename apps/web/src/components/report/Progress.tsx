@@ -2,9 +2,10 @@ import { type CaseDetail, claimEntered } from '@ear-witness/contracts';
 import { useEffect, useState } from 'react';
 import { VISIBLE_STEPS } from '../../lib/copy';
 import { fmtClock } from '../../lib/format';
-import { Exhibit } from './Exhibit';
+import { FileLine } from './Exhibit';
 import { ClaimLine } from './parts';
-import { ReportFrame, type TocEntry } from './ReportFrame';
+import { Findings, pendingRow } from './Findings';
+import { QUESTIONS, ReportFrame, reportToc } from './ReportFrame';
 
 function useElapsed(fromIso: string, running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -115,15 +116,6 @@ export function StepStrip({ d }: { d: CaseDetail }) {
   );
 }
 
-const PENDING_ROWS = ['Which grid?', 'Was it cut?', 'What is missing?', 'When was it recorded?'];
-
-export const PENDING_TOC: TocEntry[] = [
-  { id: 'findings', label: 'Findings' },
-  { id: 'grid', no: 1, label: 'Which grid?' },
-  { id: 'cut', no: 2, label: 'Was it cut?' },
-  { id: 'when', no: 3, label: 'When was it recorded?' },
-];
-
 /** A case still running, before there is a hum trace to show. Heights are reserved so nothing jumps. */
 export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolean }) {
   const body = (
@@ -136,40 +128,29 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
   );
   if (inline) return body;
   return (
-    <ReportFrame d={d} toc={PENDING_TOC} actions={false}>
+    <ReportFrame d={d} toc={reportToc(false)} actions={false}>
       {body}
-      <Exhibit d={d} a={null} series={null} />
       <ClaimLine d={d} />
+      <FileLine d={d} />
       <section id="findings" aria-label="Findings">
-        <table className="table findings stack">
-          <caption className="sr-only">Findings, still being worked out</caption>
-          <thead>
-            <tr>
-              <th scope="col">Question</th>
-              <th scope="col">Finding</th>
-              <th scope="col">Basis</th>
-              {claimEntered(d.claim) && <th scope="col">Claim</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {PENDING_ROWS.map((q) => (
-              <tr key={q} className="is-pending">
-                <th scope="row" className="findings__q">
-                  {q}
-                </th>
-                <td className="findings__finding">
-                  <span className="findings__value dots">···</span>
-                </td>
-                <td className="findings__basis">not yet measured</td>
-                {claimEntered(d.claim) && <td className="findings__claim" />}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <Findings
+          caption="Findings, still being worked out"
+          withClaim={claimEntered(d.claim)}
+          rows={QUESTIONS.map((q) => pendingRow(q.id, q.label))}
+        />
       </section>
-      <div className="reserve" id="grid" aria-hidden="true">
+      <div className="reserve" aria-hidden="true">
         Fig. 1 appears here once the hum is traced.
       </div>
+      {QUESTIONS.map((q) => (
+        <section key={q.id} id={q.id} className="section" aria-labelledby={`${q.id}-h`}>
+          <h2 id={`${q.id}-h`} className="h2">
+            <span className="h2__no">{q.no}</span>
+            {q.label}
+          </h2>
+          <p className="muted small">Waiting for the analysis.</p>
+        </section>
+      ))}
     </ReportFrame>
   );
 }

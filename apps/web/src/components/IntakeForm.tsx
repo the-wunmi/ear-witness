@@ -81,6 +81,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const abort = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
   const touch = coarse();
 
   const maxBytes = config?.limits.maxUploadBytes;
@@ -239,55 +240,53 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               disabled={busy}
             />
           )}
-          <button type="submit" className="btn" disabled={busy}>
+          {file ? (
+            <button
+              type="button"
+              className="btn btn--quiet"
+              onClick={() => choose(null)}
+              disabled={busy}
+            >
+              Use a link instead
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--quiet"
+              onClick={() => fileInput.current?.click()}
+              disabled={busy}
+            >
+              Choose a file
+            </button>
+          )}
+          <button type="submit" className="btn" disabled={busy} ref={submitRef}>
             {uploading ? 'Uploading…' : busy ? 'Opening…' : 'Analyse'}
           </button>
+          <input
+            ref={fileInput}
+            id={ids.file}
+            type="file"
+            accept={MEDIA_ACCEPT}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            disabled={busy}
+            onChange={(e) => {
+              choose(e.target.files?.[0] ?? null);
+              requestAnimationFrame(() => submitRef.current?.focus());
+            }}
+          />
         </div>
-        <div className="source__file" id={ids.hint}>
-          {file ? (
-            <>
-              <span>
-                {fmtBytes(file.size)}. {limit}
-              </span>
-              <button
-                type="button"
-                className="linkbtn"
-                onClick={() => choose(null)}
-                disabled={busy}
-              >
-                Use a link instead
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={touch ? 'btn btn--quiet' : 'linkbtn'}
-                onClick={() => fileInput.current?.click()}
-                disabled={busy}
-              >
-                Choose a file
-              </button>
-              <input
-                ref={fileInput}
-                id={ids.file}
-                type="file"
-                accept={MEDIA_ACCEPT}
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                disabled={busy}
-                onChange={(e) => choose(e.target.files?.[0] ?? null)}
-              />
-              <span>
-                {config?.connectors.apify
+        <p className="source__hint" id={ids.hint}>
+          {file
+            ? `${fmtBytes(file.size)}. ${limit}`
+            : `Paste a link or drop a file. ${limit} ${
+                config?.connectors.apify
                   ? 'Links to posts on social and video sites work too.'
-                  : 'For a post on a social site, download the recording and upload it.'}{' '}
-                {limit}
-              </span>
-            </>
-          )}
-        </div>
+                  : 'For a post on a social site, download the recording first.'
+              }`}{' '}
+          Anyone with a report&rsquo;s link can open it; reports are not listed publicly.
+        </p>
         {uploading && (
           <div className="progress">
             <div className="progress__bar" aria-hidden="true">
@@ -312,22 +311,15 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
         </p>
       )}
 
-      <p className="privacy">
-        Anyone with a report&rsquo;s link can open it. Reports are not listed anywhere public; this
-        browser keeps its own list under Cases.
-      </p>
-
       <details className="claim" open={claimOpen || undefined}>
         <summary>Add what it is claimed to be</summary>
         <fieldset disabled={busy}>
           <legend className="sr-only">What the recording is claimed to be</legend>
-          <p className="hint">
-            Each part you enter is checked against the hum. The title is not read.
-          </p>
+          <p className="hint">Each part you enter is checked against the hum.</p>
           <div className="claim__grid">
             <div className="span">
               <label htmlFor={ids.title} className="label">
-                Title
+                Title <span className="label__note">shown on the report; not checked</span>
               </label>
               <input
                 id={ids.title}
@@ -375,7 +367,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 className="input num"
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder="2026-10-15 12:00"
+                placeholder="YYYY-MM-DD HH:MM"
                 aria-describedby={ids.when}
                 value={from}
                 onChange={(e) => {
@@ -393,7 +385,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 className="input num"
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder="2026-10-15 15:00"
+                placeholder="YYYY-MM-DD HH:MM"
                 aria-describedby={ids.when}
                 value={to}
                 onChange={(e) => {
@@ -405,7 +397,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
             <p className="hint span" id={ids.when} aria-live="polite">
               {preview
                 ? `Read as ${preview}. Only this window is searched for a time match.`
-                : 'UTC, not your local time. Only this window is then searched.'}
+                : 'Write both ends as year-month-day hour:minute in UTC, not your local time. Only this window is then searched.'}
             </p>
             <div>
               <label htmlFor={ids.grid} className="label">

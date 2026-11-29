@@ -324,6 +324,9 @@ export class CasesRepository {
         detail: s.detail,
         error: s.error,
       })),
+      received: m
+        ? { filename: m.originalFilename, sizeBytes: m.sizeBytes, sha256: m.sha256 }
+        : null,
       media:
         m && m.durationSec !== null && m.analysisSampleRate !== null
           ? {
@@ -425,6 +428,12 @@ function claimOf(row: CaseRow): Claim | null {
   return { place: row.claimPlace, unedited: row.claimUnedited, time };
 }
 
+/** The status a failed download got, when its stored message names one ("HTTP 404"). */
+function httpStatusOf(message: string | null): number | null {
+  const m = /\bHTTP (\d{3})\b/.exec(message ?? '');
+  return m ? Number(m[1]) : null;
+}
+
 function toSummary(row: CaseRow, analysis: AnalyzeResult | null): CaseSummary {
   return {
     slug: row.id,
@@ -437,6 +446,14 @@ function toSummary(row: CaseRow, analysis: AnalyzeResult | null): CaseSummary {
     headline: row.headline,
     claim: claimOf(row),
     brief: analysis ? briefOf(analysis) : null,
+    failure:
+      row.status === 'failed' && row.errorStep && row.errorCode
+        ? {
+            step: row.errorStep as StepName,
+            code: row.errorCode,
+            httpStatus: httpStatusOf(row.errorMessage),
+          }
+        : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

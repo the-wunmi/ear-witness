@@ -8,7 +8,7 @@ import {
   utcAtOffset,
 } from '@ear-witness/contracts';
 import { fmtDate } from './format';
-import { type Graded, gradeTime, type Strength, STRENGTH_ORDER, thresholdsOf } from './strength';
+import { type Measure, thresholdsOf, timeMeasure } from './strength';
 
 /** A stretch of the recording placed on a grid record. */
 export interface Placement {
@@ -18,7 +18,7 @@ export interface Placement {
   endSec: number;
   /** UTC of startSec under this placement. */
   startUtc: string;
-  graded: Graded;
+  measure: Measure;
 }
 
 export interface Piece extends Placement {
@@ -56,7 +56,8 @@ export interface Timing {
   backSec: number;
   repeatedJoints: number;
   reorderedJoints: number;
-  missingStrength: Strength | null;
+  /** The piece that cleared its bar by the least; a gap rests on the weaker of its two pieces. */
+  weakest: Placement | null;
   resolutionSec: number;
 }
 
@@ -97,7 +98,7 @@ export function wholePlacement(a: AnalyzeResult): Placement | null {
     startSec: 0,
     endSec: a.input.durationSec,
     startUtc: utcAtOffset(cand.startUtc, clipAlignSec(a), 0),
-    graded: gradeTime(cand, thresholdsOf(a)),
+    measure: timeMeasure(cand, thresholdsOf(a)),
   };
 }
 
@@ -112,20 +113,12 @@ export function matchedPieces(a: AnalyzeResult): Piece[] {
             startSec: g.startSec,
             endSec: g.endSec,
             startUtc: utcAtOffset(g.candidate.startUtc, segmentAlignSec(a, g), g.startSec),
-            graded: gradeTime(g.candidate, t),
+            measure: timeMeasure(g.candidate, t),
             shiftSec: g.shiftSec,
           },
         ]
       : [],
   );
-}
-
-export function weaker(a: Strength, b: Strength): Strength {
-  return STRENGTH_ORDER[Math.min(STRENGTH_ORDER.indexOf(a), STRENGTH_ORDER.indexOf(b))]!;
-}
-
-export function stronger(a: Strength, b: Strength): Strength {
-  return STRENGTH_ORDER[Math.max(STRENGTH_ORDER.indexOf(a), STRENGTH_ORDER.indexOf(b))]!;
 }
 
 /**
@@ -145,12 +138,14 @@ export function timingOf(a: AnalyzeResult): Timing | null {
       first,
       pieces,
       joints,
-      missingSec: joints.length ? missing.reduce((n, j) => n + j.shiftSec, 0) : null,
+      missingSec: joints.length ? missing.reduce((n, j) => n + Math.round(j.shiftSec), 0) : null,
       missingJoints: missing.length,
       backSec: back.reduce((n, j) => n - j.shiftSec, 0),
       repeatedJoints: joints.filter((j) => j.kind === 'repeated').length,
       reorderedJoints: joints.filter((j) => j.kind === 'reordered').length,
-      missingStrength: joints.length ? pieces.map((p) => p.graded.strength).reduce(weaker) : null,
+      weakest: joints.length
+        ? pieces.reduce((w, p) => (p.measure.ratio < w.measure.ratio ? p : w))
+        : null,
       resolutionSec: res,
     };
   }
@@ -166,7 +161,7 @@ export function timingOf(a: AnalyzeResult): Timing | null {
     backSec: 0,
     repeatedJoints: 0,
     reorderedJoints: 0,
-    missingStrength: null,
+    weakest: null,
     resolutionSec: res,
   };
 }
@@ -198,15 +193,19 @@ export function runnerUp(a: AnalyzeResult): MatchCandidate | null {
   return a.match.candidates[1] ?? null;
 }
 
-/** Totals over the joins of a piece-by-piece timing, from the per-join shifts alone. */
+/**
+ * Totals over the joins of a piece-by-piece timing, from the per-join shifts alone. Each shift is
+ * rounded to the second before summing, so a total always equals the sum of the gaps shown.
+ */
 export function shiftTotals(shiftsSec: number[]): {
   missingSec: number;
   missingJoints: number;
   backSec: number;
   backJoints: number;
 } {
-  const missing = shiftsSec.filter((s) => s >= 1);
-  const back = shiftsSec.filter((s) => s <= -1);
+  const whole = shiftsSec.map((s) => Math.round(s));
+  const missing = whole.filter((s) => s >= 1);
+  const back = whole.filter((s) => s <= -1);
   return {
     missingSec: missing.reduce((n, s) => n + s, 0),
     missingJoints: missing.length,

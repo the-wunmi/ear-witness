@@ -1,6 +1,6 @@
 import type { CaseDetail } from '@ear-witness/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
-import { fmtDateTime, fmtUtc } from '../../lib/format';
+import { fmtDate, fmtTime, fmtUtc, sameUtcDay } from '../../lib/format';
 
 export interface TocEntry {
   id: string;
@@ -8,17 +8,40 @@ export interface TocEntry {
   no?: number;
 }
 
+/** The four questions every report answers, in the order of its findings and sections. */
+export const QUESTIONS: ReadonlyArray<TocEntry & { no: number }> = [
+  { id: 'grid', no: 1, label: 'Which grid?' },
+  { id: 'cut', no: 2, label: 'Was it cut?' },
+  { id: 'missing', no: 3, label: 'What is missing?' },
+  { id: 'when', no: 4, label: 'When was it recorded?' },
+];
+
+export function reportToc(complete: boolean): TocEntry[] {
+  return [
+    { id: 'findings', label: 'Findings' },
+    ...QUESTIONS,
+    ...(complete
+      ? [
+          { id: 'limits', label: 'Limits' },
+          { id: 'method', label: 'Method and provenance' },
+        ]
+      : []),
+  ];
+}
+
 function finishedAt(d: CaseDetail): string | null {
   return d.status === 'completed' || d.status === 'failed' ? d.updatedAt : null;
 }
 
-/** "received and finished 29 Nov 2026, 01:48 UTC" when both fall in the same minute. */
+/** "received 29 Nov 2026, 01:48:10 UTC; finished 01:49:02 UTC". */
 export function dateline(d: CaseDetail): string {
-  const got = fmtDateTime(d.createdAt);
+  const got = `received ${fmtUtc(d.createdAt)}`;
   const done = finishedAt(d);
-  if (!done || d.status !== 'completed') return `received ${got}`;
-  const end = fmtDateTime(done);
-  return end === got ? `received and finished ${got}` : `received ${got}, finished ${end}`;
+  if (!done) return got;
+  const word = d.status === 'completed' ? 'finished' : 'stopped';
+  return sameUtcDay(d.createdAt, done)
+    ? `${got}; ${word} ${fmtTime(done)}`
+    : `${got}; ${word} ${fmtDate(done)}, ${fmtTime(done)}`;
 }
 
 /** The section nearest the top of the viewport, for the index. */
@@ -60,37 +83,54 @@ function Toc({ toc, current }: { toc: TocEntry[]; current: string | null }) {
   );
 }
 
+type Copy = 'idle' | 'copied' | 'failed';
+
 export function ReportFrame({
   d,
   toc,
   actions = true,
+  lede,
   children,
 }: {
   d: CaseDetail;
   toc: TocEntry[];
   /** Copy, JSON and print, once there is a finished report to share. */
   actions?: boolean;
+  /** The verdict in one or two plain sentences, under the title. */
+  lede?: ReactNode;
   children: ReactNode;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState<Copy>('idle');
   const done = finishedAt(d);
   const current = useCurrent(toc.map((e) => e.id));
-  const copy = async () => {
+  const href = typeof window === 'undefined' ? '' : window.location.href;
+  const onCopy = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
+      await navigator.clipboard.writeText(href);
+      setCopy('copied');
     } catch {
-      setCopied(false);
+      setCopy('failed');
     }
   };
   const tools = actions && (
     <div className="actions no-print">
-      <button type="button" className="linkbtn" onClick={() => void copy()}>
-        {copied ? 'Link copied' : 'Copy link to this report'}
+      <button type="button" className="linkbtn" onClick={() => void onCopy()}>
+        {copy === 'copied' ? 'Link copied' : 'Copy link to this report'}
       </button>
       <span className="sr-only" role="status">
-        {copied ? 'Link copied' : ''}
+        {copy === 'copied' ? 'Link copied' : copy === 'failed' ? 'Copy this link by hand' : ''}
       </span>
+      {copy === 'failed' && (
+        <label className="copybox">
+          <span>The browser would not copy. Copy this link:</span>
+          <input
+            className="input mono"
+            readOnly
+            value={href}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </label>
+      )}
       {d.analysis && (
         <a href={`/api/cases/${d.slug}/analysis.json`} download>
           Download analysis (JSON)
@@ -118,9 +158,16 @@ export function ReportFrame({
         </p>
         <header className="report__head">
           <p className="report__meta">
-            Report <span className="mono">{d.slug}</span>, {dateline(d)}
+            Report <span className="mono">{d.slug}</span>
+            <span className="report__meta-sep" aria-hidden="true">
+              {' '}
+              ·{' '}
+            </span>
+            <span className="sr-only">, </span>
+            title as given by the submitter
           </p>
           <h1 className="title">{d.title}</h1>
+          {lede}
         </header>
         <details className="toc-inline no-print">
           <summary>Contents</summary>

@@ -55,7 +55,9 @@ describe('checkClaim', () => {
   it('contradicts a place on the other grid frequency', () => {
     const [place] = checkClaim({ place: 'UA', unedited: false, time: null }, 60, true, clean60);
     expect(place).toMatchObject({ part: 'place', verdict: 'contradicts' });
-    expect(place!.reason).toBe('Ukraine runs at 50 Hz; this recording carries 60 Hz hum.');
+    expect(place!.reason).toBe(
+      'Ukraine runs at 50 Hz; this recording carries 60 Hz hum. A 60 Hz appliance near the microphone, or playback through 60 Hz equipment, would also do this.',
+    );
   });
 
   it('checks each entered part on its own', () => {

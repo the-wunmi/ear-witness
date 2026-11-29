@@ -21,6 +21,10 @@ const EnvSchema = z.object({
   HOST: z.string().default('0.0.0.0'),
   PORT: int(8080, 1),
   PUBLIC_BASE_URL: z.url().default('http://localhost:8080'),
+  EXAMPLE_CASE: z
+    .string()
+    .regex(/^[A-Za-z0-9]{22}$/)
+    .optional(),
   // Number of proxy hops whose X-Forwarded-For entries are trusted ("true" means one, "false" none).
   // Trusting every hop would let a client choose its own address and dodge the rate limits.
   TRUST_PROXY: z
@@ -128,6 +132,7 @@ export interface AppConfig {
   extractSampleRate: number;
   maxUploadBytes: number;
   maxDurationSec: number;
+  exampleCase: string | null;
   engineTimeoutMs: number;
   fetchTimeoutMs: number;
   workerConcurrency: number;
@@ -197,6 +202,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     extractSampleRate: e.EXTRACT_SAMPLE_RATE,
     maxUploadBytes: e.MAX_UPLOAD_BYTES,
     maxDurationSec: e.MAX_DURATION_SEC,
+    exampleCase: e.EXAMPLE_CASE ?? null,
     engineTimeoutMs: e.ENGINE_TIMEOUT_SEC * 1000,
     fetchTimeoutMs: e.FETCH_TIMEOUT_SEC * 1000,
     workerConcurrency: e.WORKER_CONCURRENCY,

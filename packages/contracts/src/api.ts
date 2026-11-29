@@ -104,6 +104,11 @@ export const CaseSummary = z.object({
   claim: Claim.nullable(),
   /** Condensed findings for lists and claim checks; null until analysed. */
   brief: CaseBrief.nullable(),
+  /** Where a failed case stopped, with the HTTP status a download got; null unless failed. */
+  failure: z
+    .object({ step: StepName, code: z.string(), httpStatus: z.int().nullable() })
+    .nullable()
+    .optional(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -113,6 +118,11 @@ export const CaseDetail = CaseSummary.extend({
   gridRequested: GridRequest,
   timeHint: TimeRange.nullable(),
   steps: z.array(CaseStep),
+  /** The uploaded or downloaded file as received, known before it is decoded. */
+  received: z
+    .object({ filename: z.string().nullable(), sizeBytes: z.int().min(0), sha256: Sha256Hex })
+    .nullable()
+    .optional(),
   media: Media.nullable(),
   /** Engine analysis with `match` and `artifacts` replaced by the match step's output. */
   analysis: AnalyzeResult.nullable(),
@@ -288,6 +298,8 @@ export const PublicConfig = z.object({
     maxUploadBytes: z.int().positive(),
     maxDurationSec: z.int().positive(),
   }),
+  /** A finished case this station shows on its home page as a worked example. */
+  exampleCase: CaseSlug.nullable().optional(),
 });
 export type PublicConfig = z.infer<typeof PublicConfig>;
 

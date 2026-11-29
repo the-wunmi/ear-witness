@@ -2,7 +2,7 @@ import { useElementWidth } from '../../hooks/useElementWidth';
 import { clockTicks, linePath, linearScale, niceTicks } from '../../lib/chart';
 import example from '../../lib/example.json';
 import { fmtClock, fmtDegrees, fmtNum } from '../../lib/format';
-import { XAxis, YAxis } from './charts';
+import { Ruling, XAxis, YAxis } from './charts';
 
 /**
  * Fig. 1 as a report draws it, from the engine's output on the bundled synthetic test recording,
@@ -39,6 +39,16 @@ export function ExampleFigure() {
         role="img"
         aria-label={`Hum frequency through a 12-minute test recording, with a break at ${label}.`}
       >
+        <Ruling
+          xTicks={clockTicks(0, example.durationSec, x1 - m.left)}
+          yTicks={ticks}
+          sx={sx}
+          sy={sy}
+          x0={m.left}
+          x1={x1}
+          y0={m.top}
+          y1={y1}
+        />
         <YAxis ticks={ticks} sy={sy} x0={m.left} x1={x1} format={(v) => fmtNum(v, 2)} unit="Hz" />
         <line className="baseline" x1={m.left} x2={x1} y1={y1} y2={y1} />
         <path className="rec" d={linePath(example.timesSec, example.freqHz, sx, sy)} />

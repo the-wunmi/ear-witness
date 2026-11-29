@@ -1,47 +1,89 @@
-import type { ReferencesResponse } from '@ear-witness/contracts';
+import type { CaseSummary, ReferencesResponse } from '@ear-witness/contracts';
 import { Link } from 'react-router';
-import { useConfig, useReferences } from '../api/queries';
+import { useConfig, useExampleCase, useMyCases, useReferences } from '../api/queries';
 import { IntakeForm } from '../components/IntakeForm';
 import { ExampleFigure } from '../components/report/ExampleFigure';
-import { fmtDate } from '../lib/format';
-import { GRID_PUBLISHERS } from '../lib/sources';
+import { Excerpt } from '../components/report/Report';
+import { useMySlugs } from '../lib/mine';
+import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
+import { caseResult } from './CasesPage';
 
-/** "15 Oct 2026" or "3 days, 1 Oct 2026 to 3 Oct 2026". */
-export function daysHeld(s: ReferencesResponse['sources'][number]): string | null {
-  if (s.days === 0 || !s.coverageStartUtc || !s.coverageEndUtc) return null;
-  const last = new Date(Date.parse(s.coverageEndUtc) - 1000).toISOString();
-  return s.days === 1
-    ? fmtDate(s.coverageStartUtc)
-    : `${s.days} days, ${fmtDate(s.coverageStartUtc)} to ${fmtDate(last)}`;
-}
-
-/** One sentence on which grid records this copy of Ear Witness can time against. */
+/** One line on which grid records this station can time against. */
 function Sources({ refs }: { refs: ReferencesResponse | undefined }) {
   if (!refs) return <p className="sources">&nbsp;</p>;
   const held = refs.sources.filter((s) => s.days > 0);
-  if (!held.length)
-    return (
-      <p className="sources">
-        No grid record is installed yet, so recordings get the grid and cut checks but no time.{' '}
-        <Link to="/method">Method and sources</Link>
-      </p>
-    );
   return (
     <p className="sources">
-      Timing uses{' '}
-      {held
-        .map((s) => {
-          const pub = GRID_PUBLISHERS[s.source];
-          return `the ${s.area} record published by ${pub?.publisher ?? s.title}, held here for ${daysHeld(s)}`;
-        })
-        .join(' and ')}
-      . Operators publish{' '}
-      {held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
-        ? GRID_PUBLISHERS[held[0]!.source]!.lag
-        : 'weeks after the month ends'}
-      , so recent recordings cannot be timed yet, and there is no open per-second record for
-      60&nbsp;Hz grids. <Link to="/method">Method and sources</Link>
+      {held.length
+        ? `Timing searches ${held.map((s) => `the ${s.area} record for ${daysHeld(s)}`).join(' and ')}. Operators publish ${
+            held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
+              ? GRID_PUBLISHERS[held[0]!.source]!.lag
+              : 'weeks after the month ends'
+          }, so recent recordings cannot be timed yet.`
+        : 'No grid record is held yet, so recordings get the grid and cut checks but no time.'}{' '}
+      <Link to="/method">Method and sources</Link>
     </p>
+  );
+}
+
+function Recent() {
+  const slugs = useMySlugs();
+  const list = useMyCases(slugs.slice(0, 3));
+  const items = list.data?.items ?? [];
+  if (!slugs.length || !items.length) return null;
+  return (
+    <section className="home__recent" aria-labelledby="recent-h">
+      <h2 id="recent-h" className="home__h">
+        Your recent cases
+      </h2>
+      <ul className="recent">
+        {items.map((c: CaseSummary) => (
+          <li key={c.slug}>
+            <Link to={`/cases/${c.slug}`}>{c.title}</Link>
+            <span className={caseResult(c).alarm ? 'alarm' : 'muted'}>{caseResult(c).text}</span>
+          </li>
+        ))}
+      </ul>
+      {slugs.length > 3 && (
+        <p className="small">
+          <Link to="/cases">All {slugs.length} cases</Link>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Example({ slug }: { slug: string | null | undefined }) {
+  const ex = useExampleCase(slug);
+  const d = ex.data;
+  if (slug && d && d.status === 'completed' && d.analysis?.enf.detected) {
+    return (
+      <section className="home__example" aria-labelledby="example-h">
+        <div className="home__example-head">
+          <h2 id="example-h" className="home__h">
+            A finished report: <q>{d.title}</q>
+          </h2>
+          <Link to={`/cases/${d.slug}`}>Open the full report</Link>
+        </div>
+        <Excerpt d={d} />
+      </section>
+    );
+  }
+  if (slug && ex.isPending) return <div className="home__example reserve" aria-hidden="true" />;
+  return (
+    <section className="home__example" aria-labelledby="example-h">
+      <div className="home__example-head">
+        <h2 id="example-h" className="home__h">
+          What a report shows
+        </h2>
+      </div>
+      <ExampleFigure />
+      <p className="caption">
+        <b>Fig. 1</b> as a report draws it, from the engine&rsquo;s output on a 12-minute synthetic
+        test recording with two minutes removed at 7:00. The hum&rsquo;s frequency wanders as the
+        grid does; at the join its phase jumps.
+      </p>
+    </section>
   );
 }
 
@@ -50,25 +92,15 @@ export function HomePage() {
   const refs = useReferences();
   return (
     <div className="home">
-      <div className="home__intake">
-        <h1 className="home__lede">
+      <section className="home__intake" aria-labelledby="home-h">
+        <h1 id="home-h" className="home__lede">
           Mains hum in a recording tells which grid it was made on, where it was cut, and when.
         </h1>
         <IntakeForm config={config.data} />
-      </div>
-      <aside className="home__example" aria-labelledby="example-h">
-        <h2 id="example-h" className="home__example-h">
-          What comes back
-        </h2>
-        <ExampleFigure />
-        <p className="caption">
-          <b>Example.</b> A 12-minute synthetic test recording with two minutes removed at 7:00. The
-          hum&rsquo;s frequency wanders as the grid does; at the join its phase jumps, and the
-          report marks the cut, measures what is missing against the grid record and gives a
-          candidate time, each with the number it rests on.
-        </p>
         <Sources refs={refs.data} />
-      </aside>
+      </section>
+      <Recent />
+      {config.data && <Example slug={config.data.exampleCase} />}
     </div>
   );
 }

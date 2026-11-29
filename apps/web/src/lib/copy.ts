@@ -11,8 +11,8 @@ export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done:
 
 export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
   no_hum: {
-    h1: 'No mains hum in this recording',
-    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises above the background noise. So the recording cannot be placed on a grid, checked for cuts or timed. This is common for outdoor, battery-powered or heavily processed audio, and hum can also be filtered out on purpose. Either way it is not evidence of fakery.',
+    h1: 'No mains hum detected',
+    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises far enough above the background noise to be detected. So the recording cannot be placed on a grid, checked for cuts or timed. This is common for outdoor, battery-powered or heavily processed audio, and hum can also be filtered out on purpose. Either way it is not evidence of fakery.',
   },
   low_snr: {
     h1: 'The hum is too faint to trace',

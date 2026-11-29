@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { FAILURE, FAILURE_FALLBACK, NO_ENF, VISIBLE_STEPS } from '../../lib/copy';
 import { fmtDb, fmtUtc } from '../../lib/format';
 import { thresholdsOf } from '../../lib/strength';
-import { Exhibit } from './Exhibit';
+import { FileLine, Provenance } from './Exhibit';
 import { ClaimLine, Verdict } from './parts';
 import { ReportFrame } from './ReportFrame';
 
@@ -38,13 +38,21 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
     <ReportFrame
       d={d}
       toc={[
-        { id: 'findings', label: 'Finding' },
+        { id: 'findings', label: 'Findings' },
         { id: 'next', label: 'What to try' },
-        { id: 'method', label: 'Method' },
+        { id: 'method', label: 'Method and provenance' },
       ]}
+      lede={
+        <p className="lede">
+          {reason.h1}.{' '}
+          {(a.enf.noEnfReason ?? 'no_hum') === 'no_hum' &&
+            `At both mains frequencies the hum stays under the ${fmtDb(t.gridMinCombinedSnrDb)} detection threshold. `}
+          Nothing about the grid, cuts or time can be read from it.
+        </p>
+      }
     >
-      <Exhibit d={d} a={a} series={null} />
       <ClaimLine d={d} />
+      <FileLine d={d} />
       <section id="findings" className="outcome" aria-labelledby="outcome-h">
         <h2 id="outcome-h" className="outcome__h">
           {reason.h1}
@@ -108,6 +116,7 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         <h2 id="method-h" className="h2">
           Method
         </h2>
+        <Provenance d={d} a={a} series={null} />
         <dl className="method">
           <dt>Search</dt>
           <dd>
@@ -164,6 +173,7 @@ export function FailedReport({ d }: { d: CaseDetail }) {
       actions={false}
     >
       <ClaimLine d={d} />
+      <FileLine d={d} />
       <section id="findings" className="outcome" aria-labelledby="outcome-h">
         <h2 id="outcome-h" className="outcome__h">
           No report
@@ -182,7 +192,9 @@ export function FailedReport({ d }: { d: CaseDetail }) {
             {d.sourceType === 'url' ? 'Try another link' : 'Try another file'}
           </Link>
           <span className="small">
-            {claimEntered(d.claim) ? 'The title and claim are kept.' : 'The title is kept.'}
+            {claimEntered(d.claim)
+              ? 'Your title and claim stay filled in.'
+              : 'Your title stays filled in.'}
           </span>
         </p>
       </section>

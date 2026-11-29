@@ -5,28 +5,7 @@ import type {
   GridResult,
   MatchCandidate,
 } from '@ear-witness/contracts';
-import { fmtDb, fmtDegrees, fmtHz, fmtNum, fmtR } from './format';
-
-/**
- * One scale for every finding, named for what it measures: how far the value clears the
- * threshold at which the engine reports the finding at all. The thresholds are the engine's own
- * and have not been validated against casework, so the words claim no error rate.
- */
-export type Strength =
-  'well above threshold' | 'above threshold' | 'at threshold' | 'below threshold';
-
-export const STRENGTH_STEPS: ReadonlyArray<{ word: Strength; atLeast: number }> = [
-  { word: 'well above threshold', atLeast: 4 },
-  { word: 'above threshold', atLeast: 2 },
-  { word: 'at threshold', atLeast: 1 },
-];
-
-export const STRENGTH_ORDER: Strength[] = [
-  'below threshold',
-  'at threshold',
-  'above threshold',
-  'well above threshold',
-];
+import { fmtDb, fmtDegrees, fmtHz, fmtMilliHz, fmtNum, fmtR, fmtZ } from './format';
 
 /** Used only for analyses written before the engine published its constants. */
 export const ENGINE_DEFAULTS: EngineThresholds = {
@@ -48,12 +27,19 @@ export function thresholdsOf(a: AnalyzeResult | null | undefined): EngineThresho
   return a?.thresholds ?? ENGINE_DEFAULTS;
 }
 
-export function strengthOf(ratio: number): Strength {
-  return STRENGTH_STEPS.find((s) => ratio >= s.atLeast)?.word ?? 'below threshold';
+/** One measured quantity beside the value the engine requires before it reports the finding. */
+export interface Reading {
+  value: string;
+  needs: string;
 }
 
-export interface Graded {
-  strength: Strength;
+/**
+ * What a finding rests on, in its own units. Each kind of finding has its own bar, so the
+ * readings are shown as measured and never folded into one shared scale. `ratio` (the smallest
+ * measured-to-required ratio) is used only to pick the weakest of several readings of one kind.
+ */
+export interface Measure {
+  readings: Reading[];
   ratio: number;
 }
 
@@ -68,49 +54,92 @@ export function gridMargin(g: GridResult): { winner: number; loser: number; marg
   };
 }
 
-export function gradeGrid(g: GridResult, t: EngineThresholds): Graded {
-  if (g.nominalHz === null) return { strength: 'below threshold', ratio: 0 };
+export function gridMeasure(g: GridResult, t: EngineThresholds): Measure | null {
+  if (g.nominalHz === null) return null;
   const { winner, margin } = gridMargin(g);
-  if (winner < t.gridMinCombinedSnrDb) return { strength: 'below threshold', ratio: 0 };
-  const ratio = margin / t.gridMinMarginDb;
-  return { strength: strengthOf(ratio), ratio };
+  const other = g.nominalHz === 60 ? 50 : 60;
+  return {
+    readings: [
+      { value: `${fmtDb(winner)} combined`, needs: fmtDb(t.gridMinCombinedSnrDb) },
+      { value: `${fmtDb(margin)} over ${other} Hz`, needs: fmtDb(t.gridMinMarginDb) },
+    ],
+    ratio: Math.min(winner / t.gridMinCombinedSnrDb, margin / t.gridMinMarginDb),
+  };
 }
 
-/** A cut is graded on whichever of its measurements clears its own threshold by the most. */
-export function gradeCut(d: Discontinuity, t: EngineThresholds): Graded {
+export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
+  const readings: Reading[] = [];
   const ratios: number[] = [];
-  if (d.phaseJumpRad !== null && d.zScore !== null)
-    ratios.push(Math.min(d.zScore / t.phaseZ, d.phaseJumpRad / t.phaseMinRad));
-  if (d.magnitudeHz !== null && d.zScore !== null)
-    ratios.push(Math.min(d.zScore / t.freqZ, Math.abs(d.magnitudeHz) / t.freqMinStepHz));
-  if (d.kind === 'gap') ratios.push(d.confidence / t.editMinConfidence);
-  const ratio = ratios.length ? Math.max(...ratios) : 0;
-  return { strength: strengthOf(ratio), ratio };
+  if (d.zScore !== null) {
+    const bar = d.phaseJumpRad !== null ? t.phaseZ : t.freqZ;
+    readings.push({ value: `z ${fmtZ(d.zScore)}`, needs: fmtNum(bar, 0) });
+    ratios.push(d.zScore / bar);
+  }
+  if (d.phaseJumpRad !== null) {
+    readings.push({ value: fmtDegrees(d.phaseJumpRad), needs: fmtDegrees(t.phaseMinRad) });
+    ratios.push(d.phaseJumpRad / t.phaseMinRad);
+  } else if (d.magnitudeHz !== null) {
+    readings.push({
+      value: fmtMilliHz(Math.abs(d.magnitudeHz), 1),
+      needs: fmtMilliHz(t.freqMinStepHz, 0),
+    });
+    ratios.push(Math.abs(d.magnitudeHz) / t.freqMinStepHz);
+  }
+  if (!readings.length) {
+    readings.push({
+      value: `confidence ${fmtNum(d.confidence, 2)}`,
+      needs: fmtNum(t.editMinConfidence, 1),
+    });
+    ratios.push(d.confidence / t.editMinConfidence);
+  }
+  return { readings, ratio: Math.min(...ratios) };
 }
 
-export function gradeTime(c: MatchCandidate, t: EngineThresholds): Graded {
-  const ratio = Math.min(c.zScore / t.matchZ, c.correlation / t.matchCorrelation);
-  return { strength: strengthOf(ratio), ratio };
+/** The weakest cut of several, which sets how close the set of cuts came to its bar. */
+export function weakestCut(cuts: Discontinuity[], t: EngineThresholds): Measure | null {
+  if (!cuts.length) return null;
+  return cuts.map((c) => cutMeasure(c, t)).reduce((a, b) => (b.ratio < a.ratio ? b : a));
 }
 
-/** Rows of the published table in Method, built from the same constants used above. */
-export function methodRows(t: EngineThresholds): Array<{ finding: string; rule: string }> {
+export function timeMeasure(c: MatchCandidate, t: EngineThresholds): Measure {
+  return {
+    readings: [
+      { value: `z ${fmtZ(c.zScore)}`, needs: fmtNum(t.matchZ, 0) },
+      { value: `r ${fmtR(c.correlation)}`, needs: fmtR(t.matchCorrelation, 2) },
+    ],
+    ratio: Math.min(c.zScore / t.matchZ, c.correlation / t.matchCorrelation),
+  };
+}
+
+/** "z 8.9 (needs 5), r 0.997 (needs 0.80)" for text that cannot carry markup. */
+export function measureText(m: Measure): string {
+  return m.readings.map((r) => `${r.value} (needs ${r.needs})`).join(', ');
+}
+
+/** The bars in Method, built from the same constants the report used. */
+export function methodRows(
+  t: EngineThresholds,
+  frameSec?: number,
+): Array<{ finding: string; rule: string }> {
   return [
     {
       finding: 'Which grid?',
-      rule: `The winning harmonic family must reach ${fmtDb(t.gridMinCombinedSnrDb)} above the noise and beat the other family by ${fmtDb(t.gridMinMarginDb)}. Strength is the margin divided by ${fmtDb(t.gridMinMarginDb)}.`,
+      rule: `The stronger harmonic family must reach ${fmtDb(t.gridMinCombinedSnrDb)} combined (the power mean of its two strongest harmonics, each a peak's height over the noise beside it, from a spectrum of the whole recording) and beat the other family by ${fmtDb(t.gridMinMarginDb)}.`,
     },
     {
       finding: 'Was it cut?',
-      rule: `A phase step is reported above z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step above z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Either must also reach a combined confidence of ${fmtNum(t.editMinConfidence, 1)}. Strength is the smaller ratio of size and z to their thresholds.`,
+      rule: `A phase step is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Either must also reach a combined confidence of ${fmtNum(t.editMinConfidence, 1)}. A smaller step is not reported.`,
     },
     {
-      finding: 'When? and What is missing?',
-      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. Strength is the smaller ratio. Only the days Ear Witness holds are searched, so a time is always a candidate, whatever its strength. A gap between pieces takes the weaker piece's strength.`,
+      finding: 'What is missing? When was it recorded?',
+      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. A gap is measured only between two pieces that each match. Only the days Ear Witness holds are searched, so a time is always a candidate.`,
     },
     {
-      finding: 'Scale',
-      rule: `The measured value divided by its threshold: well above threshold at ${STRENGTH_STEPS[0]!.atLeast}× or more, above threshold from ${STRENGTH_STEPS[1]!.atLeast}×, at threshold from ${STRENGTH_STEPS[2]!.atLeast}×, below threshold under that. A finding of absence, such as no cut, gets no strength word. The thresholds are the engine's own and have not been validated against casework; no error rate is claimed.`,
+      finding: 'Hum in a frame',
+      rule: `A one-second reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}frame stands ${fmtDb(t.frameSnrDb)} above the noise beside it. This is a per-frame test and differs from the whole-recording grid test above.`,
     },
   ];
 }
+
+export const NO_ERROR_RATE =
+  'These bars are the engine’s own and have not been validated against casework. A reading over its bar says the engine would report it, not how likely it is to be wrong: no error rate is claimed.';

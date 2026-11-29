@@ -1,7 +1,6 @@
 import { useReferences } from '../api/queries';
-import { methodRows, ENGINE_DEFAULTS } from '../lib/strength';
-import { GRID_PUBLISHERS } from '../lib/sources';
-import { daysHeld } from './HomePage';
+import { ENGINE_DEFAULTS, methodRows, NO_ERROR_RATE } from '../lib/strength';
+import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 
 export function MethodPage() {
   const refs = useReferences();
@@ -88,7 +87,7 @@ export function MethodPage() {
                     <td data-label="Resolution">{pub?.resolution ?? 'see source'}</td>
                     <td data-label="Published">{pub?.lag ?? 'see source'}</td>
                     <td data-label="Held here">
-                      {s.status === 'syncing' ? 'updating now' : (daysHeld(s) ?? 'not installed')}
+                      {s.status === 'syncing' ? 'updating now' : (daysHeld(s) ?? 'not held yet')}
                     </td>
                   </tr>
                 );
@@ -105,18 +104,19 @@ export function MethodPage() {
         </div>
       </section>
 
-      <section className="section" aria-labelledby="scale-h">
-        <h2 id="scale-h" className="h2">
-          How strength is graded
+      <section className="section" aria-labelledby="bars-h">
+        <h2 id="bars-h" className="h2">
+          What each finding needs
         </h2>
         <p className="doc__p">
-          Each finding is graded by how far its measurement clears the engine&rsquo;s own threshold
-          for reporting it. These are the engine&rsquo;s defaults; every report prints the values it
-          was graded by.
+          Every finding in a report is printed with the reading it rests on and the value the engine
+          needs before it reports that kind of finding at all. The bars measure different things, so
+          they are shown as measured and never folded into one scale. These are the engine&rsquo;s
+          defaults; every report prints the values it used. {NO_ERROR_RATE}
         </p>
         <table className="table table--dense">
           <tbody>
-            {methodRows(ENGINE_DEFAULTS).map((r) => (
+            {methodRows(ENGINE_DEFAULTS, 8).map((r) => (
               <tr key={r.finding}>
                 <th scope="row">{r.finding}</th>
                 <td>{r.rule}</td>

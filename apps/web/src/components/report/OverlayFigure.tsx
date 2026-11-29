@@ -3,11 +3,11 @@ import { useElementWidth } from '../../hooks/useElementWidth';
 import { clockTicks, linePath, linearScale, niceTicks } from '../../lib/chart';
 import { fmtClock, fmtNum, fmtTimeBare } from '../../lib/format';
 import type { Placement } from '../../lib/report';
-import { XAxis, YAxis } from './charts';
+import { Ruling, XAxis, YAxis } from './charts';
 
 /**
  * The whole recording laid on its single best alignment. Across a cut one alignment cannot be
- * right, so the part after the first cut is shaded and the chart is offered for comparison only.
+ * right, so the part after the first cut is hatched and the chart is offered for comparison only.
  */
 export function OverlayFigure({
   a,
@@ -48,9 +48,30 @@ export function OverlayFigure({
   return (
     <div ref={ref}>
       <svg className="chart" width={width} height={height} role="img" aria-label={label}>
+        <defs>
+          <pattern
+            id="nofit-hatch"
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line className="hatch" x1="0" y1="0" x2="0" y2="6" />
+          </pattern>
+        </defs>
+        <Ruling
+          xTicks={ticks}
+          yTicks={yTicks}
+          sx={sx}
+          sy={sy}
+          x0={m.left}
+          x1={x1}
+          y0={m.top}
+          y1={m.top + plotH}
+        />
         {cutSec !== null && (
           <rect
-            className="missing"
+            fill="url(#nofit-hatch)"
             x={sx(cutSec)}
             y={m.top}
             width={Math.max(0, x1 - sx(cutSec))}

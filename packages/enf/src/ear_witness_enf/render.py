@@ -18,15 +18,15 @@ from .edits import EditsResult
 from .matcher import Match
 from .tracker import FRAME_SNR_DB, Track
 
-# Paper palette shared with the web report: one blue ink for the measured signal, vermilion for cuts.
-BG = "#F4F1EA"
-PANEL = "#F4F1EA"
-INK = "#1A1A18"
-MUTED = "#4A4740"
-GRIDLINE = "#DDD7CA"
-TRACE = "#1F3F73"
-REF = "#7A7466"
-SPLICE = "#A8321F"
+# The web report's inks on white: one blue for the measured signal, vermilion for cuts.
+BG = "#FFFFFF"
+PANEL = "#FFFFFF"
+INK = "#15181B"
+MUTED = "#3F454B"
+GRIDLINE = "#D9DDE0"
+TRACE = "#1D4E89"
+REF = "#3F454B"
+SPLICE = "#B3261E"
 CMAP = "cividis"
 DPI = 100
 SIZE = (12.0, 5.0)

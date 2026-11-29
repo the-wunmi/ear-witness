@@ -9,7 +9,7 @@ import {
   niceTicks,
 } from '../../lib/chart';
 import { fmtClock, fmtDb, fmtDegrees, fmtHz, fmtMilliHz, fmtNum } from '../../lib/format';
-import { Scrubber, XAxis, YAxis } from './charts';
+import { Ruling, Scrubber, XAxis, YAxis } from './charts';
 
 export interface CutMark {
   timeSec: number;
@@ -21,9 +21,11 @@ interface Props {
   cuts: CutMark[];
   cursor: number | null;
   onCursor: (t: number | null) => void;
+  /** Level a frame's hum must reach to count, for the idle readout. */
+  frameSnrDb: number;
 }
 
-export function HumFigure({ a, cuts, cursor, onCursor }: Props) {
+export function HumFigure({ a, cuts, cursor, onCursor, frameSnrDb }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>(900);
   const enf = a.enf;
   const sigma = a.quality.frameErrorHz ?? 0;
@@ -42,7 +44,9 @@ export function HumFigure({ a, cuts, cursor, onCursor }: Props) {
   const idle = (
     <>
       {ys.length.toLocaleString('en-GB')} readings, {fmtHz(lo, 3)} to {fmtHz(hi, 3)}
-      {st ? `; median signal ${fmtDb(st.medianSnrDb)} above noise` : ''}
+      {st
+        ? `; median per-frame signal ${fmtDb(st.medianSnrDb)} above noise, a frame counting from ${fmtDb(frameSnrDb)}`
+        : ''}
     </>
   );
   if (width <= 0) {
@@ -74,7 +78,7 @@ export function HumFigure({ a, cuts, cursor, onCursor }: Props) {
     at === null ? null : (
       <>
         At <b>{fmtClock(at)}</b>: {f === null ? 'no reliable reading' : fmtHz(f, 3)}
-        {snr !== null && `, signal ${fmtDb(snr)} above noise`}
+        {snr !== null && `; this frame's signal ${fmtDb(snr)} above noise`}
       </>
     );
   const valueText =
@@ -104,6 +108,16 @@ export function HumFigure({ a, cuts, cursor, onCursor }: Props) {
               <rect x={m.left} y={m.top} width={Math.max(0, x1 - m.left)} height={plotH} />
             </clipPath>
           </defs>
+          <Ruling
+            xTicks={xTicks}
+            yTicks={yTicks}
+            sx={sx}
+            sy={sy}
+            x0={m.left}
+            x1={x1}
+            y0={m.top}
+            y1={m.top + plotH}
+          />
           <YAxis
             ticks={yTicks}
             sy={sy}

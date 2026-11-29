@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { useConfig } from '../api/queries';
+import { useConfig, useReferences } from '../api/queries';
+import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 
 /** The mark: a hum line that breaks where a cut falls. */
 export function Mark() {
@@ -30,6 +31,8 @@ export function Layout() {
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
   const config = useConfig();
+  const refs = useReferences();
+  const held = (refs.data?.sources ?? []).filter((x) => x.days > 0);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -69,8 +72,16 @@ export function Layout() {
       </main>
       <footer className="colophon">
         <p>
-          Ear Witness{config.data ? ` ${config.data.version}` : ''}. Grid frequency records from the
-          National Energy System Operator (NESO) and Fingrid, used under their open licences.{' '}
+          Ear Witness{config.data ? ` ${config.data.version}` : ''}.{' '}
+          {refs.data &&
+            (held.length
+              ? `Grid records held: ${held
+                  .map((x) => {
+                    const pub = GRID_PUBLISHERS[x.source];
+                    return `${x.area}, ${daysHeld(x)}, from ${pub?.short ?? x.title}${pub ? ` under the ${pub.licence}` : ''}`;
+                  })
+                  .join('; ')}. `
+              : 'No grid record held yet. ')}
           <Link to="/method">Method and sources</Link>
         </p>
       </footer>

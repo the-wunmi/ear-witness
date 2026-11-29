@@ -350,6 +350,7 @@ reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `
 | NODE_ENV | development | |
 | HOST / PORT | 0.0.0.0 / 8080 | |
 | PUBLIC_BASE_URL | http://localhost:8080 | absolute links in notifications and archives |
+| EXAMPLE_CASE | (unset) | slug of a finished case the home page excerpts as a worked example |
 | TRUST_PROXY | 1 | proxy hops whose X-Forwarded-For entries are trusted for client IPs (rate limits); `true` = 1, `false` = 0 |
 | DATA_DIR | ./data (repo root) | persistent root; on the Sprite, /home/sprite/ear-witness-data |
 | DATABASE_PATH | $DATA_DIR/ear-witness.db | |

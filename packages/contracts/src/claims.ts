@@ -287,6 +287,11 @@ function utcShort(iso: string): string {
  * Checks each part of a claim the user entered against the findings. Parts that were not
  * entered are not returned; nothing is inferred from the case title.
  */
+/** "Great Britain" for "United Kingdom (Great Britain)". */
+function shortName(p: ClaimPlaceInfo): string {
+  return /\(([^)]+)\)/.exec(p.name)?.[1] ?? p.name;
+}
+
 export function checkClaim(
   claim: Claim | null | undefined,
   gridHz: GridHz | null,
@@ -308,13 +313,13 @@ export function checkClaim(
       parts.push({
         part: 'place',
         verdict: 'contradicts',
-        reason: `${place.name} runs at ${place.hz} Hz; this recording carries ${gridHz} Hz hum.`,
+        reason: `${place.name} runs at ${place.hz} Hz; this recording carries ${gridHz} Hz hum. A ${gridHz} Hz appliance near the microphone, or playback through ${gridHz} Hz equipment, would also do this.`,
       });
     } else {
       parts.push({
         part: 'place',
         verdict: 'consistent',
-        reason: `${place.name} runs at ${place.hz} Hz, and so does this hum. That rules out ${place.hz === 50 ? 60 : 50} Hz countries; it does not place the recording in ${place.name}.`,
+        reason: `${shortName(place)} runs at ${place.hz} Hz, as does this hum. That rules out ${place.hz === 50 ? 60 : 50} Hz countries but does not place the recording there.`,
       });
     }
   }

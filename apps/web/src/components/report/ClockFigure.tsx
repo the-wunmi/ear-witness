@@ -10,7 +10,7 @@ import {
 } from '../../lib/chart';
 import { fmtClock, fmtHz, fmtMilliHz, fmtNum, fmtTime, fmtTimeBare } from '../../lib/format';
 import type { Placement } from '../../lib/report';
-import { Scrubber, XAxis, YAxis } from './charts';
+import { Ruling, Scrubber, XAxis, YAxis } from './charts';
 
 export interface Stretch {
   label: string;
@@ -226,6 +226,16 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
               </g>
             ) : null,
           )}
+          <Ruling
+            xTicks={xTicks}
+            yTicks={yTicks}
+            sx={sx}
+            sy={sy}
+            x0={m.left}
+            x1={x1}
+            y0={m.top}
+            y1={m.top + plotH}
+          />
           <YAxis
             ticks={yTicks}
             sy={sy}
