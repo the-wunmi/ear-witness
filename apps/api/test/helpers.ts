@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type AppConfig, loadConfig } from '../src/config/config';
@@ -50,7 +50,7 @@ export function synthHumWav(file: string, o: HumOptions): string {
   const sr = o.sampleRate ?? 8000;
   const n = Math.round(o.durationSec * sr);
   const rand = lcg(o.seed ?? 7);
-  const data = Buffer.alloc(n * 2);
+  const out = new Float64Array(n);
   const hum = o.humAmplitude ?? 0.05;
   const noise = o.noiseAmplitude ?? 0.02;
   let phase = 0;
@@ -68,7 +68,15 @@ export function synthHumWav(file: string, o: HumOptions): string {
       if (o.splice && i === Math.round(o.splice.atSec * sr)) phase += o.splice.phaseRad;
       v += hum * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.3 * Math.sin(3 * phase));
     }
-    data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), i * 2);
+    out[i] = v;
+  }
+  return writeWav16(file, sr, out);
+}
+
+function writeWav16(file: string, sampleRate: number, samples: Float64Array): string {
+  const data = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) {
+    data.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(samples[i]! * 32767))), i * 2);
   }
   const header = Buffer.alloc(44);
   header.write('RIFF', 0);
@@ -78,14 +86,50 @@ export function synthHumWav(file: string, o: HumOptions): string {
   header.writeUInt32LE(16, 16);
   header.writeUInt16LE(1, 20);
   header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(sr, 24);
-  header.writeUInt32LE(sr * 2, 28);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
   header.writeUInt16LE(2, 32);
   header.writeUInt16LE(16, 34);
   header.write('data', 36);
   header.writeUInt32LE(data.length, 40);
   writeFileSync(file, Buffer.concat([header, data]));
   return file;
+}
+
+/** Reads a grid-refs day file (float32 LE, one sample per second from 00:00:00 UTC). */
+export function readRefDay(file: string): Float32Array {
+  const raw = readFileSync(file);
+  return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+}
+
+/**
+ * A recording whose hum follows the reference curve over each piece (start second, length),
+ * joined back to back: one piece is an unedited clip, several pieces make a spliced one.
+ */
+export function wavFromReference(
+  file: string,
+  ref: Float32Array,
+  pieces: Array<{ startSec: number; durationSec: number }>,
+  seed = 11,
+): string {
+  const sr = 2000;
+  const rand = lcg(seed);
+  const total = pieces.reduce((n, p) => n + p.durationSec * sr, 0);
+  const out = new Float64Array(total);
+  let i = 0;
+  let phase = rand() * Math.PI;
+  for (const p of pieces) {
+    phase += 1 + rand();
+    for (let j = 0; j < p.durationSec * sr; j++, i++) {
+      // Reference sample k describes [k, k + 1) s, so it sits at k + 0.5.
+      const t = p.startSec + j / sr - 0.5;
+      const k = Math.floor(t);
+      const f = ref[k]! + (ref[k + 1]! - ref[k]!) * (t - k);
+      phase += (2 * Math.PI * f) / sr;
+      out[i] = 0.05 * (Math.sin(phase) + 0.4 * Math.sin(2 * phase)) + 0.01 * rand();
+    }
+  }
+  return writeWav16(file, sr, out);
 }
 
 export function multipartBody(

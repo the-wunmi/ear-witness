@@ -1,46 +1,11 @@
-import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { CaseDetail } from '@ear-witness/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FAKE_ENF, synthHumWav, tempDir } from './helpers';
+import { freePort, killServers, MAIN, startServer, until, waitHealthy } from './server';
 
-const MAIN = path.resolve(__dirname, '..', 'dist', 'main.js');
-const children: ChildProcess[] = [];
-
-afterEach(() => {
-  for (const c of children.splice(0)) c.kill('SIGKILL');
-});
-
-async function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const port = (srv.address() as net.AddressInfo).port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function until<T>(fn: () => Promise<T | undefined>, timeoutMs: number): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const v = await fn().catch(() => undefined);
-    if (v !== undefined) return v;
-    if (Date.now() > deadline) throw new Error('condition not met in time');
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
-
-function startServer(env: Record<string, string>): ChildProcess {
-  const child = spawn(process.execPath, [MAIN], {
-    env: { ...process.env, NODE_ENV: 'production', LOG_LEVEL: 'warn', ...env },
-    stdio: 'ignore',
-  });
-  children.push(child);
-  return child;
-}
+afterEach(killServers);
 
 describe.skipIf(!existsSync(MAIN))('crash recovery (built server)', () => {
   it('resumes a case after the process is killed mid-analysis', async () => {
@@ -57,7 +22,7 @@ describe.skipIf(!existsSync(MAIN))('crash recovery (built server)', () => {
       WEB_DIST: path.join(dataDir, 'no-web'),
     };
     const first = startServer({ ...env, FAKE_ENF_DELAY_MS: '20000' });
-    await until(async () => ((await fetch(`${base}/api/health`)).ok ? true : undefined), 20_000);
+    await waitHealthy(base);
 
     const wav = readFileSync(
       synthHumWav(path.join(dataDir, 'in.wav'), { durationSec: 10, nominalHz: 50 }),

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { CaseDetail, ReferencesResponse } from '@ear-witness/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -8,7 +8,14 @@ import { loadConfig } from '../src/config/config';
 import { runProcess } from '../src/common/process';
 import { JobsService } from '../src/jobs/jobs.service';
 import { ReferencesService } from '../src/references/references.service';
-import { multipartBody, synthHumWav, tempDir, testConfig } from './helpers';
+import {
+  multipartBody,
+  readRefDay,
+  synthHumWav,
+  tempDir,
+  testConfig,
+  wavFromReference,
+} from './helpers';
 
 const REAL_ENF = loadConfig({}).enfBin;
 const REAL_GRIDREFS = loadConfig({}).gridrefsBin;
@@ -157,43 +164,11 @@ describe.skipIf(!haveEngine)(`end to end with the real engine (${REAL_ENF})`, ()
         days: Array<{ date: string; file: string }>;
       };
       const day = indexJson.days[0]!;
-      const raw = readFileSync(path.join(refsDir, sample.source, day.file));
-      const ref = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+      const ref = readRefDay(path.join(refsDir, sample.source, day.file));
       const startSec = 13 * 3600 + 20 * 60;
-      const durationSec = 300;
-      const clip = Array.from(ref.subarray(startSec, startSec + durationSec + 1));
-      expect(clip.every((v) => Number.isFinite(v))).toBe(true);
-
-      const sr = 2000;
-      const n = durationSec * sr;
-      const pcm = Buffer.alloc(n * 2);
-      let phase = 0;
-      let seed = 11;
-      for (let i = 0; i < n; i++) {
-        const t = i / sr;
-        const k = Math.floor(t);
-        const f = clip[k]! + (clip[k + 1]! - clip[k]!) * (t - k);
-        phase += (2 * Math.PI * f) / sr;
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        const v =
-          0.05 * (Math.sin(phase) + 0.4 * Math.sin(2 * phase)) + 0.01 * (seed / 2 ** 31 - 1);
-        pcm.writeInt16LE(Math.round(v * 32767), i * 2);
-      }
-      const header = Buffer.alloc(44);
-      header.write('RIFF', 0);
-      header.writeUInt32LE(36 + pcm.length, 4);
-      header.write('WAVEfmt ', 8);
-      header.writeUInt32LE(16, 16);
-      header.writeUInt16LE(1, 20);
-      header.writeUInt16LE(1, 22);
-      header.writeUInt32LE(sr, 24);
-      header.writeUInt32LE(sr * 2, 28);
-      header.writeUInt16LE(2, 32);
-      header.writeUInt16LE(16, 34);
-      header.write('data', 36);
-      header.writeUInt32LE(pcm.length, 40);
-      const file = path.join(dir, 'from-reference.wav');
-      writeFileSync(file, Buffer.concat([header, pcm]));
+      const file = wavFromReference(path.join(dir, 'from-reference.wav'), ref, [
+        { startSec, durationSec: 300 },
+      ]);
 
       const d = await runUpload(file, 'audio/wav', {
         timeHintFrom: `${day.date}T00:00:00Z`,
@@ -201,7 +176,8 @@ describe.skipIf(!haveEngine)(`end to end with the real engine (${REAL_ENF})`, ()
       });
       expect(d.status).toBe('completed');
       const match = d.analysis!.match;
-      expect(['matched', 'inconclusive']).toContain(match.status);
+      expect(match.status).toBe('matched');
+      expect(match.segments).toEqual([]);
       expect(match.searched.map((x) => x.source)).toContain(sample.source);
       const best = match.candidates[0]!;
       const expected =
