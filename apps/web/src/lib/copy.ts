@@ -1,145 +1,115 @@
-import type {
-  ConfidenceLevel,
-  DiscontinuityKind,
-  EditsStatus,
-  GridHz,
-  MatchReason,
-  MatchStatus,
-  NoEnfReason,
-  QualityRating,
-  StepName,
-} from '@ear-witness/contracts';
+import type { MatchReason, NoEnfReason, StepName } from '@ear-witness/contracts';
 
-export const STEP_LABELS: Record<StepName, { title: string; blurb: string }> = {
-  fetch: { title: 'Fetch', blurb: 'Obtain the recording' },
-  extract: { title: 'Extract', blurb: 'Decode to mono audio at 1 kHz' },
-  analyze: { title: 'Analyse', blurb: 'Find the hum and trace its frequency' },
-  match: { title: 'Match', blurb: 'Compare against grid reference archives' },
-  verdict: { title: 'Verdict', blurb: 'Put the numbers into words' },
-  render: { title: 'Render', blurb: 'Write the evidence card' },
-  archive: { title: 'Archive', blurb: 'Copy evidence to Box' },
-  notify: { title: 'Notify', blurb: 'Send a Pushover alert' },
-};
+/** Steps a reader sees while a case runs. Archive and notify are station chores, not evidence. */
+export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done: string }> = [
+  { step: 'fetch', doing: 'Receiving', done: 'Received' },
+  { step: 'extract', doing: 'Decoding', done: 'Decoded' },
+  { step: 'analyze', doing: 'Tracing the hum', done: 'Traced' },
+  { step: 'match', doing: 'Matching against grid records', done: 'Matched' },
+  { step: 'verdict', doing: 'Writing the report', done: 'Written' },
+];
 
-export const GRID_REGIONS: Record<GridHz, string> = {
-  50: 'Europe, Africa, most of Asia, Australia, most of South America',
-  60: 'North and Central America, parts of South America, western Japan, Korea, Taiwan, the Philippines, Saudi Arabia',
-};
-
-export const NO_ENF_REASONS: Record<NoEnfReason, { title: string; body: string }> = {
+export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
   no_hum: {
-    title: 'No mains hum in this recording',
-    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rise above the background noise. This is common and expected for recordings made outdoors, on battery power away from wiring, or through codecs and noise suppression that strip low frequencies. It says nothing about whether the recording is authentic.',
+    h1: 'No mains hum in this recording',
+    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises above the background noise. So the recording cannot be placed on a grid, checked for cuts or timed. This is common for outdoor, battery-powered or heavily processed audio, and it is not evidence of fakery.',
   },
   low_snr: {
-    title: 'Hum is present but too faint to trace',
-    body: 'There is some energy at mains frequency, but in too few moments to follow its frequency reliably. Grid identification may still be possible; timing and edit detection are not.',
+    h1: 'The hum is too faint to trace',
+    body: 'There is some energy at mains frequency, but in too few seconds to follow it. The recording cannot be checked for cuts or timed. Faint hum is common and is not evidence of fakery.',
   },
   too_short: {
-    title: 'Too short to analyse',
-    body: 'The mains frequency drifts slowly, so a meaningful trace needs more audio than this recording contains.',
+    h1: 'Too short to trace the hum',
+    body: 'Mains frequency drifts slowly, so following it needs more audio than this recording holds.',
   },
   not_mains_like: {
-    title: 'A tone, but not mains hum',
-    body: 'There is a steady tone near mains frequency, but it does not wander the way a real power grid does. It may be a synthetic tone, an appliance, or an artefact of processing.',
+    h1: 'A steady tone, but not mains hum',
+    body: 'There is a tone near mains frequency, but it does not wander the way a power grid does. It may be an appliance, a test tone or an artefact of processing. Nothing about the grid, cuts or time can be read from it.',
   },
   silent_or_clipped: {
-    title: 'Silent or clipped audio',
-    body: 'The audio is digital silence or so heavily clipped that the faint hum cannot be separated from distortion.',
+    h1: 'Silent or clipped audio',
+    body: 'The audio is digital silence or so heavily clipped that a faint hum cannot be told apart from distortion.',
   },
 };
 
-export const EDITS_STATUS: Record<EditsStatus, string> = {
-  suspected_edits: 'Probable edits found',
-  no_edits_found: 'No edits found in the hum trace',
-  not_assessed: 'Edits not assessed',
+export const MATCH_REASON: Record<MatchReason, string> = {
+  not_requested: 'Time matching was not run for this case.',
+  no_enf: 'There is no hum trace to compare with a grid record.',
+  grid_unknown: 'The grid could not be determined, so there is no record to compare with.',
+  clip_too_short: 'Too little clean hum to place in time; a match needs at least two minutes.',
+  no_reference_for_grid: 'This station holds no grid record for this frequency.',
+  no_reference_in_range: 'This station holds no grid record for the time searched.',
+  weak_peak: 'The record was searched, but no placement stands out clearly from chance.',
 };
 
-export const DISCONTINUITY_LABELS: Record<DiscontinuityKind, string> = {
-  frequency_jump: 'Frequency jump',
-  phase_jump: 'Phase jump',
-  gap: 'Gap in hum',
-};
-
-export const MATCH_STATUS: Record<MatchStatus, string> = {
-  matched: 'Candidate time found',
-  inconclusive: 'No clear time match',
-  no_reference: 'No reference data to compare',
-  not_applicable: 'Time matching not attempted',
-};
-
-export const MATCH_REASONS: Record<MatchReason, string> = {
-  not_requested: 'Matching was not requested for this case.',
-  no_enf: 'There is no hum trace to compare against the grid.',
-  grid_unknown: 'The grid could not be determined, so there is no reference to compare with.',
-  clip_too_short:
-    'The usable hum trace is too short to place in time; at least a minute of clean hum is needed.',
-  no_reference_for_grid:
-    'This station holds no public frequency archive for this grid yet. Open per-second archives exist mainly for 50 Hz grids (Great Britain, the Nordics).',
-  no_reference_in_range:
-    'The archives on this station do not cover the time window searched, or the window is shorter than the recording. Grid operators publish with a lag of days to weeks.',
-  weak_peak:
-    'The references were searched, but no window stands out clearly from chance. The recording may predate or postdate the archive, come from another synchronous area, or have too little clean hum.',
-};
-
-export const QUALITY_LABELS: Record<QualityRating, string> = {
-  good: 'Good',
-  fair: 'Fair',
-  poor: 'Poor',
-  none: 'None',
-};
-
-export const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
-  high: 'High confidence',
-  medium: 'Medium confidence',
-  low: 'Low confidence',
-  none: 'Not established',
-};
-
-/** Friendly framing for case failure codes produced by the pipeline. */
-export const FAILURE_CODES: Record<string, { title: string; body: string }> = {
+/** Why a case failed, keyed by the pipeline's error code; never shows the raw code. */
+export const FAILURE: Record<string, { what: string; next: string }> = {
   unsupported_url: {
-    title: 'Not a direct media link',
-    body: 'This link is not an audio or video file, and no media-fetching connector is enabled on this station. Download the recording and upload it instead.',
+    what: 'The link does not point to an audio or video file.',
+    next: 'Open the post, download the recording, and upload the file instead.',
   },
   no_audio: {
-    title: 'No audio track',
-    body: 'The file has no audio track, so there is nothing to listen to.',
+    what: 'The file has no audio track.',
+    next: 'Check it is the recording itself, not a still image or a silent video.',
   },
   too_short: {
-    title: 'Too short to analyse',
-    body: 'The recording is too short for the hum to be traced.',
+    what: 'The recording is too short to trace the hum.',
+    next: 'A useful trace needs at least a minute of audio.',
   },
   url_blocked: {
-    title: 'Address refused',
-    body: 'That address points to a private or reserved network, which this station never connects to.',
+    what: 'That address points to a private network, which this station never connects to.',
+    next: 'Use a public link, or upload the file.',
   },
   unsupported_media: {
-    title: 'Not a recording',
-    body: 'The file is not an audio or video format this station can read.',
+    what: 'The file is not a recording this station can read.',
+    next: 'Upload a common audio or video format such as WAV, MP3, M4A, FLAC or MP4.',
   },
   payload_too_large: {
-    title: 'Recording too large',
-    body: 'The recording is larger than this station accepts.',
+    what: 'The recording is larger than this station accepts.',
+    next: 'Trim it to the part in question and upload that.',
   },
   apify_no_media: {
-    title: 'No media found at that page',
-    body: 'The media-fetching connector visited the page but found no downloadable audio or video.',
+    what: 'No audio or video was found at that page.',
+    next: 'Download the recording and upload the file.',
   },
   fetch_failed: {
-    title: 'Download failed',
-    body: 'The recording could not be downloaded from that address.',
+    what: 'The recording could not be downloaded from that address.',
+    next: 'Check the link opens the file itself, or download it and upload it.',
   },
   fetch_timeout: {
-    title: 'Download timed out',
-    body: 'The recording took longer to download than this station allows.',
+    what: 'The download took longer than this station allows.',
+    next: 'Download the recording and upload the file.',
   },
   extract_timeout: {
-    title: 'Decoding timed out',
-    body: 'Decoding the audio took longer than this station allows.',
+    what: 'Decoding the audio took longer than this station allows.',
+    next: 'Trim the recording to the part in question and upload that.',
   },
   unsupported_audio: {
-    title: 'Audio could not be analysed',
-    body: 'The decoded audio is not in a form the analysis engine can read.',
+    what: 'The decoded audio could not be analysed.',
+    next: 'Try another copy of the recording, ideally the original file.',
   },
 };
+
+export const FAILURE_FALLBACK = {
+  what: 'The station could not finish this case.',
+  next: 'Start a new case with the same recording. If it fails again, try another copy of the file.',
+};
+
+/** What a plate shows, from its kind and how far the analysis got. */
+export function plateCaption(kind: string, tracked: boolean, detected: boolean): string {
+  if (kind === 'spectrogram') {
+    if (!tracked)
+      return 'Spectrogram of 40 to 260 Hz with the 50 Hz and 60 Hz harmonic positions marked; no hum line was found.';
+    return detected
+      ? 'Spectrogram of the hum band around the strongest harmonic, with the traced frequency drawn over it.'
+      : 'Spectrogram of the hum band around the strongest harmonic; the hum was too weak to trace, so no line is drawn.';
+  }
+  if (kind === 'enf_curve') {
+    if (!tracked)
+      return 'Long-window spectrum of 40 to 260 Hz with the 50 Hz and 60 Hz harmonic positions marked.';
+    return detected
+      ? 'Traced frequency with its ±1σ band and cut markers, above the signal-to-noise ratio of each frame.'
+      : 'Signal-to-noise ratio of each frame against the tracking threshold; no frequency was traced.';
+  }
+  return 'Recording against the best whole-recording alignment in the grid record, on a UTC axis.';
+}

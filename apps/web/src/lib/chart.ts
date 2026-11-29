@@ -118,3 +118,41 @@ export function yDomain(
   }
   return [lo - span * 0.08, hi + span * 0.08];
 }
+
+const CLOCK_STEPS = [10, 15, 30, 60, 120, 240, 300, 600, 900, 1200, 1800, 3600, 7200];
+
+/**
+ * Tick positions (s) at whole multiples of a clock step, so ticks land on round minutes. The step
+ * is the smallest that keeps labels about `minGapPx` apart, then shrunk if fewer than 4 fit.
+ */
+export function clockTicks(min: number, max: number, widthPx: number, minGapPx = 84): number[] {
+  if (!(max > min)) return [min];
+  const span = max - min;
+  const maxCount = Math.max(2, Math.floor(widthPx / minGapPx));
+  const at = (step: number) => {
+    const out: number[] = [];
+    for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) out.push(v + 0);
+    return out;
+  };
+  let i = CLOCK_STEPS.findIndex((s) => span / s <= maxCount);
+  if (i < 0) i = CLOCK_STEPS.length - 1;
+  while (i > 0 && at(CLOCK_STEPS[i]!).length < 4) i--;
+  return at(CLOCK_STEPS[i]!);
+}
+
+/** Moving average over `width` samples that skips nulls; null where the window holds none. */
+export function smooth(values: readonly (number | null)[], width: number): (number | null)[] {
+  const half = Math.floor(width / 2);
+  return values.map((_, i) => {
+    let sum = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - half); j <= Math.min(values.length - 1, i + half); j++) {
+      const v = values[j];
+      if (v !== null && v !== undefined && Number.isFinite(v)) {
+        sum += v;
+        n++;
+      }
+    }
+    return n ? sum / n : null;
+  });
+}

@@ -1,43 +1,110 @@
 const nf = (digits: number) =>
-  new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  new Intl.NumberFormat('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export const MINUS = '−';
+
+/** Magnitude with a true minus sign; a value that rounds to zero carries no sign. */
+function signed(value: number, digits: number, plus = false): string {
+  const text = nf(digits).format(Math.abs(value));
+  const zero = Number(text.replace(/,/g, '')) === 0;
+  if (value < 0 && !zero) return `${MINUS}${text}`;
+  return plus && !zero ? `+${text}` : text;
+}
+
+export function fmtNum(n: number | null | undefined, digits = 2): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—';
+  return signed(n, digits);
+}
+
+export function fmtInt(n: number): string {
+  return nf(0).format(n);
+}
 
 export function fmtHz(hz: number | null | undefined, digits = 3): string {
   return hz === null || hz === undefined ? '—' : `${nf(digits).format(hz)} Hz`;
 }
 
-export function fmtMilliHz(hz: number | null | undefined): string {
-  return hz === null || hz === undefined ? '—' : `${nf(1).format(hz * 1000)} mHz`;
+/** Frequency differences in millihertz, signed: "+0.4 mHz". */
+export function fmtMilliHz(hz: number | null | undefined, digits = 1, plus = false): string {
+  if (hz === null || hz === undefined) return '—';
+  return `${signed(hz * 1000, digits, plus)} mHz`;
 }
 
 export function fmtDb(db: number | null | undefined): string {
-  return db === null || db === undefined ? '—' : `${nf(1).format(db)} dB`;
+  return db === null || db === undefined ? '—' : `${fmtNum(db, 1)} dB`;
 }
 
-export function fmtPct(p: number | null | undefined, digits = 0): string {
-  return p === null || p === undefined ? '—' : `${nf(digits).format(p * 100)}%`;
+export const fmtR = (r: number, digits = 3) => fmtNum(r, digits);
+export const fmtZ = (z: number) => fmtNum(z, 1);
+
+export function fmtDegrees(rad: number): string {
+  return `${Math.round((rad * 180) / Math.PI)}°`;
 }
 
-export function fmtNum(n: number | null | undefined, digits = 2): string {
-  return n === null || n === undefined ? '—' : nf(digits).format(n);
-}
-
-/** Clip offset like 1:02:05.0 or 4:07.5 */
+/** Offset into the recording: "7:00", "1:02:05", or "7:00.4" with tenths. */
 export function fmtClock(sec: number, withTenths = false): string {
   const neg = sec < 0;
-  const s = Math.abs(sec);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const rest = s % 60;
-  const secStr = withTenths
-    ? rest.toFixed(1).padStart(4, '0')
-    : String(Math.floor(rest)).padStart(2, '0');
+  const total = withTenths ? Math.round(Math.abs(sec) * 10) / 10 : Math.round(Math.abs(sec));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const rest = total - h * 3600 - m * 60;
+  const secStr = withTenths ? rest.toFixed(1).padStart(4, '0') : String(rest).padStart(2, '0');
   const body = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${secStr}` : `${m}:${secStr}`;
-  return neg ? `-${body}` : body;
+  return neg ? `${MINUS}${body}` : body;
+}
+
+/** Signed duration in m:ss: "+2:00". */
+export function fmtShift(sec: number): string {
+  return `${sec < 0 ? MINUS : '+'}${fmtClock(Math.abs(sec))}`;
+}
+
+function rounded(iso: string): Date | null {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : new Date(Math.round(t / 1000) * 1000);
+}
+
+/** "13:20:00 UTC" */
+export function fmtTime(iso: string, seconds = true): string {
+  const d = rounded(iso);
+  if (!d) return iso;
+  return `${d.toISOString().slice(11, seconds ? 19 : 16)} UTC`;
+}
+
+/** "13:20:00", without the zone, for axis labels and table cells under a UTC caption. */
+export function fmtTimeBare(iso: string | number, seconds = true): string {
+  const d = typeof iso === 'number' ? new Date(Math.round(iso / 1000) * 1000) : rounded(iso);
+  if (!d) return String(iso);
+  return d.toISOString().slice(11, seconds ? 19 : 16);
+}
+
+/** "15 Oct 2026" */
+export function fmtDate(iso: string): string {
+  const d = rounded(iso);
+  if (!d) return iso;
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** "15 Oct 2026, 13:20 UTC" */
+export function fmtDateTime(iso: string, seconds = false): string {
+  return `${fmtDate(iso)}, ${fmtTime(iso, seconds)}`;
+}
+
+/** Machine form: "2026-10-15 13:20:00 UTC". */
+export function fmtUtc(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = rounded(iso);
+  return d ? `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC` : iso;
+}
+
+export function sameUtcDay(a: string, b: string): boolean {
+  return new Date(a).toISOString().slice(0, 10) === new Date(b).toISOString().slice(0, 10);
 }
 
 export function fmtDuration(sec: number | null | undefined): string {
   if (sec === null || sec === undefined) return '—';
-  if (sec < 60) return `${nf(1).format(sec)} s`;
+  if (sec < 60) return `${Math.round(sec)} s`;
   return fmtClock(sec);
 }
 
@@ -52,47 +119,37 @@ export function fmtBytes(bytes: number | null | undefined): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let v = bytes;
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
     i++;
   }
   return `${i === 0 ? v : nf(v < 10 ? 1 : 0).format(v)} ${units[i]}`;
 }
 
-/** UTC timestamp as "2026-11-28 14:03:07 UTC". */
-export function fmtUtc(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const rounded = new Date(Math.round(d.getTime() / 1000) * 1000);
-  return `${rounded.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-}
-
-export function fmtUtcDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toISOString().slice(0, 10);
-}
-
-export function fmtRelative(iso: string, now = Date.now()): string {
-  const diff = (now - Date.parse(iso)) / 1000;
-  if (!Number.isFinite(diff)) return iso;
-  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-  const abs = Math.abs(diff);
-  if (abs < 45) return 'just now';
-  if (abs < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
-  if (abs < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');
-  if (abs < 86400 * 30) return rtf.format(-Math.round(diff / 86400), 'day');
-  return fmtUtcDate(iso);
-}
-
-/** Converts a value from <input type="datetime-local"> (local wall time) to ISO-8601 UTC. */
-export function localInputToIso(value: string): string | null {
-  if (!value) return null;
-  const d = new Date(value);
+/** Converts a value from <input type="datetime-local">, read as UTC wall time, to ISO-8601. */
+export function utcInputToIso(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) return null;
+  const d = new Date(`${value.length === 16 ? `${value}:00` : value}Z`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 export function addSecondsIso(iso: string, sec: number): string {
   return new Date(Date.parse(iso) + sec * 1000).toISOString();
+}
+
+/** Display form of a case slug; the full slug stays in Method and the print header. */
+export function shortSlug(slug: string): string {
+  return slug.slice(0, 8);
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${fmtInt(n)} ${n === 1 ? one : many}`;
+}
+
+/** Joins numbers to their units with no-break spaces, so "50 Hz" never splits across lines. */
+export function keepUnits(text: string): string {
+  return text.replace(
+    /(\d) (Hz|mHz|dB|UTC|MB|KB|GB|s\b|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/g,
+    '$1\u00a0$2',
+  );
 }

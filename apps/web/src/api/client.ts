@@ -3,6 +3,7 @@ import {
   CaseDetail,
   ListCasesResponse,
   PublicConfig,
+  ReferenceSeries,
   ReferencesResponse,
   type CreateCaseFromUrlRequest,
 } from '@ear-witness/contracts';
@@ -98,6 +99,12 @@ export const api = {
     if (cursor) qs.set('cursor', cursor);
     return request(ListCasesResponse, `/api/cases?${qs.toString()}`, 'case list');
   },
+  referenceSeries: (source: string, from: string, to: string) =>
+    request(
+      ReferenceSeries,
+      `/api/references/${encodeURIComponent(source)}/series?${new URLSearchParams({ from, to }).toString()}`,
+      'grid record',
+    ),
   createFromUrl: (body: CreateCaseFromUrlRequest) =>
     request(CaseDetail, '/api/cases', 'new case', {
       method: 'POST',
@@ -111,7 +118,13 @@ export interface UploadFields {
   grid: 'auto' | '50' | '60';
   timeHintFrom?: string;
   timeHintTo?: string;
+  claimPlace?: string;
+  claimUnedited: boolean;
   notify: boolean;
+}
+
+export function excerptUrl(slug: string, fromSec: number, toSec: number): string {
+  return `/api/cases/${encodeURIComponent(slug)}/excerpt?from=${fromSec.toFixed(1)}&to=${toSec.toFixed(1)}`;
 }
 
 /**
@@ -131,6 +144,8 @@ export function uploadCase(
     form.append('timeHintFrom', fields.timeHintFrom);
     form.append('timeHintTo', fields.timeHintTo);
   }
+  if (fields.claimPlace) form.append('claimPlace', fields.claimPlace);
+  form.append('claimUnedited', fields.claimUnedited ? 'true' : 'false');
   form.append('notify', fields.notify ? 'true' : 'false');
   form.append('file', file, file.name);
 
@@ -166,24 +181,30 @@ export function uploadCase(
   });
 }
 
-/** Message suitable for showing to the user, with field-level detail for validation failures. */
+const MESSAGES: Record<string, string> = {
+  network: 'Could not reach the station. Check your connection and try again.',
+  aborted: 'Upload cancelled.',
+  rate_limited: 'Too many new cases from this address in the last hour. Try again later.',
+  payload_too_large:
+    'That file is larger than this station accepts. Trim it to the part in question.',
+  unsupported_media: 'That file is not an audio or video recording this station can read.',
+  url_blocked: 'That address points to a private network. Use a public link, or upload the file.',
+  unsupported_url: 'That link is not an audio or video file. Download the recording and upload it.',
+  validation_failed:
+    'Some of the details were not accepted. Check the link, the claim and the time window.',
+  contract_mismatch:
+    'The station answered in a form this page does not understand. Reload the page.',
+};
+
+/** A sentence to show the user. Never includes validation internals or error codes. */
 export function describeError(err: unknown): string {
   if (err instanceof ApiRequestError) {
-    if (err.code === 'validation_failed' && Array.isArray(err.details)) {
-      const first = err.details[0] as { message?: unknown; path?: unknown } | undefined;
-      if (first && typeof first.message === 'string') {
-        const path =
-          Array.isArray(first.path) && first.path.length > 0 ? `${first.path.join('.')}: ` : '';
-        return `${path}${first.message}`;
-      }
-    }
-    if (err.code === 'rate_limited')
-      return 'Too many requests from this address. Wait a little and try again.';
-    if (err.code === 'payload_too_large') return 'That file is larger than this station accepts.';
-    if (err.code === 'unsupported_media')
-      return 'That file type is not an audio or video recording this station can read.';
-    return err.message;
+    return (
+      MESSAGES[err.code] ??
+      (err.status >= 500
+        ? 'The station had a problem with that request. Try again in a minute.'
+        : 'The station did not accept that request.')
+    );
   }
-  if (err instanceof Error) return err.message;
-  return 'Something went wrong.';
+  return 'Something went wrong. Try again.';
 }

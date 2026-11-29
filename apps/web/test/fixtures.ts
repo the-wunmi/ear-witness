@@ -1,4 +1,9 @@
-import { CaseDetail, type AnalyzeResult } from '@ear-witness/contracts';
+import {
+  briefOf,
+  CaseDetail,
+  type AnalyzeResult,
+  type ReferenceSeries,
+} from '@ear-witness/contracts';
 
 const N = 120;
 const times = Array.from({ length: N }, (_, i) => 4 + i);
@@ -137,6 +142,8 @@ export function caseFixture(overrides: Partial<CaseDetail> = {}): CaseDetail {
     gridHz: 50,
     enfDetected: true,
     headline: '50 Hz grid; one probable edit at 1:14',
+    claim: null,
+    brief: null,
     createdAt: '2026-11-28T12:00:00.000Z',
     updatedAt: '2026-11-28T12:01:00.000Z',
     gridRequested: 'auto',
@@ -253,5 +260,170 @@ export function caseFixture(overrides: Partial<CaseDetail> = {}): CaseDetail {
     ],
     error: null,
   };
-  return CaseDetail.parse({ ...base, ...overrides });
+  const merged = { ...base, ...overrides };
+  if (!('brief' in overrides) && merged.analysis) merged.brief = briefOf(merged.analysis);
+  return CaseDetail.parse(merged);
+}
+
+const DAY = '2026-10-15T00:00:00.000Z';
+const at = (sec: number) => new Date(Date.parse(DAY) + sec * 1000).toISOString();
+const START = 13 * 3600 + 20 * 60;
+/** A smooth stand-in for the grid record, in Hz, at second s of the day. */
+export const gridAt = (s: number) => 50 + 0.03 * Math.sin(s / 40) + 0.01 * Math.sin(s / 7);
+
+/**
+ * A 10-minute recording cut at 5:00: 0:00 to 5:00 follows the record from 13:20:00 and
+ * 5:00 to 10:00 follows it from 13:27:00, so 2:00 is missing.
+ */
+export function splicedAnalysis(): AnalyzeResult {
+  const a = analysisFixture(true);
+  const times = Array.from({ length: 593 }, (_, i) => 4 + i);
+  const freq = times.map((t) =>
+    Math.abs(t - 300) < 4 ? null : gridAt(START + t + (t >= 300 ? 120 : 0)),
+  );
+  const cand = (startSec: number, align: number, rank: number, z: number, r: number) => ({
+    rank,
+    startUtc: at(startSec + align),
+    endUtc: at(startSec + align + 290),
+    source: 'gb_neso',
+    area: 'Great Britain',
+    correlation: r,
+    rmseHz: 0.003,
+    zScore: z,
+    confidence: 0.9,
+    alignSec: align,
+  });
+  return {
+    ...a,
+    input: { ...a.input, durationSec: 600, samples: 600000 },
+    enf: {
+      ...a.enf,
+      timesSec: times,
+      freqHz: freq,
+      snrDb: times.map(() => 21),
+    },
+    quality: { ...a.quality, durationSec: 600, frameErrorHz: 0.0029 },
+    edits: {
+      status: 'suspected_edits',
+      discontinuities: [
+        {
+          timeSec: 300,
+          kind: 'phase_jump',
+          magnitudeHz: null,
+          phaseJumpRad: 2.32,
+          gapSec: null,
+          zScore: 34.5,
+          confidence: 0.99,
+        },
+      ],
+      segments: [
+        { startSec: 0, endSec: 300, meanHz: 50 },
+        { startSec: 300, endSec: 600, meanHz: 50.01 },
+      ],
+      largestPhaseStep: { timeSec: 300, phaseJumpRad: 2.32, zScore: 34.5 },
+    },
+    match: {
+      status: 'matched',
+      reason: null,
+      nominalHz: 50,
+      searched: [
+        {
+          source: 'gb_neso',
+          area: 'Great Britain',
+          startUtc: DAY,
+          endUtc: '2026-10-16T00:00:00.000Z',
+          offsets: 85688,
+          periodSec: 1,
+        },
+      ],
+      candidates: [cand(START, 4, 1, 6.1, 0.802), cand(START + 3000, 4, 2, 3.2, 0.71)],
+      overlay: {
+        candidateRank: 1,
+        offsetsSec: times,
+        enfHz: freq,
+        refHz: times.map((t) => gridAt(START + t)),
+      },
+      segments: [
+        {
+          startSec: 0,
+          endSec: 300,
+          status: 'matched',
+          reason: null,
+          candidate: cand(START, 4, 1, 8.9, 0.997),
+          shiftSec: null,
+        },
+        {
+          startSec: 300,
+          endSec: 600,
+          status: 'matched',
+          reason: null,
+          candidate: cand(START + 120, 304, 1, 6.1, 0.988),
+          shiftSec: 120,
+        },
+      ],
+    },
+    humBand: null,
+    thresholds: {
+      gridMinCombinedSnrDb: 10,
+      gridMinMarginDb: 3,
+      frameSnrDb: 11,
+      phaseZ: 10,
+      phaseMinRad: 0.5,
+      freqZ: 6,
+      freqMinStepHz: 0.008,
+      editMinConfidence: 0.5,
+      matchZ: 5,
+      matchCorrelation: 0.8,
+      matchMinOverlapSec: 120,
+      segmentMinSec: 120,
+    },
+  };
+}
+
+export function referenceSeries(from: string, to: string): ReferenceSeries {
+  const t0 = Math.floor(Date.parse(from) / 1000);
+  const n = Math.ceil(Date.parse(to) / 1000) - t0;
+  const day = Math.floor(Date.parse(DAY) / 1000);
+  return {
+    source: 'gb_neso',
+    area: 'Great Britain',
+    title: 'NESO historic system frequency (GB, 1 s)',
+    url: 'https://www.neso.energy/data-portal',
+    license: 'NESO Open Data Licence',
+    periodSec: 1,
+    startUtc: new Date(t0 * 1000).toISOString(),
+    values: Array.from({ length: n }, (_, i) => gridAt(t0 - day + i + 0.5)),
+    days: [{ date: '2026-10-15', sha256: 'b'.repeat(64) }],
+  };
+}
+
+export function sixtyHzAnalysis(): AnalyzeResult {
+  const a = analysisFixture(true);
+  return {
+    ...a,
+    grid: {
+      ...a.grid,
+      nominalHz: 60,
+      candidates: [
+        { ...a.grid.candidates[0], nominalHz: 50, combinedSnrDb: 2.1 },
+        { ...a.grid.candidates[1], nominalHz: 60, combinedSnrDb: 21.3 },
+      ],
+    },
+    enf: { ...a.enf, nominalHz: 60, freqHz: a.enf.freqHz.map((f) => (f === null ? null : f + 10)) },
+    edits: {
+      status: 'no_edits_found',
+      discontinuities: [],
+      segments: [{ startSec: 0, endSec: 128, meanHz: 60 }],
+      largestPhaseStep: { timeSec: 40, phaseJumpRad: 0.37, zScore: 4.3 },
+    },
+    match: {
+      status: 'no_reference',
+      reason: 'no_reference_for_grid',
+      nominalHz: 60,
+      searched: [],
+      candidates: [],
+      overlay: null,
+      segments: [],
+    },
+  };
 }

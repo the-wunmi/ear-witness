@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,10 +7,50 @@ import type { CaseDetail } from '@ear-witness/contracts';
 import { queryKeys } from '../src/api/queries';
 import { Layout } from '../src/components/Layout';
 import { CasePage } from '../src/pages/CasePage';
+import { CasesPage } from '../src/pages/CasesPage';
 import { HomePage } from '../src/pages/HomePage';
-import { analysisFixture, caseFixture } from './fixtures';
+import { NotFoundPage } from '../src/pages/NotFoundPage';
+import {
+  analysisFixture,
+  caseFixture,
+  referenceSeries,
+  sixtyHzAnalysis,
+  splicedAnalysis,
+} from './fixtures';
 
 afterEach(() => vi.unstubAllGlobals());
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+/** Answers the API calls a page makes; anything unexpected is a 404 in the API's error shape. */
+function stubApi(extra: (url: URL, init?: RequestInit) => Response | null = () => null) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const url = new URL(input, 'http://localhost');
+      calls.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+      const hit = extra(url, init);
+      if (hit) return hit;
+      if (url.pathname.endsWith('/series'))
+        return json(referenceSeries(url.searchParams.get('from')!, url.searchParams.get('to')!));
+      if (url.pathname === '/api/config')
+        return json({
+          version: '0.1.0',
+          connectors: { apify: false, llm: null, box: false, pushover: false },
+          limits: { maxUploadBytes: 500_000_000, maxDurationSec: 3600 },
+        });
+      if (url.pathname === '/api/references') return json({ sources: [], nextSyncAt: null });
+      if (url.pathname === '/api/cases') return json({ items: [], nextCursor: null });
+      return json(
+        { statusCode: 404, error: { code: 'not_found', message: 'nope' }, requestId: null },
+        404,
+      );
+    }),
+  );
+  return calls;
+}
 
 function renderAt(path: string, seed?: CaseDetail) {
   const client = new QueryClient({
@@ -23,7 +63,9 @@ function renderAt(path: string, seed?: CaseDetail) {
         element: <Layout />,
         children: [
           { path: '/', element: <HomePage /> },
+          { path: '/cases', element: <CasesPage /> },
           { path: '/cases/:slug', element: <CasePage /> },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
     ],
@@ -37,168 +79,300 @@ function renderAt(path: string, seed?: CaseDetail) {
   return router;
 }
 
-describe('case page', () => {
-  it('renders the evidence card for a completed case with an edit', () => {
-    const c = caseFixture();
-    renderAt(`/cases/${c.slug}`, c);
-    expect(screen.getByRole('heading', { level: 1, name: c.title })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: c.verdict!.headline })).toBeInTheDocument();
-    expect(document.querySelector('.gridbadge__value')).toHaveTextContent('50 Hz');
-    expect(screen.getByRole('heading', { name: 'Probable edits found' })).toBeInTheDocument();
-    const chart = screen.getByRole('img', { name: 'Electrical network frequency' });
-    expect(chart.querySelectorAll('.chart__marker')).toHaveLength(1);
-    const edits = screen.getByRole('table', { name: 'Probable edit points' });
-    expect(within(edits).getByText('1:14.0')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Raw analysis JSON' })).toHaveAttribute(
-      'href',
-      `/api/cases/${c.slug}/analysis.json`,
+const spliced = () =>
+  caseFixture({
+    title: 'Interview recording, said to be unedited',
+    analysis: splicedAnalysis(),
+    claim: { place: 'GB', unedited: true, time: null },
+  });
+
+describe('a spliced, timed report', () => {
+  it('checks each claimed part on its own and leads with one sentence', () => {
+    stubApi();
+    renderAt(`/cases/${spliced().slug}`, spliced());
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Interview recording, said to be unedited' }),
+    ).toBeInTheDocument();
+    const claim = screen.getByRole('region', { name: 'The claim checked against the findings' });
+    expect(claim).toHaveTextContent(
+      'Claim, as entered: recorded in United Kingdom (Great Britain); unedited',
+    );
+    expect(within(claim).getByText('Contradicts')).toBeInTheDocument();
+    expect(within(claim).getByText('Consistent')).toBeInTheDocument();
+    expect(document.querySelector('.lede')).toHaveTextContent(
+      /cut at 5:00, and about 2:00 is missing.*a candidate time rather than proof: only 15 Oct 2026 was searched/,
     );
   });
 
-  it('shows each piece between splices with the measured jump', () => {
-    const a = analysisFixture();
-    const cand = {
-      rank: 1,
-      startUtc: '2026-10-15T13:20:04.000Z',
-      endUtc: '2026-10-15T13:21:14.000Z',
-      source: 'gb_neso',
-      area: 'Great Britain',
-      correlation: 0.998,
-      rmseHz: 0.0024,
-      zScore: 9.5,
-      confidence: 0.98,
-    };
-    a.match = {
-      status: 'inconclusive',
-      reason: 'weak_peak',
-      nominalHz: 50,
-      searched: [],
-      candidates: [cand],
-      overlay: null,
-      segments: [
-        {
-          startSec: 0,
-          endSec: 74,
-          status: 'matched',
-          reason: null,
-          candidate: cand,
-          shiftSec: null,
-        },
-        {
-          startSec: 74,
-          endSec: 128,
-          status: 'matched',
-          reason: null,
-          candidate: { ...cand, startUtc: '2026-10-15T13:23:23.000Z' },
-          shiftSec: 120.1,
-        },
-      ],
-    };
-    const c = caseFixture({ analysis: a });
-    renderAt(`/cases/${c.slug}`, c);
-    const table = screen.getByRole('table', {
-      name: 'Reference time matched for each stretch of audio',
-    });
-    expect(within(table).getByText('first matched piece')).toBeInTheDocument();
-    // startUtc is aligned with the piece's first frame centre (4 s in); the table shows 0:00.
-    expect(within(table).getByText('2026-10-15 13:20:00 UTC')).toBeInTheDocument();
-    expect(within(table).getByText('+2:00 (material missing)')).toBeInTheDocument();
+  it('puts every finding in one table with a computed strength', () => {
+    stubApi();
+    renderAt(`/cases/${spliced().slug}`, spliced());
+    const table = screen.getByRole('table', { name: 'Findings' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0]!.textContent)).toEqual([
+      'Which grid?',
+      'Was it cut?',
+      'What is missing?',
+      'When was it recorded?',
+    ]);
+    expect(rows[1]).toHaveTextContent('Yes, at 5:00');
+    expect(rows[1]).toHaveTextContent('strong');
+    expect(rows[2]).toHaveTextContent('2:00 ±2 s');
+    expect(rows[3]).toHaveTextContent('13:20:00 UTC ±1 s');
+    expect(rows[3]).toHaveTextContent('moderate');
+    expect(within(table).queryByText(/100%/)).toBeNull();
   });
 
-  it('explains a recording with no ENF instead of showing a trace', () => {
-    const c = caseFixture({ gridHz: null, enfDetected: false, analysis: analysisFixture(false) });
-    renderAt(`/cases/${c.slug}`, c);
-    expect(
-      screen.getByRole('heading', { name: 'No mains hum in this recording' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('img', { name: 'Electrical network frequency' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText('Undetermined')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Edits not assessed' })).toBeInTheDocument();
+  it('draws the pieces on the grid record clock with the missing stretch named', async () => {
+    const calls = stubApi();
+    renderAt(`/cases/${spliced().slug}`, spliced());
+    expect(await screen.findByText('2:00 not in the recording')).toBeInTheDocument();
+    expect(screen.getByText('13:25:00 to 13:27:00')).toBeInTheDocument();
+    expect(calls.some((c) => c.startsWith('GET /api/references/gb_neso/series'))).toBe(true);
   });
 
-  it('shows an explanatory failure state', () => {
-    const c = caseFixture({
-      status: 'failed',
-      gridHz: null,
-      enfDetected: null,
-      headline: null,
-      analysis: null,
-      verdict: null,
-      artifacts: [],
-      error: { step: 'fetch', code: 'unsupported_url', message: 'Not a media URL' },
-    });
-    renderAt(`/cases/${c.slug}`, c);
-    expect(screen.getByRole('alert')).toHaveTextContent(/no media-fetching connector is enabled/);
-    expect(screen.getByText('unsupported_url')).toBeInTheDocument();
+  it('lets the reader step through Fig. 1 from the keyboard and jump to the cut', async () => {
+    stubApi();
+    renderAt(`/cases/${spliced().slug}`, spliced());
+    const slider = screen.getByRole('slider', { name: 'Position in the recording' });
+    act(() => slider.focus());
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/^9:56, /));
+    Element.prototype.scrollIntoView = vi.fn();
+    await userEvent.click(screen.getByRole('button', { name: 'Show 5:00 on Fig. 1' }));
+    expect(slider.getAttribute('aria-valuetext')).toMatch(/^5:0\d, /);
+    expect(screen.getByRole('button', { name: 'Play 4:55 to 5:05' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('publishes the thresholds it graded by and the full case id', () => {
+    stubApi();
+    renderAt(`/cases/${spliced().slug}`, spliced());
+    const method = screen.getByRole('region', { name: 'Method and provenance' });
+    expect(method).toHaveTextContent('robust z 10 and 29°');
+    expect(method).toHaveTextContent('never above moderate');
+    expect(method).toHaveTextContent(spliced().slug);
+    expect(screen.getByText(/A cut can be an honest edit/)).toBeInTheDocument();
   });
 });
 
-describe('home page', () => {
-  function stubApi(created: CaseDetail) {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const json = (body: unknown, status = 200) =>
-        new Response(JSON.stringify(body), {
-          status,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      if (url === '/api/config')
-        return json({
-          version: '0.1.0',
-          connectors: { apify: false, llm: null, box: false, pushover: false },
-          limits: { maxUploadBytes: 524288000, maxDurationSec: 3600 },
-        });
-      if (url === '/api/references') return json({ sources: [], nextSyncAt: null });
-      if (url === '/api/cases' && init?.method === 'POST') return json(created, 201);
-      return json(created);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-  }
-
-  it('rejects a non-http link before calling the API', async () => {
-    const fetchMock = stubApi(caseFixture());
-    renderAt('/');
-    await userEvent.type(screen.getByLabelText('Recording link'), 'ftp://example.com/a.wav');
-    await userEvent.click(screen.getByRole('button', { name: 'Open case' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('must start with http');
-    expect(
-      fetchMock.mock.calls.some(([u, i]) => String(u) === '/api/cases' && i?.method === 'POST'),
-    ).toBe(false);
+describe('claims and outcomes', () => {
+  it('says when no claim was entered, and draws no stamp', () => {
+    stubApi();
+    const c = caseFixture({ analysis: splicedAnalysis() });
+    renderAt(`/cases/${c.slug}`, c);
+    expect(screen.getByText('No claim of place or time was entered.')).toBeInTheDocument();
+    expect(document.querySelector('.stamp')).toBeNull();
   });
 
-  it('creates a case from a link and navigates to it', async () => {
-    const created = caseFixture({
-      status: 'queued',
-      steps: [],
+  it('contradicts a claimed place on the other grid frequency', () => {
+    stubApi();
+    const c = caseFixture({
+      title: 'Claimed: filmed in Kyiv last night',
+      gridHz: 60,
+      analysis: sixtyHzAnalysis(),
+      claim: { place: 'UA', unedited: false, time: null },
+    });
+    renderAt(`/cases/${c.slug}`, c);
+    expect(screen.getByText('Contradicts')).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: 'The claim checked against the findings' }),
+    ).toHaveTextContent('Ukraine runs at 50 Hz; this recording carries 60 Hz hum.');
+    const when = within(screen.getByRole('table', { name: 'Findings' })).getAllByRole('row')[3]!;
+    expect(when).toHaveTextContent("Can't tell");
+    expect(when).toHaveTextContent('no grid record for this frequency');
+    expect(screen.getAllByText(/No break found/).length).toBeGreaterThan(0);
+  });
+
+  it('gives a recording without hum one plain block', () => {
+    stubApi();
+    const c = caseFixture({ gridHz: null, enfDetected: false, analysis: analysisFixture(false) });
+    renderAt(`/cases/${c.slug}`, c);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'No mains hum in this recording' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/not evidence of fakery/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Was it cut?' })).toBeNull();
+  });
+
+  it('explains a failure in plain words, with the code only under technical details', () => {
+    stubApi();
+    const c = caseFixture({
+      title: 'Leaked call',
+      status: 'failed',
+      sourceType: 'url',
+      sourceUrl: 'https://example.com/recordings/leaked-call.mp3',
       analysis: null,
-      verdict: null,
-      artifacts: [],
       media: null,
       gridHz: null,
       enfDetected: null,
-      headline: null,
+      brief: null,
+      error: { step: 'fetch', code: 'fetch_failed', message: 'hidden' },
     });
-    const fetchMock = stubApi(created);
-    const router = renderAt('/');
-    await userEvent.type(screen.getByLabelText('Recording link'), 'https://example.com/clip.mp4');
-    await userEvent.click(screen.getByRole('button', { name: 'Open case' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/cases/${created.slug}`));
-    const post = fetchMock.mock.calls.find(
-      ([u, i]) => String(u) === '/api/cases' && i?.method === 'POST',
-    );
-    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
-      url: 'https://example.com/clip.mp4',
-      grid: 'auto',
-      notify: false,
-    });
+    renderAt(`/cases/${c.slug}`, c);
+    expect(screen.getByRole('heading', { level: 1, name: 'No report' })).toBeInTheDocument();
+    expect(screen.getByText(/could not be downloaded from that address/)).toBeInTheDocument();
+    expect(screen.getByText(/Download failed, later steps not run/)).toBeInTheDocument();
+    expect(screen.getByText('fetch_failed').closest('details')).not.toBeNull();
   });
 
-  it('tells the truth when the station holds no 60 Hz archive', async () => {
-    stubApi(caseFixture());
+  it('shows real progress while running, with nothing simulated', () => {
+    stubApi();
+    const base = caseFixture();
+    const c = caseFixture({
+      status: 'running',
+      analysis: null,
+      brief: null,
+      steps: base.steps.map((s) =>
+        s.step === 'fetch' || s.step === 'extract'
+          ? s
+          : s.step === 'analyze'
+            ? { ...s, status: 'running' }
+            : { ...s, status: 'pending' },
+      ),
+    });
+    renderAt(`/cases/${c.slug}`, c);
+    const steps = screen.getByRole('list', { name: 'Progress' });
+    expect(steps).toHaveTextContent('Received ✓');
+    expect(steps).toHaveTextContent('Tracing the hum, in progress');
+    expect(steps).not.toHaveTextContent('Archive');
+    expect(screen.getByText(/the link is the report/)).toBeInTheDocument();
+  });
+
+  it('turns a malformed link into the no-report page without asking the server', () => {
+    const calls = stubApi();
+    renderAt('/cases/not-a-real-link');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'There is no report at this address.' }),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.includes('/api/cases/'))).toEqual([]);
+  });
+
+  it('turns an unknown link into the same page', async () => {
+    stubApi();
+    renderAt('/cases/AAAAAAAAAAAAAAAAAAAAAA');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'There is no report at this address.' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('home', () => {
+  it('checks the form before sending and clears a server error once the link changes', async () => {
+    stubApi((url, init) =>
+      url.pathname === '/api/cases' && init?.method === 'POST'
+        ? json(
+            {
+              statusCode: 400,
+              error: { code: 'url_blocked', message: 'internal reason' },
+              requestId: null,
+            },
+            400,
+          )
+        : null,
+    );
+    const user = userEvent.setup();
     renderAt('/');
-    expect(await screen.findByText(/No 60 Hz archive on this station/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Paste a link to a recording, or choose a file.',
+    );
+
+    const link = screen.getByLabelText('Recording');
+    await user.type(link, 'https://10.0.0.1/a.mp3');
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That address points to a private network.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('internal reason');
+    await user.type(link, 'x');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reads the claimed time as UTC and says so', async () => {
+    stubApi();
+    const user = userEvent.setup();
+    renderAt('/');
+    fireEvent.change(screen.getByLabelText('From, UTC'), { target: { value: '2026-10-15T12:00' } });
+    fireEvent.change(screen.getByLabelText('To, UTC'), { target: { value: '2026-10-15T16:00' } });
+    expect(screen.getByText(/Read as 15 Oct 2026, 12:00 UTC to 16:00 UTC/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Claimed place'), 'UA');
+    expect(screen.getByLabelText('Claimed place')).toHaveValue('UA');
+  });
+
+  it('sends the claim with the case', async () => {
+    let body: Record<string, unknown> = {};
+    stubApi((url, init) => {
+      if (url.pathname === '/api/cases' && init?.method === 'POST') {
+        body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return json(caseFixture());
+      }
+      return null;
+    });
+    const user = userEvent.setup();
+    renderAt('/');
+    await user.type(screen.getByLabelText('Recording'), 'https://example.com/a.mp3');
+    await user.selectOptions(screen.getByLabelText('Claimed place'), 'UA');
+    await user.click(screen.getByLabelText('Presented as one unedited recording'));
+    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    await waitFor(() => expect(body).toMatchObject({ claimPlace: 'UA', claimUnedited: true }));
+  });
+});
+
+describe('register', () => {
+  it('lists findings per case and flags only contradicted claims', async () => {
+    const kyiv = caseFixture({
+      slug: 'KyivKyivKyivKyivKyivKy',
+      title: 'Claimed: filmed in Kyiv',
+      gridHz: 60,
+      analysis: sixtyHzAnalysis(),
+      claim: { place: 'UA', unedited: false, time: null },
+    });
+    const cut = caseFixture({ analysis: splicedAnalysis(), title: 'Interview' });
+    stubApi((url) =>
+      url.pathname === '/api/cases'
+        ? json({
+            items: [kyiv, cut].map(
+              ({
+                slug,
+                title,
+                sourceType,
+                sourceUrl,
+                status,
+                gridHz,
+                enfDetected,
+                headline,
+                claim,
+                brief,
+                createdAt,
+                updatedAt,
+              }) => ({
+                slug,
+                title,
+                sourceType,
+                sourceUrl,
+                status,
+                gridHz,
+                enfDetected,
+                headline,
+                claim,
+                brief,
+                createdAt,
+                updatedAt,
+              }),
+            ),
+            nextCursor: null,
+          })
+        : null,
+    );
+    renderAt('/cases');
+    const table = await screen.findByRole('table');
+    const [, k, c] = within(table).getAllByRole('row');
+    expect(k).toHaveTextContent('contradicts the claimed place');
+    expect(c).toHaveTextContent('5:00, 2:00 missing');
+    expect(c).toHaveTextContent('no claim entered');
+    expect(c).not.toHaveTextContent('contradicts');
   });
 });

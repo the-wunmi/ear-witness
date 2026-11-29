@@ -6,6 +6,7 @@ export const queryKeys = {
   references: ['references'] as const,
   cases: ['cases'] as const,
   case: (slug: string) => ['case', slug] as const,
+  series: (source: string, from: string, to: string) => ['series', source, from, to] as const,
 };
 
 export function useConfig() {
@@ -28,5 +29,15 @@ export function useCaseList() {
     queryFn: ({ pageParam }) => api.listCases(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+export function useReferenceSeries(source: string | null, from: string | null, to: string | null) {
+  return useQuery({
+    queryKey: queryKeys.series(source ?? '', from ?? '', to ?? ''),
+    queryFn: () => api.referenceSeries(source!, from!, to!),
+    enabled: !!source && !!from && !!to,
+    staleTime: Infinity,
+    retry: false,
   });
 }

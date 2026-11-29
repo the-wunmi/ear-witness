@@ -214,9 +214,11 @@ satisfy them. Errors always use `ApiError`:
 | GET  | /api/cases/:slug/events | | `text/event-stream` (section 7) |
 | GET  | /api/cases/:slug/artifacts/:id | | file bytes with stored mime, `Cache-Control: public, max-age=31536000, immutable`, `ETag` = sha256 |
 | GET  | /api/cases/:slug/analysis.json | | stored analysis JSON, `Content-Disposition: attachment` |
+| GET  | /api/cases/:slug/excerpt | `ExcerptQuery` (`from`, `to` in s, at most 30 s) | `audio/wav`, mono 22.05 kHz, cut once from the stored recording and kept beside the case |
 | POST | /api/cases/:slug/retry | admin | 202 `CaseDetail` (only when `failed`) |
 | DELETE | /api/cases/:slug | admin | 204 |
 | GET  | /api/references | | `ReferencesResponse` |
+| GET  | /api/references/:source/series | `ReferenceSeriesQuery` (`from`, `to`, at most 3 h) | `ReferenceSeries`: stored values (NaN as null) with the day files' SHA-256 |
 | POST | /api/references/sync | admin | 202 `ReferencesResponse` (enqueues `refs.sync`) |
 
 "Admin" means `Authorization: Bearer <ADMIN_TOKEN>`. When `ADMIN_TOKEN` is unset, admin
@@ -387,10 +389,31 @@ React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runti
 `@ear-witness/contracts`. The dev server proxies `/api` to :8080. The build goes to
 `apps/web/dist`, served by the API.
 
-- **Home**: paste a URL or drop or upload a file, with advanced options (grid override, time hint, notify if enabled). Includes a short honest explainer of what ENF can and cannot show, connector-aware hints from `/api/config`, and a live reference-station panel from `/api/references` showing coverage per grid.
-- **Case** (`/cases/:slug`): live step timeline (SSE). The evidence card shows the headline verdict, grid badge with confidence, spectrogram PNG, interactive ENF curve with error band (`±frameErrorHz`) and splice markers, reference overlay for the top match, a candidates table, quality metrics, warnings, caveats, raw JSON download, and a copy-link button. Failure states and "No ENF detected" each get an explanatory design, not an error page.
-- **Cases** (`/cases`): paginated list.
-- The aesthetic is a forensic lab: a dark instrument panel, monospace readouts, an oscilloscope green or amber accent, and a grid-paper texture. It must be distinctive, not a template. Accessible (WCAG AA contrast, keyboard, aria-live for progress) and responsive. No placeholder or mock data: empty states say what is true.
+- **Look**: a printed report. Paper `#F4F1EA`, one ink, blue `#1F3F73` for the measured signal,
+  vermilion `#A8321F` only where the evidence disagrees with something (a cut, missing time, a
+  contradicted claim). Newsreader for text, Public Sans for interface and data, IBM Plex Mono
+  for hashes and identifiers only; all self-hosted through Fontsource. Rules, not boxes; no
+  shadows, gradients or glow. Print is A4, one column, with the full case id in the page header.
+- **Home** (`/`): one sentence, then the intake (link or file, Analyse, Cancel during upload) and
+  an optional claim: title, claimed place (`CLAIM_PLACES`, Japan split east/west), "presented as
+  unedited" and a claimed time in UTC with a live preview (it also bounds the time search).
+  Below: the latest real report with its trace, a can/cannot table and the station's grid records,
+  including that 60 Hz recordings get no time.
+- **Case** (`/cases/:slug`): the claim as entered with one verdict per part (consistent,
+  contradicts, can't tell; nothing is inferred from the title), one lede sentence, a findings
+  table (question, finding, basis, strength), Fig. 1 (hum-band image above the trace, ±1σ band,
+  labelled cuts, keyboard slider), then numbered sections in the table's order: which grid
+  (harmonic table), was it cut (listen to the join, jump to the cut), what is missing (pieces on
+  the grid record's UTC clock with the gap shaded and a residual strip), when (candidates and
+  the whole-recording overlay behind a disclosure), limits, and method and provenance (published
+  thresholds, file and reference checksums, engine plates behind a disclosure).
+- **Strength** is computed, never hand-assigned: the measured value over the engine's own
+  threshold (`analysis.thresholds`): decisive at 4×, strong at 2×, moderate at 1×. Time and
+  missing time never exceed moderate. Absence (no cut) is not graded.
+- Running cases show the real steps and elapsed time, reserve space for findings, and announce
+  each finding once through a polite live region. No-hum and failed cases are one plain block.
+  Malformed and unknown links share one not-found page, checked before fetching.
+- **Register** (`/cases`): received, title, grid, cuts, recorded time, claim check.
 
 ## 14. Deployment (deploy/)
 

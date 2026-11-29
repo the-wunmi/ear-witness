@@ -1,82 +1,195 @@
-import { useEffect } from 'react';
-import { useConfig } from '../api/queries';
-import { StationPanel } from '../components/StationPanel';
-import { SubmitForm } from '../components/SubmitForm';
+import type { CaseSummary, ReferencesResponse } from '@ear-witness/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { api } from '../api/client';
+import { queryKeys, useCaseList, useConfig, useReferences } from '../api/queries';
+import { IntakeForm } from '../components/IntakeForm';
+import { Sparkline } from '../components/report/OverlayFigure';
+import { fmtClock, fmtDate, fmtDateTime, fmtTime } from '../lib/format';
 
-const CAN = [
-  {
-    k: 'Grid',
-    can: 'Tell a 50 Hz grid from a 60 Hz one when hum is present. This is the most dependable result, and it can contradict a claimed location outright.',
-    cannot: 'Name a city or country. One grid frequency covers whole continents.',
-  },
-  {
-    k: 'Edits',
-    can: 'Flag abrupt jumps, phase breaks and holes in the hum, the marks a splice tends to leave, with timestamps.',
-    cannot: 'Prove a recording is unedited. A clean trace is absence of evidence.',
-  },
-  {
-    k: 'Time',
-    can: 'Rank candidate recording times by sliding the hum curve along public grid logs, with match scores.',
-    cannot:
-      'Time recordings from grids with no open archive, or ones newer than the latest published log.',
-  },
-];
+/** One line of findings for a case, used on home and in the register. */
+export function briefLine(c: CaseSummary): string {
+  const b = c.brief;
+  if (!b || c.enfDetected === false) return 'No mains hum';
+  const parts = [c.gridHz ? `${c.gridHz} Hz` : 'grid not established'];
+  if (b.cutsSec.length === 1) parts.push(`cut at ${fmtClock(b.cutsSec[0]!)}`);
+  else if (b.cutsSec.length > 1) parts.push(`${b.cutsSec.length} cuts`);
+  else if (b.editsStatus === 'no_edits_found') parts.push('no break found');
+  if (b.missingSec !== null && b.missingSec >= 1)
+    parts.push(`about ${fmtClock(b.missingSec)} missing`);
+  if (b.recordingStartUtc)
+    parts.push(`from ${fmtTime(b.recordingStartUtc, false)} on ${fmtDate(b.recordingStartUtc)}`);
+  return parts.join(', ');
+}
+
+function Latest() {
+  const list = useCaseList();
+  const pick = list.data?.pages[0]?.items.find(
+    (c) =>
+      c.status === 'completed' &&
+      c.enfDetected &&
+      c.brief &&
+      (c.brief.cutsSec.length > 0 || c.brief.recordingStartUtc),
+  );
+  const detail = useQuery({
+    queryKey: queryKeys.case(pick?.slug ?? ''),
+    queryFn: () => api.getCase(pick!.slug),
+    enabled: !!pick,
+    staleTime: 60_000,
+  });
+  const a = detail.data?.analysis;
+  if (!pick || !a) return null;
+  return (
+    <section className="home__section" aria-labelledby="latest-h">
+      <h2 id="latest-h" className="h2">
+        Latest report
+      </h2>
+      <Link className="latest" to={`/cases/${pick.slug}`}>
+        <span className="latest__title">{pick.title}</span>
+        <Sparkline a={a} label={`Hum trace of ${pick.title}`} />
+        <span className="small">{briefLine(pick)}.</span>
+      </Link>
+    </section>
+  );
+}
+
+function Station({ refs }: { refs: ReferencesResponse | undefined }) {
+  if (!refs) return null;
+  const held = refs.sources.filter((s) => s.days > 0);
+  const has60 = held.some((s) => s.nominalHz === 60);
+  return (
+    <section className="home__section" aria-labelledby="station-h">
+      <h2 id="station-h" className="h2">
+        Grid records on this station
+      </h2>
+      <div className="scroller" role="region" aria-label="Grid records" tabIndex={0}>
+        <table className="table stack">
+          <thead>
+            <tr>
+              <th scope="col">Grid</th>
+              <th scope="col" className="num">
+                Frequency
+              </th>
+              <th scope="col">Days held</th>
+              <th scope="col">Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {refs.sources.map((s) => (
+              <tr key={s.source}>
+                <td data-label="Grid">{s.area}</td>
+                <td data-label="Frequency" className="num">
+                  {s.nominalHz} Hz
+                </td>
+                <td data-label="Days held">
+                  {s.days === 0 || !s.coverageStartUtc || !s.coverageEndUtc
+                    ? 'none yet'
+                    : s.days === 1
+                      ? fmtDate(s.coverageStartUtc)
+                      : `${s.days} days, ${fmtDate(s.coverageStartUtc)} to ${fmtDate(new Date(Date.parse(s.coverageEndUtc) - 1000).toISOString())}`}
+                </td>
+                <td data-label="Updated">
+                  {s.status === 'syncing'
+                    ? 'updating now'
+                    : s.lastSyncAt
+                      ? fmtDateTime(s.lastSyncAt)
+                      : '—'}
+                </td>
+              </tr>
+            ))}
+            {!has60 && (
+              <tr>
+                <td data-label="Grid">60 Hz grids</td>
+                <td data-label="Frequency" className="num">
+                  60 Hz
+                </td>
+                <td data-label="Days held" colSpan={2}>
+                  none: no open per-second record exists here, so 60 Hz recordings get the grid and
+                  cut checks only
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="small" style={{ marginTop: 10 }}>
+        Grid operators publish their records weeks after the fact, so a recording from the last few
+        weeks cannot be timed yet.
+      </p>
+    </section>
+  );
+}
 
 export function HomePage() {
   const config = useConfig();
-  useEffect(() => {
-    document.title = 'Ear Witness · listen for the grid';
-  }, []);
-
+  const refs = useReferences();
+  const held = refs.data?.sources.filter((s) => s.days > 0) ?? [];
+  const only50 = refs.data && !held.some((s) => s.nominalHz === 60);
   return (
-    <div className="page page--home">
-      <section className="hero">
-        <div className="hero__copy">
-          <p className="hero__eyebrow">Electrical network frequency analysis</p>
-          <h1 className="hero__title">
-            Every recording made near mains power hears the grid.
-            <span> Ear Witness listens for it.</span>
-          </h1>
-          <p className="hero__lede">
-            Power grids hum at 50 or 60 Hz, and that frequency drifts by a few thousandths of a
-            hertz from moment to moment, identically across the whole grid. Microphones pick it up.
-            Paste a link or upload a recording, and Ear Witness extracts that hum to check which
-            grid it came from, whether it was cut, and when it may have been made.
+    <div className="page">
+      <div className="home__intro">
+        <h1 className="lede">
+          Recordings made near mains power pick up the grid&rsquo;s hum, and the hum keeps time.
+          Give Ear Witness a recording and it will say which grid it was on, whether it was cut, and
+          when it may have been made.
+        </h1>
+        <IntakeForm config={config.data} />
+        {only50 && (
+          <p className="small" style={{ marginTop: 18 }}>
+            Timing needs a grid record for the day. This station holds{' '}
+            {held.length ? held.map((s) => s.area).join(' and ') : 'none yet'}
+            {held.length ? ' (50 Hz)' : ''}; a 60 Hz recording gets the grid and cut checks, but no
+            time.
           </p>
-        </div>
-        <div className="hero__form">
-          <SubmitForm config={config.data} />
-        </div>
-      </section>
+        )}
+      </div>
 
-      <section className="explainer" aria-labelledby="explainer-h">
-        <h2 id="explainer-h" className="section-title">
+      <Latest />
+
+      <section className="home__section" aria-labelledby="can-h">
+        <h2 id="can-h" className="h2">
           What the hum can and cannot show
         </h2>
-        <div className="explainer__grid">
-          {CAN.map((c, i) => (
-            <article key={c.k} className="claim">
-              <p className="claim__num">{String(i + 1).padStart(2, '0')}</p>
-              <h3 className="claim__k">{c.k}</h3>
-              <p className="claim__can">
-                <span>Can</span>
-                {c.can}
-              </p>
-              <p className="claim__cannot">
-                <span>Cannot</span>
-                {c.cannot}
-              </p>
-            </article>
-          ))}
-        </div>
-        <p className="explainer__note">
-          Many recordings carry no hum at all: phones outdoors on battery, calls through noise
-          suppression, heavily compressed uploads. Ear Witness says <strong>No ENF detected</strong>{' '}
-          and explains why, rather than guessing. A missing hum is not evidence of fakery.
-        </p>
+        <table className="table stack">
+          <thead>
+            <tr>
+              <th scope="col">Can show</th>
+              <th scope="col">Cannot show</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-label="Can show">
+                Which grid frequency it was recorded on, 50 or 60 Hz, and so whether it fits a
+                claimed country
+              </td>
+              <td data-label="Cannot show">
+                Where on that grid it was made. One grid can span a continent.
+              </td>
+            </tr>
+            <tr>
+              <td data-label="Can show">
+                Where the hum breaks, which is where audio is usually cut and joined
+              </td>
+              <td data-label="Cannot show">
+                Why it was cut. A cut can be an honest edit; it shows material is missing, not that
+                it was hidden.
+              </td>
+            </tr>
+            <tr>
+              <td data-label="Can show">
+                When, if this station holds that grid&rsquo;s per-second record for the day
+              </td>
+              <td data-label="Cannot show">
+                Anything, when there is no hum. Outdoor, battery and heavily processed recordings
+                often have none, and that is not evidence of fakery.
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
-      <StationPanel />
+      <Station refs={refs.data} />
     </div>
   );
 }

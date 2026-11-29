@@ -1,0 +1,353 @@
+import type { AnalyzeResult, ReferenceSeries } from '@ear-witness/contracts';
+import { useElementWidth } from '../../hooks/useElementWidth';
+import {
+  clockTicks,
+  linePath,
+  linearScale,
+  nearestIndex,
+  niceTicks,
+  smooth,
+} from '../../lib/chart';
+import { fmtClock, fmtHz, fmtMilliHz, fmtNum, fmtTime, fmtTimeBare } from '../../lib/format';
+import type { Placement } from '../../lib/report';
+import { Scrubber, XAxis, YAxis } from './charts';
+
+export interface Stretch {
+  label: string;
+  /** For narrow charts. */
+  short: string;
+  p: Placement;
+}
+
+interface Props {
+  a: AnalyzeResult;
+  stretches: Stretch[];
+  series: ReferenceSeries;
+  /** Cursor in UTC epoch seconds. */
+  cursor: number | null;
+  onCursor: (t: number | null) => void;
+}
+
+interface Point {
+  /** UTC epoch seconds. */
+  u: number;
+  /** Recording time, seconds. */
+  t: number;
+  f: number | null;
+  ref: number | null;
+}
+
+/** The recording's pieces placed on the grid record's own clock, with the record drawn throughout. */
+export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
+  const [ref, width] = useElementWidth<HTMLDivElement>(900);
+  const narrow = width < 560;
+  const period = series.periodSec;
+  const refStart = Date.parse(series.startUtc) / 1000;
+  const frames = Math.max(1, Math.round(a.enf.frameSec / period));
+  // The recording's readings each average one analysis frame, so the record is averaged the same way.
+  const refValues = smooth(series.values, frames);
+  const refXs = refValues.map((_, i) => refStart + (i + 0.5) * period);
+  const refAt = (u: number): number | null => {
+    const k = (u - refStart) / period - 0.5;
+    const i = Math.floor(k);
+    const v0 = refValues[i];
+    const v1 = refValues[i + 1];
+    if (v0 === null || v0 === undefined || v1 === null || v1 === undefined) return null;
+    return v0 + (v1 - v0) * (k - i);
+  };
+
+  const half = a.enf.frameSec / 2;
+  const pieces = stretches.map((s) => {
+    const base = Date.parse(s.p.startUtc) / 1000 - s.p.startSec;
+    const pts: Point[] = [];
+    a.enf.timesSec.forEach((t, i) => {
+      if (t - half < s.p.startSec - 1e-6 || t + half > s.p.endSec + 1e-6) return;
+      const u = base + t;
+      const f = a.enf.freqHz[i] ?? null;
+      pts.push({ u, t, f, ref: refAt(u) });
+    });
+    return {
+      ...s,
+      base,
+      startU: base + s.p.startSec,
+      endU: base + s.p.endSec,
+      pts,
+    };
+  });
+  const all = pieces.flatMap((p) => p.pts);
+
+  const u0 = refStart;
+  const u1 = refStart + series.values.length * period;
+  const m = { left: narrow ? 52 : 60, right: narrow ? 10 : 16, top: 44 };
+  const plotH = narrow ? 190 : 240;
+  const residGap = 64;
+  const residH = narrow ? 56 : 64;
+  const residTop = m.top + plotH + residGap;
+  const bracketsTop = residTop + residH + 22;
+  const height = bracketsTop + pieces.length * 20 + 12;
+  const x1 = width - m.right;
+  const sx = linearScale(u0, u1, m.left, x1);
+
+  const ys = [...all.map((p) => p.f), ...refValues].filter((v): v is number => v !== null);
+  const lo = Math.min(...ys);
+  const hi = Math.max(...ys);
+  const pad = Math.max(0.008, (hi - lo) * 0.1);
+  const yTicks = niceTicks(lo - pad, hi + pad, narrow ? 4 : 5);
+  const sy = linearScale(
+    Math.min(lo - pad, yTicks[0] ?? lo),
+    Math.max(hi + pad, yTicks[yTicks.length - 1] ?? hi),
+    m.top + plotH,
+    m.top,
+  );
+
+  const resid = all.map((p) => (p.f !== null && p.ref !== null ? p.f - p.ref : null));
+  const absR = resid
+    .filter((v): v is number => v !== null)
+    .map(Math.abs)
+    .sort((x, y) => x - y);
+  const rMax = Math.max(0.004, absR[Math.floor(absR.length * 0.98)] ?? 0.004);
+  const rLim = Math.ceil(rMax * 1000) / 1000;
+  const sr = linearScale(-rLim, rLim, residTop + residH, residTop);
+
+  const gaps = pieces.slice(1).map((p, i) => {
+    const prev = pieces[i]!;
+    return { from: prev.endU, to: p.startU, shift: p.startU - prev.endU };
+  });
+
+  const xTicks = clockTicks(u0, u1, x1 - m.left);
+
+  const cursorPt = (() => {
+    if (cursor === null) return null;
+    let best: Point | null = null;
+    for (const p of all) if (!best || Math.abs(p.u - cursor) < Math.abs(best.u - cursor)) best = p;
+    if (best && Math.abs(best.u - cursor) <= 1.5) return best;
+    const k = nearestIndex(refXs, cursor);
+    return { u: refXs[k] ?? cursor, t: Number.NaN, f: null, ref: refValues[k] ?? null };
+  })();
+
+  const iso = (u: number) => new Date(u * 1000).toISOString();
+  const readout =
+    cursorPt === null ? null : (
+      <>
+        <b>{fmtTime(iso(cursorPt.u))}</b>:{' '}
+        {Number.isNaN(cursorPt.t) ? (
+          <>not in the recording; record {fmtHz(cursorPt.ref, 3)}</>
+        ) : (
+          <>
+            recording {fmtHz(cursorPt.f, 3)} ({fmtClock(cursorPt.t)} in), record{' '}
+            {fmtHz(cursorPt.ref, 3)}
+            {cursorPt.f !== null && cursorPt.ref !== null && (
+              <>, difference {fmtMilliHz(cursorPt.f - cursorPt.ref, 1, true)}</>
+            )}
+          </>
+        )}
+      </>
+    );
+  const valueText =
+    cursorPt === null
+      ? 'No position chosen'
+      : Number.isNaN(cursorPt.t)
+        ? `${fmtTime(iso(cursorPt.u))}, not in the recording`
+        : `${fmtTime(iso(cursorPt.u))}, ${fmtClock(cursorPt.t)} into the recording, ${fmtHz(cursorPt.f, 3)}`;
+
+  return (
+    <div ref={ref}>
+      <Scrubber
+        label="Time on the grid record"
+        min={Math.ceil(u0)}
+        max={Math.floor(u1)}
+        step={1}
+        bigStep={60}
+        value={cursor}
+        onChange={onCursor}
+        valueText={valueText}
+        readout={readout}
+        hint={
+          narrow
+            ? 'Tap the chart to compare the two at one instant.'
+            : 'Point at the chart, or focus it and use the arrow keys, to compare the two at one instant.'
+        }
+        pxToValue={(px) => u0 + ((px - m.left) / (x1 - m.left)) * (u1 - u0)}
+      >
+        <svg className="chart" width={width} height={height} aria-hidden="true">
+          {gaps.map((g) =>
+            g.shift > 0 ? (
+              <g key={g.from}>
+                <rect
+                  className="missing"
+                  x={sx(g.from)}
+                  y={m.top}
+                  width={Math.max(1, sx(g.to) - sx(g.from))}
+                  height={plotH}
+                />
+                <text
+                  className="label-alarm"
+                  x={(sx(g.from) + sx(g.to)) / 2}
+                  y={m.top - 22}
+                  textAnchor="middle"
+                >
+                  {fmtClock(g.shift)} not in the recording
+                </text>
+                <text
+                  className="label-alarm"
+                  x={(sx(g.from) + sx(g.to)) / 2}
+                  y={m.top - 7}
+                  textAnchor="middle"
+                >
+                  {fmtTimeBare(iso(g.from))} to {fmtTimeBare(iso(g.to))}
+                </text>
+              </g>
+            ) : null,
+          )}
+          <YAxis
+            ticks={yTicks}
+            sy={sy}
+            x0={m.left}
+            x1={x1}
+            format={(v) => fmtNum(v, 2)}
+            title="Hz"
+          />
+          <line className="baseline" x1={m.left} x2={x1} y1={m.top + plotH} y2={m.top + plotH} />
+          <path className="ref" d={linePath(refXs, refValues, sx, sy)} />
+          {pieces.map((p) => (
+            <path
+              key={p.label}
+              className="rec"
+              d={linePath(
+                p.pts.map((q) => q.u),
+                p.pts.map((q) => q.f),
+                sx,
+                sy,
+              )}
+            />
+          ))}
+          {pieces[0] && (
+            <text className="label-rec" x={sx(pieces[0].startU) + 4} y={m.top + 14}>
+              recording
+            </text>
+          )}
+          <text className="label-ref" x={x1} y={m.top + plotH - 8} textAnchor="end">
+            {series.area} grid record, {fmtNum(period, 0)} s readings
+          </text>
+          {cursorPt && (
+            <line
+              className="cursor"
+              x1={sx(cursorPt.u)}
+              x2={sx(cursorPt.u)}
+              y1={m.top}
+              y2={residTop + residH}
+            />
+          )}
+          <XAxis
+            ticks={xTicks}
+            sx={sx}
+            y={m.top + plotH}
+            format={(v) => fmtTimeBare(iso(v), false)}
+            title={`UTC, ${fmtDayLabel(series.startUtc)}`}
+            x1={x1}
+          />
+
+          <line className="gridline" x1={m.left} x2={x1} y1={sr(0)} y2={sr(0)} />
+          <text x={m.left - 8} y={sr(rLim) + 4} textAnchor="end">
+            +{fmtNum(rLim * 1000, 0)}
+          </text>
+          <text x={m.left - 8} y={sr(-rLim) + 4} textAnchor="end">
+            {fmtNum(-rLim * 1000, 0)}
+          </text>
+          <text className="axis-title" x={m.left} y={residTop - 6}>
+            recording minus record, mHz
+          </text>
+          {pieces.map((p) => (
+            <path
+              key={p.label}
+              className="resid"
+              d={linePath(
+                p.pts.map((q) => q.u),
+                p.pts.map((q) => (q.f !== null && q.ref !== null ? q.f - q.ref : null)),
+                sx,
+                sr,
+              )}
+            />
+          ))}
+          <line
+            className="baseline"
+            x1={m.left}
+            x2={x1}
+            y1={residTop + residH}
+            y2={residTop + residH}
+          />
+
+          {pieces.map((p, k) => {
+            const y = bracketsTop + k * 20;
+            return (
+              <g key={p.label}>
+                <line className="baseline" x1={sx(p.startU)} x2={sx(p.endU)} y1={y} y2={y} />
+                <line
+                  className="baseline"
+                  x1={sx(p.startU)}
+                  x2={sx(p.startU)}
+                  y1={y - 4}
+                  y2={y + 4}
+                />
+                <line className="baseline" x1={sx(p.endU)} x2={sx(p.endU)} y1={y - 4} y2={y + 4} />
+                {(() => {
+                  const text = narrow ? p.short : p.label;
+                  const fits = sx(p.startU) + 6 + text.length * 6.6 <= x1;
+                  return (
+                    <text
+                      className="label-strong"
+                      x={fits ? sx(p.startU) + 6 : x1}
+                      y={y + 15}
+                      textAnchor={fits ? 'start' : 'end'}
+                    >
+                      {text}
+                    </text>
+                  );
+                })()}
+              </g>
+            );
+          })}
+        </svg>
+      </Scrubber>
+    </div>
+  );
+}
+
+function fmtDayLabel(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Mean absolute difference between recording and record over the placed pieces, in Hz. */
+export function meanDifference(
+  a: AnalyzeResult,
+  stretches: Stretch[],
+  series: ReferenceSeries,
+): number | null {
+  const period = series.periodSec;
+  const refStart = Date.parse(series.startUtc) / 1000;
+  const vals = smooth(series.values, Math.max(1, Math.round(a.enf.frameSec / period)));
+  const half = a.enf.frameSec / 2;
+  let sum = 0;
+  let n = 0;
+  for (const s of stretches) {
+    const base = Date.parse(s.p.startUtc) / 1000 - s.p.startSec;
+    a.enf.timesSec.forEach((t, i) => {
+      if (t - half < s.p.startSec - 1e-6 || t + half > s.p.endSec + 1e-6) return;
+      const f = a.enf.freqHz[i];
+      const k = (base + t - refStart) / period - 0.5;
+      const j = Math.floor(k);
+      const v0 = vals[j];
+      const v1 = vals[j + 1];
+      if (f === null || f === undefined || v0 == null || v1 == null) return;
+      sum += Math.abs(f - (v0 + (v1 - v0) * (k - j)));
+      n++;
+    });
+  }
+  return n ? sum / n : null;
+}

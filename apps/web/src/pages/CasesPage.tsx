@@ -1,89 +1,150 @@
-import { useEffect } from 'react';
+import { type CaseSummary, checkClaim } from '@ear-witness/contracts';
 import { Link } from 'react-router';
 import { describeError } from '../api/client';
 import { useCaseList } from '../api/queries';
-import { Spinner, StatusPill } from '../components/bits';
-import { fmtRelative, fmtUtc } from '../lib/format';
+import { fmtClock, fmtDate, fmtDateTime, fmtTime, plural } from '../lib/format';
+
+function claimCell(c: CaseSummary): { text: string; alarm: boolean } {
+  if (!c.claim) return { text: 'no claim entered', alarm: false };
+  if (c.status !== 'completed') return { text: 'not checked yet', alarm: false };
+  const parts = checkClaim(c.claim, c.gridHz, c.enfDetected, c.brief);
+  const bad = parts.filter((p) => p.verdict === 'contradicts').map((p) => p.part);
+  const name = {
+    place: 'the claimed place',
+    unedited: 'the claim it is unedited',
+    time: 'the claimed time',
+  };
+  if (bad.length)
+    return { text: `contradicts ${bad.map((b) => name[b]).join(' and ')}`, alarm: true };
+  if (parts.every((p) => p.verdict === 'consistent')) return { text: 'consistent', alarm: false };
+  return { text: "partly can't tell", alarm: false };
+}
+
+function Row({ c }: { c: CaseSummary }) {
+  const b = c.brief;
+  const claim = claimCell(c);
+  const running = c.status === 'queued' || c.status === 'running';
+  return (
+    <tr className={claim.alarm ? 'is-flagged' : undefined}>
+      <td data-label="Received" className="nowrap">
+        {fmtDateTime(c.createdAt)}
+      </td>
+      <td data-label="Case" className="register__title">
+        <Link to={`/cases/${c.slug}`}>{c.title}</Link>
+      </td>
+      {c.status === 'failed' ? (
+        <td data-label="Result" colSpan={4}>
+          No report: the case stopped before analysis finished
+        </td>
+      ) : running ? (
+        <td data-label="Result" colSpan={4} className="muted">
+          {c.status === 'queued' ? 'Waiting for an analyser' : 'Being analysed'}
+        </td>
+      ) : (
+        <>
+          <td data-label="Grid" className="register__grid nowrap">
+            {c.enfDetected === false ? (
+              <span className="muted" style={{ fontSize: 17 }}>
+                no hum
+              </span>
+            ) : c.gridHz ? (
+              `${c.gridHz} Hz`
+            ) : (
+              '—'
+            )}
+          </td>
+          <td data-label="Cut">
+            {!b || b.editsStatus === 'not_assessed' ? (
+              <span className="muted">not assessed</span>
+            ) : b.cutsSec.length ? (
+              <span className="alarm">
+                {b.cutsSec.map((t) => fmtClock(t)).join(', ')}
+                {b.missingSec !== null && b.missingSec >= 1
+                  ? `, ${fmtClock(b.missingSec)} missing`
+                  : ''}
+              </span>
+            ) : (
+              'none found'
+            )}
+          </td>
+          <td data-label="When" className="nowrap">
+            {b?.recordingStartUtc ? (
+              `${fmtDate(b.recordingStartUtc)}, ${fmtTime(b.recordingStartUtc, false)}`
+            ) : (
+              <span className="muted">can&rsquo;t tell</span>
+            )}
+          </td>
+          <td
+            data-label="Claim"
+            className={
+              claim.alarm ? 'alarm' : claim.text === 'no claim entered' ? 'muted' : undefined
+            }
+          >
+            {claim.text}
+          </td>
+        </>
+      )}
+    </tr>
+  );
+}
 
 export function CasesPage() {
-  const q = useCaseList();
-  useEffect(() => {
-    document.title = 'Cases · Ear Witness';
-  }, []);
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
-
+  const list = useCaseList();
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <div className="page page--cases">
-      <header className="pagehead">
-        <p className="panel__label">Case register</p>
-        <h1 className="pagehead__title">Cases</h1>
-        <p className="prose muted">Newest first. Anyone with a case link can view that case.</p>
-      </header>
-
-      {q.isPending && <Spinner label="Loading cases" />}
-      {q.isError && (
-        <p className="intake__error" role="alert">
-          {describeError(q.error)}
-        </p>
-      )}
-      {q.isSuccess && items.length === 0 && (
-        <div className="empty">
-          <p>No cases have been opened on this station yet.</p>
-          <Link className="btn btn--primary" to="/">
-            Open the first case
-          </Link>
-        </div>
-      )}
-
-      {items.length > 0 && (
-        <ol className="register">
-          {items.map((c) => (
-            <li key={c.slug}>
-              <Link to={`/cases/${c.slug}`} className="register__row">
-                <span
-                  className={`register__grid ${c.gridHz === null ? 'register__grid--none' : ''}`}
+    <div className="page" style={{ maxWidth: 1180 }}>
+      <div className="outcome" style={{ maxWidth: 'none' }}>
+        <h1 className="title">Register</h1>
+        {list.isPending ? (
+          <p className="meta" role="status" style={{ marginTop: 16 }}>
+            Reading the register…
+          </p>
+        ) : list.isError ? (
+          <p style={{ marginTop: 16 }}>{describeError(list.error)}</p>
+        ) : items.length === 0 ? (
+          <p style={{ marginTop: 16 }}>
+            No reports yet. Start one from <Link to="/">New case</Link>.
+          </p>
+        ) : (
+          <>
+            <p className="meta" style={{ marginTop: 8 }}>
+              {plural(items.length, 'report')}
+              {list.hasNextPage ? ' so far' : ''}, newest first. Times are UTC.
+            </p>
+            <div className="scroller register" role="region" aria-label="Reports" tabIndex={0}>
+              <table className="table stack">
+                <thead>
+                  <tr>
+                    <th scope="col">Received</th>
+                    <th scope="col">Case</th>
+                    <th scope="col">Grid</th>
+                    <th scope="col">Cut</th>
+                    <th scope="col">Recorded</th>
+                    <th scope="col">Claim</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((c) => (
+                    <Row key={c.slug} c={c} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {list.hasNextPage && (
+              <p style={{ marginTop: 18 }}>
+                <button
+                  type="button"
+                  className="linkbtn"
+                  onClick={() => void list.fetchNextPage()}
+                  disabled={list.isFetchingNextPage}
                 >
-                  {c.gridHz
-                    ? `${c.gridHz}`
-                    : c.enfDetected === false
-                      ? 'no'
-                      : c.status === 'failed'
-                        ? '—'
-                        : '··'}
-                  <small>{c.gridHz ? 'Hz' : c.enfDetected === false ? 'ENF' : ''}</small>
-                </span>
-                <span className="register__main">
-                  <span className="register__title">{c.title}</span>
-                  <span className="register__headline">
-                    {c.headline ??
-                      (c.status === 'failed'
-                        ? 'Analysis stopped before a result'
-                        : 'Analysis in progress')}
-                  </span>
-                </span>
-                <span className="register__meta">
-                  <StatusPill status={c.status} />
-                  <time dateTime={c.createdAt} title={fmtUtc(c.createdAt)}>
-                    {fmtRelative(c.createdAt)}
-                  </time>
-                  <span className="muted">{c.sourceType === 'url' ? 'link' : 'upload'}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ol>
-      )}
-
-      {q.hasNextPage && (
-        <button
-          type="button"
-          className="btn btn--ghost register__more"
-          onClick={() => void q.fetchNextPage()}
-          disabled={q.isFetchingNextPage}
-        >
-          {q.isFetchingNextPage ? 'Loading…' : 'Load older cases'}
-        </button>
-      )}
+                  {list.isFetchingNextPage ? 'Loading…' : 'Show older reports'}
+                </button>
+              </p>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

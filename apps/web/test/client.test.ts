@@ -42,7 +42,7 @@ describe('api client', () => {
     expect(err).toMatchObject({ status: 404, code: 'not_found', requestId: 'r1' });
   });
 
-  it('describes validation failures with the offending field', () => {
+  it('never shows validation internals to the user', () => {
     const err = errorFromBody(400, {
       statusCode: 400,
       error: {
@@ -52,7 +52,10 @@ describe('api client', () => {
       },
       requestId: null,
     });
-    expect(describeError(err)).toBe('url: Invalid URL');
+    expect(describeError(err)).toBe(
+      'Some of the details were not accepted. Check the link, the claim and the time window.',
+    );
+    expect(describeError(err)).not.toMatch(/Invalid|pattern|url:/);
   });
 
   it('falls back gracefully for non-contract error bodies', () => {

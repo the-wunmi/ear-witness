@@ -1,62 +1,72 @@
-import { NavLink, Outlet, useLocation } from 'react-router';
 import { useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
+import { useConfig } from '../api/queries';
 
-function Wordmark() {
+/** The mark: a hum line that breaks where a cut falls. */
+export function Mark() {
   return (
-    <span className="wordmark">
-      <svg viewBox="0 0 48 24" aria-hidden="true" className="wordmark__wave">
-        <path d="M1 12c3 0 3-9 6-9s3 18 6 18 3-18 6-18 3 18 6 18 3-18 6-18 3 18 6 18 3-9 6-9" />
-      </svg>
-      <span>
-        Ear<b>Witness</b>
-      </span>
-    </span>
+    <svg viewBox="0 0 30 18" aria-hidden="true">
+      <path
+        d="M1 12c2-3 4-5 6-3s3 2 6 0"
+        fill="none"
+        stroke="#1f3f73"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M17 7c2-2 4-1 5 1s3 1 7-2"
+        fill="none"
+        stroke="#1f3f73"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path d="M15 1v16" stroke="#a8321f" strokeWidth="1.5" />
+    </svg>
   );
 }
 
 export function Layout() {
-  const location = useLocation();
-  const mainRef = useRef<HTMLElement>(null);
-  const lastPath = useRef(location.pathname);
+  const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  const first = useRef(true);
+  const config = useConfig();
 
   useEffect(() => {
-    if (lastPath.current === location.pathname) return;
-    lastPath.current = location.pathname;
     window.scrollTo(0, 0);
-    mainRef.current?.focus();
-  }, [location.pathname]);
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    main.current?.focus({ preventScroll: true });
+  }, [pathname]);
 
   return (
-    <div className="shell">
-      <a href="#main" className="skip">
+    <>
+      <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="topbar">
-        <NavLink to="/" className="topbar__brand" aria-label="Ear Witness home">
-          <Wordmark />
-        </NavLink>
-        <nav aria-label="Main">
-          <ul className="topbar__nav">
-            <li>
-              <NavLink to="/" end>
-                New case
-              </NavLink>
-            </li>
-            <li>
-              <NavLink to="/cases">Cases</NavLink>
-            </li>
-          </ul>
-        </nav>
+      <header className="masthead">
+        <div className="masthead__bar">
+          <NavLink to="/" className="wordmark" aria-label="Ear Witness, new case">
+            <Mark />
+            Ear Witness
+          </NavLink>
+          <nav className="nav" aria-label="Main">
+            <NavLink to="/" end>
+              New case
+            </NavLink>
+            <NavLink to="/cases" end>
+              Register
+            </NavLink>
+          </nav>
+        </div>
       </header>
-      <main id="main" ref={mainRef} tabIndex={-1}>
+      <main id="main" ref={main} tabIndex={-1}>
         <Outlet />
       </main>
-      <footer className="footer">
-        <p>
-          Ear Witness measures mains hum. It identifies a power grid, not a place within it, and its
-          time matches are candidates, not proof.
-        </p>
+      <footer className="colophon">
+        <p>Ear Witness{config.data ? ` ${config.data.version}` : ''}</p>
       </footer>
-    </div>
+    </>
   );
 }
