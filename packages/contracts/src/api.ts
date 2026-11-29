@@ -66,6 +66,10 @@ export const Artifact = z.object({
 });
 export type Artifact = z.infer<typeof Artifact>;
 
+/** How a case's bytes were obtained: uploaded here, downloaded from a link, or taken from Box. */
+export const FetchedVia = z.enum(['upload', 'direct', 'apify', 'box']);
+export type FetchedVia = z.infer<typeof FetchedVia>;
+
 export const Media = z.object({
   originalFilename: z.string().nullable(),
   /** Container/codec as reported by ffprobe, e.g. "mov,mp4 / aac". */
@@ -78,7 +82,7 @@ export const Media = z.object({
   sizeBytes: z.int().min(0),
   sha256: Sha256Hex,
   /** How the bytes were obtained. */
-  fetchedVia: z.enum(['upload', 'direct', 'apify']),
+  fetchedVia: FetchedVia,
 });
 export type Media = z.infer<typeof Media>;
 
@@ -125,7 +129,12 @@ export const CaseDetail = CaseSummary.extend({
   steps: z.array(CaseStep),
   /** The uploaded or downloaded file as received, known before it is decoded. */
   received: z
-    .object({ filename: z.string().nullable(), sizeBytes: z.int().min(0), sha256: Sha256Hex })
+    .object({
+      filename: z.string().nullable(),
+      sizeBytes: z.int().min(0),
+      sha256: Sha256Hex,
+      via: FetchedVia.optional(),
+    })
     .nullable()
     .optional(),
   media: Media.nullable(),
@@ -298,6 +307,8 @@ export const PublicConfig = z.object({
     llm: z.enum(['ollama', 'anthropic']).nullable(),
     box: z.boolean(),
     pushover: z.boolean(),
+    /** Recordings dropped into this station's Box inbox folder are picked up as cases. */
+    boxIntake: z.boolean().optional(),
   }),
   limits: z.object({
     maxUploadBytes: z.int().positive(),

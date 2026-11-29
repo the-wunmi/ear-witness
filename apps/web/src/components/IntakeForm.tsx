@@ -512,6 +512,10 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                   config?.connectors.apify
                     ? 'Links to posts on social and video sites work too.'
                     : 'For a post on a social site, download the recording first.'
+                }${
+                  config?.connectors.boxIntake
+                    ? ' You can also drop a recording into the Box folder; the report link comes back as a comment on the file.'
+                    : ''
                 }`}
           </p>
         </div>

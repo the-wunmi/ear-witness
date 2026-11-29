@@ -26,6 +26,10 @@ function shortHash(h: string): string {
   return `${h.slice(0, 6)}…${h.slice(-4)}`;
 }
 
+function fromBox(d: CaseDetail): boolean {
+  return (d.media?.fetchedVia ?? d.received?.via) === 'box';
+}
+
 function fileName(d: CaseDetail): string {
   const from = d.sourceType === 'url' ? host(d.sourceUrl) : null;
   return (
@@ -56,6 +60,7 @@ export function FileLine({ d }: { d: CaseDetail }) {
         ) : (
           <>
             File <span className="fileline__name">{fileName(d)}</span>
+            {fromBox(d) && ', received from Box'}
           </>
         )}
         {facts.length > 0 && <>, {keepUnits(facts.join(', '))}</>}
@@ -150,6 +155,8 @@ export function Provenance({
             {via} <span className="mono">{d.sourceUrl}</span>
             {fetched ? `, ${fmtUtc(fetched)}` : ''}. HTTP response headers are not kept.
           </>
+        ) : fromBox(d) ? (
+          'Received from Box: the file was dropped into this station’s Box folder. Ear Witness does not record who added it.'
         ) : (
           'Uploaded on this site. Ear Witness has no accounts, so the uploader is not identified.'
         )}

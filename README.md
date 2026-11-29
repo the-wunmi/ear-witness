@@ -244,8 +244,25 @@ its own policy; set it from outside through the Sprites API or dashboard. Two ch
 | Apify | Apify (API token) | `APIFY_ENABLED=true`; optionally `APIFY_ACTOR_ID`, `APIFY_INPUT_TEMPLATE` (`{{url}}` is the pasted link) |
 | Ollama Cloud | Ollama (API key) | `LLM_PROVIDER=ollama`, `OLLAMA_MODEL` (default `gpt-oss:120b`) |
 | Anthropic | Anthropic (API key) | `LLM_PROVIDER=anthropic`, `ANTHROPIC_MODEL` |
-| Box | Box (OAuth) | `BOX_ENABLED=true`, `BOX_FOLDER_ID` (cases go to `<folder>/<slug>/`) |
+| Box | Box (OAuth) | `BOX_ENABLED=true`, `BOX_FOLDER_ID` (cases go to `<folder>/<slug>/`); for intake, `BOX_INBOX_FOLDER_ID` and optionally `BOX_POLL_SEC` (see below) |
 | Pushover | Custom API: base URL `https://api.pushover.net`, token = your Pushover application token, auth method `query_param` with parameter name `token` | `PUSHOVER_ENABLED=true`, `PUSHOVER_USER_KEY`, and `PUSHOVER_GATEWAY_BASE_URL` = that connection's `gateway_base_url` |
+
+**Box intake.** Set `BOX_INBOX_FOLDER_ID` to a Box folder (the number at the end of its Box URL,
+e.g. `https://app.box.com/folder/123456789012`) and Ear Witness watches it: drop a recording
+there and it opens a case on its own, titled with the file name, and comments on the file with
+the report link, then again with the headline when the report is finished (starting
+"Contradicts the claim:" when it does). Write a claim in the file's Box description if you want
+one checked, in plain words: a country ("Germany", "UK", or a code after `place:`), "unedited",
+and a time ("2026-10-15 12:00-16:00 UTC", or just a date). Anything else there is ignored. The
+same file is read once; upload a new version to check it again. Files over 64 MiB (the
+connector's download limit) and anything that is not audio or video are skipped. The inbox is
+scanned on boot, every `BOX_POLL_SEC` seconds (default 120, 0 = off) while the Sprite is awake,
+and on `POST /api/box/hook`, which anything can call (the body is ignored) to wake the Sprite and
+prompt a scan. On boot, with an https `PUBLIC_BASE_URL`, the app tries to register a Box webhook
+pointing at that hook; if Box or the gateway refuses, it logs once and relies on polling. Force a
+scan with `curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<sprite-url>/api/box/scan`.
+If the gateway hands Box's download redirect back rather than following it, the Sprite fetches
+from `*.boxcloud.com`, which `deploy/network-policy.json` allows.
 
 Restart after editing: `sprite exec -- sprite-env services restart ear-witness`.
 

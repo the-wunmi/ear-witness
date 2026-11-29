@@ -12,6 +12,7 @@ import { SpriteTasksService } from '../core/sprite-tasks.service';
 import { DATABASE, type DatabaseHandle } from '../db/database';
 import { EngineService } from '../engine/engine.service';
 import { JobsService } from '../jobs/jobs.service';
+import { BoxIntakeService } from '../intake/box-intake.service';
 import { FfmpegService } from '../media/ffmpeg.service';
 import { ReferencesService } from '../references/references.service';
 
@@ -35,6 +36,7 @@ export class HealthController {
     private readonly llm: LlmService,
     private readonly box: BoxService,
     private readonly pushover: PushoverService,
+    private readonly boxIntake: BoxIntakeService,
   ) {}
 
   @Get('health')
@@ -72,6 +74,7 @@ export class HealthController {
         llm: this.llm.provider,
         box: this.box.enabled,
         pushover: this.pushover.enabled,
+        boxIntake: this.boxIntake.enabled,
       },
       limits: {
         maxUploadBytes: this.config.maxUploadBytes,

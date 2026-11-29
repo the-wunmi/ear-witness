@@ -21,6 +21,9 @@ import { EngineService } from './engine/engine.service';
 import { GridRefsService } from './engine/gridrefs.service';
 import { GatewayClient } from './gateway/gateway.client';
 import { HealthController } from './health/health.controller';
+import { BoxController } from './intake/box.controller';
+import { BoxIntakeRepository } from './intake/box-intake.repository';
+import { BoxIntakeService } from './intake/box-intake.service';
 import { JobsService } from './jobs/jobs.service';
 import { FfmpegService } from './media/ffmpeg.service';
 import { PipelineService } from './pipeline/pipeline.service';
@@ -66,13 +69,22 @@ class ReferencesModule {}
 
 @Module({
   imports: [ToolsModule, ConnectorsModule],
-  controllers: [CasesController],
-  providers: [CasesRepository, CasesService, PipelineService, VerdictService, AdminGuard],
+  controllers: [CasesController, BoxController],
+  providers: [
+    CasesRepository,
+    CasesService,
+    PipelineService,
+    VerdictService,
+    AdminGuard,
+    BoxIntakeRepository,
+    BoxIntakeService,
+  ],
+  exports: [BoxIntakeService],
 })
 class CasesModule {}
 
 @Module({
-  imports: [ToolsModule, ConnectorsModule, ReferencesModule],
+  imports: [ToolsModule, ConnectorsModule, ReferencesModule, CasesModule],
   controllers: [HealthController],
 })
 class HealthModule {}

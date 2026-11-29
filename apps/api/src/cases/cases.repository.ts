@@ -326,7 +326,12 @@ export class CasesRepository {
         error: s.error,
       })),
       received: m
-        ? { filename: m.originalFilename, sizeBytes: m.sizeBytes, sha256: m.sha256 }
+        ? {
+            filename: m.originalFilename,
+            sizeBytes: m.sizeBytes,
+            sha256: m.sha256,
+            via: m.fetchedVia,
+          }
         : null,
       media:
         m && m.durationSec !== null && m.analysisSampleRate !== null

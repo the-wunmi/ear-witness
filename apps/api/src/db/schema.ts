@@ -68,7 +68,7 @@ export const media = sqliteTable('media', {
   analysisSampleRate: integer('analysis_sample_rate'),
   sizeBytes: integer('size_bytes').notNull(),
   sha256: text('sha256').notNull(),
-  fetchedVia: text('fetched_via', { enum: ['upload', 'direct', 'apify'] }).notNull(),
+  fetchedVia: text('fetched_via', { enum: ['upload', 'direct', 'apify', 'box'] }).notNull(),
   storedPath: text('stored_path').notNull(),
   createdAt: text('created_at').notNull(),
 });
@@ -144,9 +144,33 @@ export const jobs = sqliteTable(
   ],
 );
 
+/** Every file seen in the Box inbox folder, once per file version. */
+export const boxIntake = sqliteTable(
+  'box_intake',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fileId: text('file_id').notNull(),
+    /** Box file_version.id, or the sha1 when Box gives no version. */
+    versionId: text('version_id').notNull(),
+    name: text('name').notNull(),
+    sizeBytes: integer('size_bytes'),
+    caseId: text('case_id').references(() => cases.id, { onDelete: 'set null' }),
+    status: text('status', { enum: ['queued', 'created', 'skipped', 'failed'] }).notNull(),
+    reason: text('reason'),
+    /** Set once the comment with the verdict has been posted (or tried) on the Box file. */
+    reportedAt: text('reported_at'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('box_intake_file_version_uq').on(t.fileId, t.versionId),
+    index('box_intake_case_idx').on(t.caseId),
+  ],
+);
+
 export type CaseRow = typeof cases.$inferSelect;
 export type CaseStepRow = typeof caseSteps.$inferSelect;
 export type MediaRow = typeof media.$inferSelect;
 export type ArtifactRow = typeof artifacts.$inferSelect;
 export type ReferenceSourceRow = typeof referenceSources.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
+export type BoxIntakeRow = typeof boxIntake.$inferSelect;

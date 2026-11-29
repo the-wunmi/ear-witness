@@ -32,6 +32,16 @@ export interface UploadPart {
   file?: Readable & { truncated?: boolean };
 }
 
+/** A received file in the temp directory, hashed as it was written. */
+export interface ReceivedFile {
+  tmp: string;
+  /** Already sanitized. */
+  filename: string;
+  sizeBytes: number;
+  sha256: string;
+  via: 'upload' | 'box';
+}
+
 @Injectable()
 export class CasesService {
   constructor(
@@ -196,6 +206,22 @@ export class CasesService {
         file.sha256 = hash.digest('hex');
       }
       if (!file) throw new AppError('validation_failed', 'Missing "file" part', 400);
+      const received = file;
+      file = null;
+      return await this.createFromFile({ ...received, via: 'upload' }, fields);
+    } catch (err) {
+      if (file) await rm(file.tmp, { force: true });
+      throw err;
+    }
+  }
+
+  /**
+   * Opens a case for a file already written to a temp path: validates the fields as an upload's,
+   * moves the file into the case directory and queues the pipeline. Uploads and Box intake both
+   * come through here. The temp file is removed if the case is not created.
+   */
+  async createFromFile(file: ReceivedFile, fields: Record<string, string>): Promise<CaseDetail> {
+    try {
       if (file.sizeBytes === 0)
         throw new AppError('validation_failed', 'The uploaded file is empty', 400);
       const f = parseOrThrow(CreateCaseUploadFields, fields);
@@ -225,13 +251,13 @@ export class CasesService {
         analysisSampleRate: null,
         sizeBytes: file.sizeBytes,
         sha256: file.sha256,
-        fetchedVia: 'upload',
+        fetchedVia: file.via,
         storedPath: path.relative(this.config.dataDir, stored),
       });
       this.pipeline.enqueue(slug);
       return this.get(slug);
     } catch (err) {
-      if (file) await rm(file.tmp, { force: true });
+      await rm(file.tmp, { force: true });
       throw err;
     }
   }

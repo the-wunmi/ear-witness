@@ -95,6 +95,12 @@ const EnvSchema = z.object({
   BOX_BASE_URL: z.url().default('https://api.box.com'),
   BOX_UPLOAD_BASE_URL: z.url().default('https://upload.box.com'),
   BOX_TOKEN: optionalString,
+  BOX_INBOX_FOLDER_ID: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v.trim() === '' ? undefined : v.trim()))
+    .pipe(z.string().regex(/^\d+$/, 'expected a Box folder id').optional()),
+  BOX_POLL_SEC: int(120, 0),
   PUSHOVER_ENABLED: bool,
   PUSHOVER_USER_KEY: optionalString,
   PUSHOVER_CONNECTION_ID: optionalString,
@@ -153,7 +159,15 @@ export interface AppConfig {
     anthropicModel: string;
     timeoutMs: number;
   };
-  box: { enabled: boolean; folderId: string; uploadBaseUrl: string };
+  box: {
+    enabled: boolean;
+    folderId: string;
+    uploadBaseUrl: string;
+    /** Folder watched for new recordings; undefined turns Box intake off. */
+    inboxFolderId: string | undefined;
+    /** Seconds between inbox scans while awake; 0 scans only on boot and on the hook. */
+    pollSec: number;
+  };
   pushover: { enabled: boolean; userKey: string | undefined };
 }
 
@@ -265,6 +279,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       enabled: e.BOX_ENABLED,
       folderId: e.BOX_FOLDER_ID,
       uploadBaseUrl: e.BOX_UPLOAD_BASE_URL,
+      inboxFolderId: e.BOX_INBOX_FOLDER_ID,
+      pollSec: e.BOX_POLL_SEC,
     },
     pushover: { enabled: e.PUSHOVER_ENABLED, userKey: e.PUSHOVER_USER_KEY },
   };

@@ -166,7 +166,7 @@ case_steps
 media
   id pk, case_id fk unique on delete cascade, original_filename, format, duration_sec real,
   original_sample_rate int, analysis_sample_rate int, size_bytes int, sha256 text,
-  fetched_via ('upload'|'direct'|'apify'), stored_path text, created_at
+  fetched_via ('upload'|'direct'|'apify'|'box'), stored_path text, created_at
 
 analyses
   id pk, case_id fk unique on delete cascade, engine_version text, result_json text (AnalyzeResult,
@@ -187,6 +187,13 @@ jobs
   attempts int, max_attempts int, run_after text, lease_until text null, heartbeat_at text null,
   last_error text null, created_at, updated_at
   index (status, run_after); index (status, lease_until)
+
+box_intake                                    -- every file seen in the Box inbox folder
+  id pk, file_id text, version_id text (Box file_version.id, else sha1), name text,
+  size_bytes int null, case_id fk→cases null on delete set null,
+  status ('queued'|'created'|'skipped'|'failed'), reason text null,
+  reported_at text null (verdict comment posted), created_at, updated_at
+  unique (file_id, version_id); index (case_id)
 ```
 
 Case files go in `DATA_DIR/cases/<slug>/`: `input/<sanitized-name>`, `audio.wav`,
@@ -220,6 +227,8 @@ satisfy them. Errors always use `ApiError`:
 | GET  | /api/references | | `ReferencesResponse` |
 | GET  | /api/references/:source/series | `ReferenceSeriesQuery` (`from`, `to`, at most 3 h) | `ReferenceSeries`: stored values (NaN as null) with the day files' SHA-256 |
 | POST | /api/references/sync | admin | 202 `ReferencesResponse` (enqueues `refs.sync`) |
+| POST | /api/box/hook | ignored (unauthenticated) | 202 `{ accepted: true }`; triggers a debounced Box inbox scan (at most one every 10 s); 404 when intake is off |
+| POST | /api/box/scan | admin | 201 `{ listed, created, skipped, failed, deferred }` after scanning the inbox now |
 
 "Admin" means `Authorization: Bearer <ADMIN_TOKEN>`. When `ADMIN_TOKEN` is unset, admin
 endpoints return 401 (they are disabled, not open). Case pages and their data are readable by
@@ -340,6 +349,33 @@ template is used (`source='template'`, `model=null`).
 - `GATEWAY_MODE=direct` (local dev): `<PROVIDER>_BASE_URL` plus `<PROVIDER>_TOKEN`, sent as the provider's native auth (Apify `Authorization: Bearer`, Anthropic `x-api-key` + `anthropic-version`, Ollama `Authorization: Bearer`, Box `Authorization: Bearer`, Pushover `token` form field).
 - `GATEWAY_MODE=off`: every connector is disabled.
 
+Box uploads go to `<gateway_base_url>/upload/files/content` in sprite mode and to
+`BOX_UPLOAD_BASE_URL/api/2.0/files/content` in direct mode.
+
+**Box intake.** With `BOX_INBOX_FOLDER_ID` set (and the gateway able to serve Box), the API
+watches that folder. It scans on boot, every `BOX_POLL_SEC` while awake (0 = no timer), on
+`POST /api/box/hook` and on admin `POST /api/box/scan`; one scan runs at a time (a call during a
+scan joins it and asks for one more afterwards), and the Sprite is held awake while it runs.
+A scan lists `GET /2.0/folders/{id}/items` (fields `id,type,name,size,sha1,file_version,description`,
+paged by offset) and records each file version once in `box_intake`. Files without a media
+extension are skipped with a reason, as are files over 64 MiB (the connector's per-response
+download limit; Range reads are not implemented) or `MAX_UPLOAD_BYTES`. At most 10 cases are
+opened per scan. A file is downloaded with `GET /2.0/files/{id}/content`; a redirect handed back by
+the gateway is followed only to `*.boxcloud.com` or `*.box.com`, without credentials. A 202, 429,
+5xx or network failure leaves the file for the next scan. The case is created through the same
+code path as uploads (`CasesService.createFromFile`, same field validation), titled with the file
+name. The file's Box description is read as a claim: a country the app knows (name, common alias
+or ISO code; bare codes that are English words count only after `place:`/`country:`), the word
+"unedited" (or "one take"), and a time window (two date-times; a date with two clock times; or a
+bare date as that UTC day; times without a zone are UTC). Unknown text is ignored. When the case
+opens, a comment with the report link (`PUBLIC_BASE_URL/cases/<slug>`) is posted on the file
+(`POST /2.0/comments`); when the case finishes, a second comment gives the headline and link,
+starting "Contradicts the claim:" if any claimed part is contradicted. Comment failures are
+logged and never fail a case. On boot, if `PUBLIC_BASE_URL` is https, the API registers a Box
+webhook on the inbox folder (triggers `FILE.UPLOADED`, `FILE.COPIED`, address
+`PUBLIC_BASE_URL/api/box/hook`) unless one for that address exists; a refusal is logged once and
+polling carries on. `PublicConfig.connectors.boxIntake` says whether intake is on.
+
 Each connector is enabled only when its flag is on and the gateway can serve it. `PublicConfig.connectors`
 reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `pushover`.
 
@@ -380,6 +416,8 @@ reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `
 | ANTHROPIC_MODEL / ANTHROPIC_CONNECTION_ID / ANTHROPIC_BASE_URL / ANTHROPIC_TOKEN | claude-haiku-4-5 / … / https://api.anthropic.com / … | |
 | LLM_TIMEOUT_SEC | 30 | |
 | BOX_ENABLED / BOX_FOLDER_ID / BOX_CONNECTION_ID / BOX_BASE_URL / BOX_TOKEN | false / … | |
+| BOX_INBOX_FOLDER_ID | unset (intake off) | Box folder watched for new recordings (section 11) |
+| BOX_POLL_SEC | 120 | seconds between inbox scans while awake; 0 = scan only on boot and on the hook |
 | PUSHOVER_ENABLED / PUSHOVER_USER_KEY / PUSHOVER_CONNECTION_ID / PUSHOVER_BASE_URL / PUSHOVER_TOKEN | false / … | user key is not a secret credential, so it lives in config |
 
 A `.env.example` at `apps/api/.env.example` documents all of these.

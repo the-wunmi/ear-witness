@@ -2,6 +2,7 @@
   "rules": [
     { "include": "defaults" },
     { "domain": "api.sprites.dev", "action": "allow" },
+    { "domain": "*.boxcloud.com", "action": "allow" },
     { "domain": "api.neso.energy", "action": "allow" },
     { "domain": "www.neso.energy", "action": "allow" },
     { "domain": "data.fingrid.fi", "action": "allow" },

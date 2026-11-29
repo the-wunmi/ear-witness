@@ -91,7 +91,13 @@ describe('service endpoints', () => {
 
   it('GET /api/config reports no connectors', async () => {
     const body = PublicConfig.parse((await req({ url: '/api/config' })).json());
-    expect(body.connectors).toEqual({ apify: false, llm: null, box: false, pushover: false });
+    expect(body.connectors).toEqual({
+      apify: false,
+      llm: null,
+      box: false,
+      pushover: false,
+      boxIntake: false,
+    });
     expect(body.limits.maxUploadBytes).toBe(2_000_000);
   });
 

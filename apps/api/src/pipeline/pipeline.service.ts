@@ -19,6 +19,7 @@ import { fileInfo } from '../common/files';
 import { ApifyService } from '../connectors/apify.service';
 import { BoxService } from '../connectors/box.service';
 import { PushoverService } from '../connectors/pushover.service';
+import { CaseEvents } from '../core/case-events';
 import { SpriteTasksService } from '../core/sprite-tasks.service';
 import type { CaseRow } from '../db/schema';
 import { EngineService } from '../engine/engine.service';
@@ -88,6 +89,7 @@ export class PipelineService implements OnModuleInit {
     private readonly apify: ApifyService,
     private readonly box: BoxService,
     private readonly pushover: PushoverService,
+    private readonly events: CaseEvents,
   ) {
     this.steps = {
       fetch: (c, signal) => this.fetch(c, signal),
@@ -166,6 +168,7 @@ export class PipelineService implements OnModuleInit {
         }
       }
       this.repo.setStatus(slug, 'completed');
+      this.events.emitFinished(slug);
     } finally {
       await release();
       // A case deleted while it ran may have had files written after its directory was removed.
@@ -206,6 +209,7 @@ export class PipelineService implements OnModuleInit {
       errorCode: code,
       errorMessage: message.slice(0, 1000),
     });
+    this.events.emitFinished(slug);
   }
 
   private async fetch(c: CaseRow, signal: AbortSignal): Promise<StepOutcome> {
@@ -213,7 +217,13 @@ export class PipelineService implements OnModuleInit {
       const m = this.repo.findMedia(c.id);
       if (!m) throw new AppError('upload_missing', 'The uploaded file is missing', 500);
       await stat(this.repo.artifactPath(m.storedPath));
-      return { status: 'succeeded', detail: `Received an upload of ${mb(m.sizeBytes)}` };
+      return {
+        status: 'succeeded',
+        detail:
+          m.fetchedVia === 'box'
+            ? `Received ${mb(m.sizeBytes)} from Box`
+            : `Received an upload of ${mb(m.sizeBytes)}`,
+      };
     }
     if (!c.sourceUrl) throw new AppError('bad_case', 'Case has no source URL', 500);
     const inputDir = path.join(this.repo.caseDir(c.id), 'input');

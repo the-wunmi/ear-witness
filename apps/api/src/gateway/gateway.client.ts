@@ -10,6 +10,10 @@ export interface GatewayRequestInit {
   timeoutMs: number;
   /** Direct mode only: use this base instead of the provider's (e.g. Box's upload host). */
   directBaseUrl?: string;
+  /** Sprite mode only: use this path under the gateway base instead (e.g. Box uploads). */
+  spritePath?: string;
+  /** "manual" hands a 3xx back to the caller instead of following it. Default "follow". */
+  redirect?: 'follow' | 'manual';
 }
 
 const GatewayListEntry = z.looseObject({
@@ -72,7 +76,7 @@ export class GatewayClient {
         method: init.method ?? 'GET',
         headers: { ...headers, ...init.headers },
         body: body as RequestInit['body'],
-        redirect: 'follow',
+        redirect: init.redirect ?? 'follow',
         signal: AbortSignal.timeout(init.timeoutMs),
       });
     } catch (err) {
@@ -99,7 +103,7 @@ export class GatewayClient {
         : p.connectionId
           ? `${this.config.spritesGatewayUrl}/${provider}/${encodeURIComponent(p.connectionId)}`
           : await this.discoveredBase(provider);
-      return { url: `${base}${path}`, headers: {} };
+      return { url: `${base}${init.spritePath ?? path}`, headers: {} };
     }
     if (!p.token) {
       throw new AppError(

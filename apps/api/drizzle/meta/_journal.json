@@ -15,6 +15,13 @@
       "when": 1795914947182,
       "tag": "0001_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795948363703,
+      "tag": "0002_box_intake",
+      "breakpoints": true
     }
   ]
 }
