@@ -41,6 +41,7 @@ const matched = () => {
         },
       ],
       overlay: null,
+      segments: [],
     },
     edits: { ...a.edits },
   });
@@ -121,6 +122,65 @@ describe('templateVerdict', () => {
     expect(v.headline).toContain('2026-10-05 12:00:00 UTC');
     expect(v.findings.map((f) => f.topic)).toEqual(['grid', 'edits', 'time', 'quality']);
     expect(v.caveats.some((c) => c.includes('1:00:00'))).toBe(true);
+  });
+
+  it('reports a cut measured by matching each piece against the reference', () => {
+    const base = matched();
+    const cand = base.match.candidates[0]!;
+    const a = AnalyzeResult.parse({
+      ...base,
+      edits: {
+        status: 'suspected_edits',
+        discontinuities: [
+          {
+            timeSec: 420,
+            kind: 'phase_jump',
+            magnitudeHz: null,
+            phaseJumpRad: 1.5,
+            gapSec: null,
+            zScore: 5,
+            confidence: 0.4,
+          },
+        ],
+        segments: [
+          { startSec: 0, endSec: 420, meanHz: 50 },
+          { startSec: 420, endSec: 720, meanHz: 50 },
+        ],
+      },
+      match: {
+        ...base.match,
+        segments: [
+          {
+            startSec: 0,
+            endSec: 420,
+            status: 'matched',
+            reason: null,
+            candidate: cand,
+            shiftSec: null,
+          },
+          {
+            startSec: 420,
+            endSec: 720,
+            status: 'matched',
+            reason: null,
+            candidate: {
+              ...cand,
+              startUtc: '2026-10-05T12:09:05Z',
+              endUtc: '2026-10-05T12:14:00Z',
+            },
+            shiftSec: 120.1,
+          },
+        ],
+      },
+    });
+    expect(deriveConfidence(a).edits).toBe('high');
+    const v = templateVerdict({ analysis: a, analysedPrefixSec: null });
+    expect(Verdict.safeParse(v).success).toBe(true);
+    expect(v.headline).toContain('reference timing jumps +2:00');
+    expect(v.summary).toContain('about 2:00 appears to be missing');
+    expect(v.findings.find((f) => f.topic === 'time')!.statement).toContain(
+      '7:00–12:00 matches 2026-10-05 12:09:05 UTC',
+    );
   });
 });
 

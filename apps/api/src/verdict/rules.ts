@@ -4,6 +4,7 @@ import type {
   Finding,
   FindingTopic,
   QualityRating,
+  SegmentMatch,
   Verdict,
   VerdictDraft,
 } from '@ear-witness/contracts';
@@ -49,7 +50,8 @@ export function deriveConfidence(a: AnalyzeResult): DerivedConfidence {
   let edits: ConfidenceLevel = 'none';
   if (a.edits.status === 'suspected_edits') {
     const max = Math.max(0, ...a.edits.discontinuities.map((d) => d.confidence));
-    edits = max >= 0.8 ? 'high' : max >= 0.5 ? 'medium' : 'low';
+    // Pieces that match the reference at inconsistent times confirm the cut independently.
+    edits = max >= 0.8 || measuredJumps(a).length > 0 ? 'high' : max >= 0.5 ? 'medium' : 'low';
   } else if (a.edits.status === 'no_edits_found') {
     edits = minLevel('medium', QUALITY_LEVEL[a.quality.rating] === 'high' ? 'medium' : 'low');
   }
@@ -143,18 +145,48 @@ function editsFinding(a: AnalyzeResult): string {
   return `${n} break${n === 1 ? '' : 's'} in the hum trace may mark splices: ${items.join(', ')}${more}.`;
 }
 
+/** Smallest timing jump between separately matched pieces that is clearly not clock drift. */
+const MIN_JUMP_SEC = 2;
+
+/** Matched pieces whose reference time jumps against continuous playback. */
+export function measuredJumps(a: AnalyzeResult): SegmentMatch[] {
+  return a.match.segments.filter(
+    (g) => g.status === 'matched' && g.shiftSec !== null && Math.abs(g.shiftSec) >= MIN_JUMP_SEC,
+  );
+}
+
+function jumpPhrase(shiftSec: number): string {
+  const size = formatClock(Math.abs(shiftSec));
+  return shiftSec > 0
+    ? `${size} later than continuous playback would put it, so about ${size} appears to be missing`
+    : `${size} earlier than continuous playback would put it, so about ${size} appears to be repeated or reordered`;
+}
+
+function segmentsPhrase(a: AnalyzeResult): string {
+  const matched = a.match.segments.filter((g) => g.status === 'matched' && g.candidate);
+  if (matched.length === 0) return '';
+  const parts = matched.slice(0, 4).map((g) => {
+    const at = `${formatClock(g.startSec)}–${formatClock(g.endSec)} matches ${utc(g.candidate!.startUtc)}`;
+    return g.shiftSec !== null && Math.abs(g.shiftSec) >= MIN_JUMP_SEC
+      ? `${at}, ${jumpPhrase(g.shiftSec)}`
+      : at;
+  });
+  return ` Matched piece by piece between the suspected splices: ${parts.join('; ')}.`;
+}
+
 function timeFinding(a: AnalyzeResult): string {
   const m = a.match;
   const best = m.candidates[0];
   if (m.status === 'matched' && best) {
-    return `Best match against the ${best.area} reference (${best.source}): ${utc(best.startUtc)} to ${utc(best.endUtc)}, correlation ${best.correlation.toFixed(2)}, ${best.zScore.toFixed(1)} standard deviations above other offsets.`;
+    const whole = m.segments.length > 0 ? 'Taken as one piece, the best' : 'Best';
+    return `${whole} match against the ${best.area} reference (${best.source}): ${utc(best.startUtc)} to ${utc(best.endUtc)}, correlation ${best.correlation.toFixed(2)}, ${best.zScore.toFixed(1)} standard deviations above other offsets.${segmentsPhrase(a)}`;
   }
   if (m.status === 'inconclusive') {
     const searched = m.searched.map((s) => s.area).join(', ') || 'stored';
     const peak = best
       ? ` The strongest window reached correlation ${best.correlation.toFixed(2)}.`
       : '';
-    return `The ${searched} reference data was searched, but ${MATCH_REASON_PHRASE[m.reason ?? 'weak_peak']}.${peak}`;
+    return `The ${searched} reference data was searched, but ${MATCH_REASON_PHRASE[m.reason ?? 'weak_peak']}.${peak}${segmentsPhrase(a)}`;
   }
   return `No time match: ${MATCH_REASON_PHRASE[m.reason ?? 'not_requested'] ?? 'matching was not attempted'}.`;
 }
@@ -179,8 +211,15 @@ function headlineFor(a: AnalyzeResult): string {
   }
   const parts = [`${a.grid.nominalHz} Hz grid hum`];
   const n = a.edits.discontinuities.length;
-  if (a.edits.status === 'suspected_edits') parts.push(`${n} possible splice${n === 1 ? '' : 's'}`);
-  else if (a.edits.status === 'no_edits_found') parts.push('no splices found');
+  if (a.edits.status === 'suspected_edits') {
+    const jump = measuredJumps(a)[0];
+    parts.push(
+      `${n} possible splice${n === 1 ? '' : 's'}` +
+        (jump
+          ? ` (reference timing jumps ${jump.shiftSec! > 0 ? '+' : '−'}${formatClock(Math.abs(jump.shiftSec!))})`
+          : ''),
+    );
+  } else if (a.edits.status === 'no_edits_found') parts.push('no splices found');
   const best = a.match.candidates[0];
   if (a.match.status === 'matched' && best) parts.push(`time match ${utc(best.startUtc)}`);
   return parts.join(', ').slice(0, 160);
@@ -214,6 +253,12 @@ function summaryFor(a: AnalyzeResult, ctx: VerdictContext): string {
       );
     } else if (a.match.status === 'inconclusive') {
       s.push('Public grid data was searched without a clear time match.');
+    }
+    const jump = measuredJumps(a)[0];
+    if (jump) {
+      s.push(
+        `Matching each piece on its own, the audio after ${formatClock(jump.startSec)} lines up ${jumpPhrase(jump.shiftSec!)}.`,
+      );
     }
   }
   if (ctx.analysedPrefixSec !== null) {

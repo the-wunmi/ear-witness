@@ -28,6 +28,7 @@ const notApplicable = (reason, nominalHz) => ({
   searched: [],
   candidates: [],
   overlay: null,
+  segments: [],
 });
 
 if (cmd === 'version') out({ version: '0.0.0-fake' });
@@ -139,6 +140,7 @@ if (cmd === 'match') {
       searched: [],
       candidates: [],
       overlay: null,
+      segments: [],
     },
     artifacts: [],
     timingMs: 3,

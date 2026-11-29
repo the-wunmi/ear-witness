@@ -18,8 +18,20 @@ def trace_of(s: synth.Synthetic):
 
 def match(a, refs_dir, time_from=None, time_to=None):
     t = a.track
+    cuts = [(s, e) for s, e, _ in a.edits.segments] if a.edits is not None else []
     return run_match(
-        t.times_sec, t.freq_hz, t.frame_sec, a.detected, a.grid.nominal_hz, refs_dir, time_from, time_to
+        t.times_sec, t.freq_hz, t.frame_sec, a.detected, a.grid.nominal_hz, refs_dir, time_from, time_to, cuts
+    )
+
+
+def joined(reference_series, pieces: list[tuple[int, int]], seed: int = 0) -> synth.Synthetic:
+    """Concatenate recordings of several reference stretches (start index, seconds)."""
+    parts = [
+        synth.from_reference(reference_series, 1.0, start, dur, seed=seed + i)
+        for i, (start, dur) in enumerate(pieces)
+    ]
+    return synth.Synthetic(
+        np.concatenate([p.samples for p in parts]), parts[0].rate, np.concatenate([p.enf_hz for p in parts])
     )
 
 
@@ -94,8 +106,8 @@ def test_short_clip_is_not_matched(refs_dir):
 def test_no_enf_and_unknown_grid_are_not_applicable(refs_dir):
     t = np.arange(10, dtype=float)
     f = np.full(10, np.nan)
-    assert run_match(t, f, 8.0, False, None, refs_dir, None, None).reason == "grid_unknown"
-    assert run_match(t, f, 8.0, False, 50, refs_dir, None, None).reason == "no_enf"
+    assert run_match(t, f, 8.0, False, None, refs_dir, None, None, []).reason == "grid_unknown"
+    assert run_match(t, f, 8.0, False, 50, refs_dir, None, None, []).reason == "no_enf"
 
 
 def test_reference_gaps_are_tolerated(tmp_path, reference_series):
@@ -155,3 +167,38 @@ def test_real_gb_reference_short_clip_is_not_overclaimed():
     m = match(a, GB_SAMPLE)
     assert m.status == "inconclusive"
     assert m.candidates[0].confidence < 0.5
+
+
+@pytest.mark.parametrize(("second_start_delta", "expected_shift"), [(360 + 150, 150), (360 - 200, -200)])
+def test_spliced_clip_segments_are_matched_and_the_cut_is_measured(
+    reference_series, refs_dir, second_start_delta, expected_shift
+):
+    first = 86400 + 7 * 3600 + 123
+    s = joined(reference_series, [(first, 360), (first + second_start_delta, 300)], seed=7)
+    a = analyze_signal(s.samples, s.rate, len(s.samples) / s.rate)
+    assert a.edits is not None and a.edits.status == "suspected_edits"
+    m = match(a, refs_dir)
+    assert [g.status for g in m.segments] == ["matched", "matched"]
+    seg1, seg2 = m.segments
+    assert abs(seg1.end_sec - 360) <= 2 and seg1.shift_sec is None
+    assert abs(seg2.shift_sec - expected_shift) <= 1.0
+    first_frame = float(a.track.times_sec[0])
+    expected1 = REF_DAY0 + timedelta(seconds=first + first_frame)
+    assert abs((seg1.candidate.start_utc - expected1).total_seconds()) <= 1.0
+
+
+def test_unedited_clip_has_no_segment_matches(reference_series, refs_dir):
+    a = trace_of(synth.from_reference(reference_series, 1.0, 50_000, 300, seed=9))
+    m = match(a, refs_dir)
+    assert m.status == "matched" and m.segments == []
+
+
+def test_short_segments_are_not_matched(reference_series, refs_dir):
+    first = 30_000
+    s = joined(reference_series, [(first, 300), (first + 900, 60)], seed=11)
+    a = analyze_signal(s.samples, s.rate, len(s.samples) / s.rate)
+    assert a.edits is not None and a.edits.status == "suspected_edits"
+    m = match(a, refs_dir)
+    # A single stretch of 2 minutes or more leaves nothing to compare against.
+    assert [g.status for g in m.segments] == ["matched"]
+    assert m.segments[0].shift_sec is None

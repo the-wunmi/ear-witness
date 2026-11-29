@@ -46,6 +46,7 @@ def test_analyze_output_matches_contract(hum_wav, tmp_path, validate):
         "searched": [],
         "candidates": [],
         "overlay": None,
+        "segments": [],
     }
     assert json.loads((tmp_path / "analysis.json").read_text()) == doc
     kinds = {a["kind"]: a for a in doc["artifacts"]}

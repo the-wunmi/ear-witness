@@ -1370,6 +1370,20 @@ fieldset.field {
   box-shadow: inset 3px 0 0 var(--phos);
 }
 
+.row--jump td {
+  background: var(--amber-dim);
+}
+.row--jump td:first-child {
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+.row--jump td:last-child {
+  color: var(--amber);
+}
+
+.pieces {
+  margin-top: 18px;
+}
+
 .segments {
   display: flex;
   flex-wrap: wrap;

@@ -97,6 +97,13 @@ function facts(ctx: VerdictContext) {
       reason: a.match.reason,
       searched: a.match.searched.map((s) => ({ area: s.area, from: s.startUtc, to: s.endUtc })),
       topCandidates: a.match.candidates.slice(0, 3),
+      pieceByPiece: a.match.segments.map((g) => ({
+        fromSec: g.startSec,
+        toSec: g.endSec,
+        status: g.status,
+        matchedStartUtc: g.status === 'matched' ? (g.candidate?.startUtc ?? null) : null,
+        shiftFromContinuousPlaybackSec: g.shiftSec,
+      })),
     },
   };
 }

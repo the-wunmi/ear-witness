@@ -106,6 +106,7 @@ export function analysisFixture(detected = true): AnalyzeResult {
           searched: [],
           candidates: [],
           overlay: null,
+          segments: [],
         }
       : {
           status: 'not_applicable',
@@ -114,6 +115,7 @@ export function analysisFixture(detected = true): AnalyzeResult {
           searched: [],
           candidates: [],
           overlay: null,
+          segments: [],
         },
     artifacts: [
       { kind: 'spectrogram', file: 'spectrogram.png', mime: 'image/png', width: 1200, height: 500 },

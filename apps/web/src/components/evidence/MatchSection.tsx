@@ -1,4 +1,4 @@
-import type { MatchResult } from '@ear-witness/contracts';
+import type { MatchResult, SegmentMatch } from '@ear-witness/contracts';
 import { useMemo } from 'react';
 import { Panel } from '../bits';
 import { TraceChart, type ChartSeries } from '../TraceChart';
@@ -51,6 +51,63 @@ function Overlay({ match, firstFrameSec }: { match: MatchResult; firstFrameSec: 
         );
       }}
     />
+  );
+}
+
+function shiftText(g: SegmentMatch): string {
+  if (g.shiftSec === null) return g.status === 'matched' ? 'first matched piece' : '—';
+  if (Math.abs(g.shiftSec) < 2) return 'continuous with previous piece';
+  const size = fmtClock(Math.abs(g.shiftSec));
+  return g.shiftSec > 0 ? `+${size} (material missing)` : `−${size} (repeated or reordered)`;
+}
+
+function PieceByPiece({ segments }: { segments: SegmentMatch[] }) {
+  if (segments.length === 0) return null;
+  return (
+    <div className="pieces">
+      <p className="searched__title">Piece by piece between suspected splices</p>
+      <p className="prose">
+        Each stretch between splices is matched on its own. If the pieces line up with the reference
+        at times that do not follow on from each other, the jump measures how much audio was cut out
+        or repeated.
+      </p>
+      <div className="table-wrap">
+        <table className="table">
+          <caption className="sr-only">Reference time matched for each stretch of audio</caption>
+          <thead>
+            <tr>
+              <th scope="col">Stretch</th>
+              <th scope="col">Result</th>
+              <th scope="col">Matched start (UTC)</th>
+              <th scope="col">Correlation</th>
+              <th scope="col">z</th>
+              <th scope="col">Jump vs continuous</th>
+            </tr>
+          </thead>
+          <tbody>
+            {segments.map((g) => (
+              <tr
+                key={g.startSec}
+                className={
+                  g.shiftSec !== null && Math.abs(g.shiftSec) >= 2 ? 'row--jump' : undefined
+                }
+              >
+                <td className="mono">
+                  {fmtClock(g.startSec)}–{fmtClock(g.endSec)}
+                </td>
+                <td>{MATCH_STATUS[g.status]}</td>
+                <td className="mono">
+                  {g.status === 'matched' && g.candidate ? fmtUtc(g.candidate.startUtc) : '—'}
+                </td>
+                <td className="mono">{g.candidate ? fmtNum(g.candidate.correlation, 3) : '—'}</td>
+                <td className="mono">{g.candidate ? fmtNum(g.candidate.zScore, 1) : '—'}</td>
+                <td className="mono">{shiftText(g)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
@@ -119,6 +176,8 @@ export function MatchSection({
           </table>
         </div>
       )}
+
+      <PieceByPiece segments={match.segments} />
 
       {match.searched.length > 0 && (
         <div className="searched">

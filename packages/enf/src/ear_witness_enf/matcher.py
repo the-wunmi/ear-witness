@@ -1,6 +1,6 @@
 """Time matching: slide the extracted ENF curve along public grid frequency references."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -18,6 +18,8 @@ BLOCK_DAYS = 7
 HIGHPASS_SEC = 60.0
 # Generous enough for recorder clock errors up to ~1000 ppm (50 mHz at 50 Hz).
 RMSE_GATE_HZ = 0.06
+MIN_SEGMENT_SEC = 120.0
+MAX_SEGMENTS = 8
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,19 @@ class Match:
     overlay: Overlay | None
     # For rendering: the best candidate's curves.
     best_start: datetime | None = None
+    segments: list["SegmentMatch"] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SegmentMatch:
+    start_sec: float
+    end_sec: float
+    status: str
+    reason: str | None
+    candidate: Candidate | None
+    # Where the segment's matched time sits relative to the previous matched segment, compared with
+    # continuous playback: positive means material was removed, negative means it was repeated.
+    shift_sec: float | None
 
 
 def not_applicable(reason: str, nominal_hz: int | None) -> Match:
@@ -348,3 +363,45 @@ def match_trace(
         overlay,
         best_start=best.start_utc,
     )
+
+
+def match_segments(
+    times: np.ndarray,
+    freq: np.ndarray,
+    frame_sec: float,
+    nominal_hz: int,
+    sources: list[RefSource],
+    segments: list[tuple[float, float]],
+    time_from: datetime | None = None,
+    time_to: datetime | None = None,
+) -> list[SegmentMatch]:
+    """Match each stretch between suspected splices on its own.
+
+    A spliced clip has no single true position in the reference, but each continuous piece does,
+    and the jump between pieces' positions measures how much material was cut or repeated.
+    Frames whose analysis window straddles a segment boundary are excluded.
+    """
+    if len(segments) < 2:
+        return []
+    long_enough = [s for s in segments if s[1] - s[0] >= MIN_SEGMENT_SEC]
+    chosen = sorted(sorted(long_enough, key=lambda s: s[0] - s[1])[:MAX_SEGMENTS])
+    half = frame_sec / 2.0
+    out: list[SegmentMatch] = []
+    prev: tuple[float, datetime] | None = None
+    for start, end in chosen:
+        sel = (times - half >= start) & (times + half <= end)
+        if int(sel.sum()) < 2:
+            out.append(SegmentMatch(start, end, "not_applicable", "clip_too_short", None, None))
+            continue
+        sub_t = times[sel]
+        m = match_trace(sub_t, freq[sel], frame_sec, nominal_hz, sources, time_from, time_to)
+        best = m.candidates[0] if m.candidates else None
+        shift = None
+        if m.status == "matched" and best is not None:
+            first = float(sub_t[0])
+            if prev is not None:
+                elapsed = (best.start_utc - prev[1]).total_seconds()
+                shift = round(elapsed - (first - prev[0]), 3)
+            prev = (first, best.start_utc)
+        out.append(SegmentMatch(start, end, m.status, m.reason, best, shift))
+    return out

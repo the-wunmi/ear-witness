@@ -3,7 +3,7 @@
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from .audio import load_wav
 from .edits import EditsResult, detect_edits
 from .errors import BadInputError
 from .grid import MIN_COMBINED_SNR_DB, GridDecision, detect_grid
-from .matcher import Match, match_trace, not_applicable
+from .matcher import Candidate, Match, match_segments, match_trace, not_applicable
 from .refs import discover
 from .tracker import Track, track_enf
 
@@ -270,6 +270,20 @@ def iso(t: datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
+def _candidate_json(c: Candidate) -> dict:
+    return {
+        "rank": c.rank,
+        "startUtc": iso(c.start_utc),
+        "endUtc": iso(c.end_utc),
+        "source": c.source,
+        "area": c.area,
+        "correlation": _round(c.correlation, 5),
+        "rmseHz": _round(c.rmse_hz, 6),
+        "zScore": _round(c.z, 3),
+        "confidence": _round(c.confidence, 4),
+    }
+
+
 def match_json(m: Match) -> dict:
     return {
         "status": m.status,
@@ -285,20 +299,7 @@ def match_json(m: Match) -> dict:
             }
             for s in m.searched
         ],
-        "candidates": [
-            {
-                "rank": c.rank,
-                "startUtc": iso(c.start_utc),
-                "endUtc": iso(c.end_utc),
-                "source": c.source,
-                "area": c.area,
-                "correlation": _round(c.correlation, 5),
-                "rmseHz": _round(c.rmse_hz, 6),
-                "zScore": _round(c.z, 3),
-                "confidence": _round(c.confidence, 4),
-            }
-            for c in m.candidates
-        ],
+        "candidates": [_candidate_json(c) for c in m.candidates],
         "overlay": None
         if m.overlay is None
         else {
@@ -307,6 +308,17 @@ def match_json(m: Match) -> dict:
             "enfHz": [_round(v, 6) for v in m.overlay.enf_hz],
             "refHz": [_round(v, 6) for v in m.overlay.ref_hz],
         },
+        "segments": [
+            {
+                "startSec": _round(g.start_sec, 2),
+                "endSec": _round(g.end_sec, 2),
+                "status": g.status,
+                "reason": g.reason,
+                "candidate": None if g.candidate is None else _candidate_json(g.candidate),
+                "shiftSec": _round(g.shift_sec, 3),
+            }
+            for g in m.segments
+        ],
     }
 
 
@@ -319,12 +331,18 @@ def run_match(
     refs_dir: Path,
     time_from: datetime | None,
     time_to: datetime | None,
+    segments: list[tuple[float, float]],
 ) -> Match:
     if nominal is None:
         return not_applicable("grid_unknown", None)
     if not detected:
         return not_applicable("no_enf", nominal)
-    return match_trace(times, freq, frame_sec, nominal, discover(refs_dir), time_from, time_to)
+    sources = discover(refs_dir)
+    whole = match_trace(times, freq, frame_sec, nominal, sources, time_from, time_to)
+    if whole.status in ("not_applicable", "no_reference"):
+        return whole
+    pieces = match_segments(times, freq, frame_sec, nominal, sources, segments, time_from, time_to)
+    return replace(whole, segments=pieces)
 
 
 def _artifact(kind: str, file: str, size: tuple[int, int]) -> dict:
@@ -397,8 +415,9 @@ def run_analyze(
     else:
         times = a.track.times_sec if a.track is not None else np.empty(0)
         freq = a.track.freq_hz if a.track is not None else np.empty(0)
+        cuts = [(s, e) for s, e, _ in a.edits.segments] if a.edits is not None else []
         match = run_match(
-            times, freq, enf["frameSec"], a.detected, a.grid.nominal_hz, refs_dir, time_from, time_to
+            times, freq, enf["frameSec"], a.detected, a.grid.nominal_hz, refs_dir, time_from, time_to, cuts
         )
         size = render.match_overlay_png(out / "match_overlay.png", match)
         if size is not None:
@@ -453,11 +472,12 @@ def run_match_command(
         frame_sec = float(enf["frameSec"])
         detected = bool(enf["detected"])
         nominal = doc["grid"]["nominalHz"]
+        cuts = [(float(g["startSec"]), float(g["endSec"])) for g in doc["edits"]["segments"]]
         if doc.get("kind") != "analyze" or len(times) != len(freq):
             raise ValueError("not an analyze result")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise BadInputError("bad_input", f"cannot read analysis file: {exc}") from exc
-    match = run_match(times, freq, frame_sec, detected, nominal, refs_dir, time_from, time_to)
+    match = run_match(times, freq, frame_sec, detected, nominal, refs_dir, time_from, time_to, cuts)
     out.mkdir(parents=True, exist_ok=True)
     artifacts = []
     size = render.match_overlay_png(out / "match_overlay.png", match)

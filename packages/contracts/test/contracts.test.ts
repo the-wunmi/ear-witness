@@ -122,6 +122,7 @@ function analyzeResult(): AnalyzeResultT {
         enfHz: [50.01, null, 49.99],
         refHz: [50.012, 50.0, 49.991],
       },
+      segments: [],
     },
     artifacts: [
       { kind: 'spectrogram', file: 'spectrogram.png', mime: 'image/png', width: 1600, height: 600 },

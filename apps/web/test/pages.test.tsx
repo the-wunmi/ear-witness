@@ -55,6 +55,54 @@ describe('case page', () => {
     );
   });
 
+  it('shows each piece between splices with the measured jump', () => {
+    const a = analysisFixture();
+    const cand = {
+      rank: 1,
+      startUtc: '2026-10-15T13:20:04.000Z',
+      endUtc: '2026-10-15T13:21:14.000Z',
+      source: 'gb_neso',
+      area: 'Great Britain',
+      correlation: 0.998,
+      rmseHz: 0.0024,
+      zScore: 9.5,
+      confidence: 0.98,
+    };
+    a.match = {
+      status: 'inconclusive',
+      reason: 'weak_peak',
+      nominalHz: 50,
+      searched: [],
+      candidates: [cand],
+      overlay: null,
+      segments: [
+        {
+          startSec: 0,
+          endSec: 74,
+          status: 'matched',
+          reason: null,
+          candidate: cand,
+          shiftSec: null,
+        },
+        {
+          startSec: 74,
+          endSec: 128,
+          status: 'matched',
+          reason: null,
+          candidate: { ...cand, startUtc: '2026-10-15T13:23:23.000Z' },
+          shiftSec: 120.1,
+        },
+      ],
+    };
+    const c = caseFixture({ analysis: a });
+    renderAt(`/cases/${c.slug}`, c);
+    const table = screen.getByRole('table', {
+      name: 'Reference time matched for each stretch of audio',
+    });
+    expect(within(table).getByText('first matched piece')).toBeInTheDocument();
+    expect(within(table).getByText('+2:00 (material missing)')).toBeInTheDocument();
+  });
+
   it('explains a recording with no ENF instead of showing a trace', () => {
     const c = caseFixture({ gridHz: null, enfDetected: false, analysis: analysisFixture(false) });
     renderAt(`/cases/${c.slug}`, c);

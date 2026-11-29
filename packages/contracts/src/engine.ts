@@ -203,6 +203,23 @@ export const MatchOverlay = z.object({
 });
 export type MatchOverlay = z.infer<typeof MatchOverlay>;
 
+export const SegmentMatch = z.object({
+  /** The stretch between suspected splices (from edits.segments), seconds from the start. */
+  startSec: z.number().min(0),
+  endSec: z.number().min(0),
+  status: MatchStatus,
+  reason: MatchReason.nullable(),
+  /** Best window for this stretch alone; startUtc is aligned with its first usable frame centre. */
+  candidate: MatchCandidate.nullable(),
+  /**
+   * Seconds between where this stretch matched and where continuous playback from the previous
+   * matched stretch would put it: positive means material was removed, negative means repeated.
+   * null for the first matched stretch or when either stretch is unmatched.
+   */
+  shiftSec: z.number().nullable(),
+});
+export type SegmentMatch = z.infer<typeof SegmentMatch>;
+
 export const MatchResult = z.object({
   status: MatchStatus,
   reason: MatchReason.nullable(),
@@ -212,6 +229,11 @@ export const MatchResult = z.object({
   candidates: z.array(MatchCandidate).max(10),
   /** Curves for the best candidate, for charting. null when there is no candidate. */
   overlay: MatchOverlay.nullable(),
+  /**
+   * Each stretch of at least 2 minutes between suspected splices, matched on its own. Empty
+   * unless edits were suspected and matching ran.
+   */
+  segments: z.array(SegmentMatch).max(8),
 });
 export type MatchResult = z.infer<typeof MatchResult>;
 

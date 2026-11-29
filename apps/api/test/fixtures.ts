@@ -61,6 +61,7 @@ export function analysisFixture(overrides: Partial<AnalyzeResult> = {}): Analyze
       searched: [],
       candidates: [],
       overlay: null,
+      segments: [],
     },
     artifacts: [],
     timingMs: 10,
@@ -100,6 +101,7 @@ export function noEnfFixture(): AnalyzeResult {
       searched: [],
       candidates: [],
       overlay: null,
+      segments: [],
     },
   };
 }
