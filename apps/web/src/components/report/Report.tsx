@@ -379,7 +379,7 @@ function findingRows(
         ? `where part 1 starts, best fit, ${fmtDate(timing.recordingStartUtc)}; each part has its own time (section 3)`
         : `best fit, ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}`,
       measure: timeMeasure(best, t),
-      basis: `Ear Witness tried ${fmtInt(offsetsTried(a))} start times in the ${best.area} grid record. This one fitted ${timing.pieces.length ? 'the first part of the recording' : 'the recording'} best. It is a best fit among the times tried, not proof of when it was recorded.`,
+      basis: `Ear Witness tried ${fmtInt(offsetsTried(a))} start times across the grid records held. This one fitted ${timing.pieces.length ? 'the first part of the recording' : 'the recording'} best. It is a best fit among the times tried, not proof of when it was recorded.`,
       claim: time,
       alarm: against(time),
     });

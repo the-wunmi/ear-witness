@@ -37,7 +37,7 @@ export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done:
   { step: 'fetch', doing: 'Receiving', done: 'Received' },
   { step: 'extract', doing: 'Decoding', done: 'Decoded' },
   { step: 'analyze', doing: 'Tracing the hum', done: 'Hum traced' },
-  { step: 'match', doing: 'Timing against grid records', done: 'Timed' },
+  { step: 'match', doing: 'Timing against grid records', done: 'Time search done' },
   { step: 'verdict', doing: 'Writing the report', done: 'Report written' },
 ];
 

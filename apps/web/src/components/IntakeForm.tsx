@@ -514,7 +514,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                     : 'For a post on a social site, download the recording first.'
                 }${
                   config?.connectors.boxIntake
-                    ? ' You can also drop a recording into the Box folder; the report link comes back as a comment on the file.'
+                    ? ' You can also drop a recording into the Box folder; a note with the report link appears beside it.'
                     : ''
                 }`}
           </p>
