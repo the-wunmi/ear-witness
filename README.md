@@ -119,9 +119,9 @@ the built server, uploads a 12-minute recording synthesised from the real GB ref
 follows the SSE stream and checks the evidence card: 50 Hz, one splice at 7:00, both pieces placed
 to the second and the 2-minute cut measured.
 
-## Demo
+## Sample recordings
 
-`demo/assets/` holds three recordings, regenerated deterministically by
+`demo/assets/` holds three test recordings to try it with, regenerated deterministically by
 `packages/enf/.venv/bin/python demo/make_assets.py`:
 
 | File | What it is | What Ear Witness should say |
@@ -136,26 +136,7 @@ With the server running (locally after `install-sample`, or on the Sprite):
 demo/run-demo.sh                        # or: demo/run-demo.sh https://<your-sprite-url>
 ```
 
-It uploads all three and prints the case URLs. Each case finishes in about 3 to 5 seconds on a laptop; allow longer on a small Sprite.
-
-### Two-minute demo script
-
-1. **0:00 Hook.** Home page. "Every recording made near a power socket hears the grid. The grid's
-   frequency wanders, and every outlet on that grid wanders together. Ear Witness listens for it."
-2. **0:15 Grid call.** Upload `01-kyiv-claim.flac` titled "Claimed: filmed in Kyiv". The timeline
-   moves through fetch, extract, analyze. The grid panel says 60 Hz with harmonics at 120/180/240
-   Hz. "Kyiv is on a 50 Hz grid. Whatever this is, it wasn't recorded on Ukrainian mains."
-3. **0:40 Blind splice.** Upload `02-interview-cut.flac`, "said to be unedited". The ENF curve
-   shows one splice marker at 7:00 (phase jump, high confidence). "Nobody told it where the cut is."
-4. **1:05 Time match.** Scroll to Time. The overlay lays the recording's hum over the GB grid
-   frequency. Piece by piece: 0:00–7:00 at 13:20:00 UTC on 15 October, 7:00–12:00 at 13:29:00.
-   "Two minutes are missing, and we can say which two."
-5. **1:25 Honesty.** Upload `03-street-battery.flac`: "No ENF detected", with the reasons.
-   Then open the verdict text on case 2: every claim carries its confidence and caveats.
-6. **1:40 The Sprite.** Show the Station panel: archives on the Sprite's disk, last sync, next
-   sync. "One Sprite: it sleeps when idle, wakes on a request, holds itself awake with the tasks
-   API while it works, and reaches Apify, Ollama, Box and Pushover through the gateway without a
-   single key on the machine." End on the shareable case URL.
+`demo/run-demo.sh` uploads all three and prints the report URLs. Each case finishes in about 3 to 5 seconds on a laptop; allow longer on a small Sprite.
 
 ## Deploy to a Sprite
 

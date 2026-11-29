@@ -19,5 +19,4 @@ __pycache__/
 *.log
 
 # design scratch output
-design/.data-*/
 .sprite
