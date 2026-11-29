@@ -40,6 +40,8 @@ class FakeBox {
   onList: () => Promise<void> = async () => {};
   listing = 0;
   maxConcurrentListings = 0;
+  notes = 0;
+  noteVersions = 0;
 
   comments(): Array<{ id: string; message: string }> {
     return this.calls
@@ -90,6 +92,25 @@ class FakeBox {
         status: 302,
         headers: { location: `https://dl.boxcloud.com/d/${content[1]}` },
       });
+    }
+    if (method === 'POST' && u.hostname === 'upload.box.com') {
+      if (u.pathname === '/api/2.0/files/content') {
+        if (this.notes > 0)
+          return Response.json(
+            {
+              type: 'error',
+              status: 409,
+              context_info: { conflicts: { type: 'file', id: '900' } },
+            },
+            { status: 409 },
+          );
+        this.notes++;
+        return Response.json({ entries: [{ id: '900' }] }, { status: 201 });
+      }
+      if (u.pathname === '/api/2.0/files/900/content') {
+        this.noteVersions++;
+        return Response.json({ entries: [{ id: '900' }] }, { status: 201 });
+      }
     }
     if (method === 'POST' && u.pathname === '/2.0/comments') {
       return Response.json({ type: 'comment', id: String(this.calls.length) }, { status: 201 });
@@ -340,7 +361,7 @@ describe('Box intake', () => {
     }
   });
 
-  it('a failed comment does not stop the case', async () => {
+  it('a refused comment does not stop the case; the answer goes in a note file instead', async () => {
     const box = new FakeBox();
     box.files = [{ id: '31', name: 'b.wav', version: 'v1', data: wav }];
     const handle = box.handle;
@@ -354,6 +375,9 @@ describe('Box intake', () => {
       const row = repo.all()[0]!;
       expect(row.status).toBe('created');
       expect(app.get(CasesRepository).find(row.caseId!)!.status).toBe('completed');
+      // Comments refused: the answer goes in a note beside the recording, updated when done.
+      expect(box.notes).toBe(1);
+      expect(box.noteVersions).toBe(1);
     } finally {
       await app.close();
     }

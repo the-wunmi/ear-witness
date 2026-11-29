@@ -198,6 +198,53 @@ export class BoxService {
   }
 
   /**
+   * Writes a small text file into a folder, or a new version of it when one with that name is
+   * already there. Used to answer in Box when comments are not available.
+   */
+  async writeNote(folderId: string, name: string, text: string): Promise<void> {
+    const body = () => {
+      const form = new FormData();
+      form.append('attributes', JSON.stringify({ name, parent: { id: folderId } }));
+      form.append('file', new Blob([text], { type: 'text/plain' }), name);
+      return form;
+    };
+    const res = await this.gateway.request('box', '/api/2.0/files/content', {
+      method: 'POST',
+      body: body(),
+      timeoutMs: TIMEOUT_MS,
+      directBaseUrl: this.config.box.uploadBaseUrl,
+      spritePath: '/upload/files/content',
+    });
+    if (res.ok) {
+      await res.body?.cancel();
+      return;
+    }
+    const json: unknown = await res.json().catch(() => null);
+    const conflict = res.status === 409 ? BoxConflict.safeParse(json) : null;
+    if (!conflict?.success)
+      throw new AppError('box_failed', `Box note upload returned HTTP ${res.status}`, 502);
+    const c = conflict.data.context_info.conflicts;
+    const existing = Array.isArray(c) ? c[0]!.id : c.id;
+    const form = new FormData();
+    form.append('attributes', JSON.stringify({ name }));
+    form.append('file', new Blob([text], { type: 'text/plain' }), name);
+    const again = await this.gateway.request(
+      'box',
+      `/api/2.0/files/${encodeURIComponent(existing)}/content`,
+      {
+        method: 'POST',
+        body: form,
+        timeoutMs: TIMEOUT_MS,
+        directBaseUrl: this.config.box.uploadBaseUrl,
+        spritePath: `/upload/files/${encodeURIComponent(existing)}/content`,
+      },
+    );
+    await again.body?.cancel();
+    if (!again.ok)
+      throw new AppError('box_failed', `Box note update returned HTTP ${again.status}`, 502);
+  }
+
+  /**
    * Makes sure a webhook on the folder posts FILE.UPLOADED and FILE.COPIED to address.
    * Returns "exists" or "created"; throws when Box or the gateway refuses.
    */

@@ -20,3 +20,4 @@ __pycache__/
 
 # design scratch output
 design/.data-*/
+.sprite

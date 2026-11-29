@@ -51,6 +51,7 @@ export class BoxIntakeService implements OnApplicationBootstrap, OnModuleDestroy
   private hookTimer: NodeJS.Timeout | null = null;
   private lastHookScan = 0;
   private commentFailureLogged = false;
+  private commentsRefused = false;
   private unsubscribe: (() => void) | null = null;
   private readonly reporting = new Set<Promise<void>>();
 
@@ -235,8 +236,8 @@ export class BoxIntakeService implements OnApplicationBootstrap, OnModuleDestroy
       return 'failed';
     }
     this.repo.update(id, { status: 'created', caseId: slug });
-    await this.comment(
-      e.id,
+    await this.reply(
+      { id: e.id, name: e.name },
       `Ear Witness received this recording and is checking its mains hum. The report will be at ${this.link(slug)}`,
     );
     return 'created';
@@ -264,7 +265,7 @@ export class BoxIntakeService implements OnApplicationBootstrap, OnModuleDestroy
         const headline = detail.headline ?? 'The report is ready.';
         message = `${contradicts ? 'Contradicts the claim: ' : ''}${headline} ${this.link(slug)}`;
       }
-      await this.comment(row.fileId, message.replace(/\s+/g, ' ').trim());
+      await this.reply({ id: row.fileId, name: row.name }, message.replace(/\s+/g, ' ').trim());
     } finally {
       await release();
     }
@@ -288,12 +289,27 @@ export class BoxIntakeService implements OnApplicationBootstrap, OnModuleDestroy
     }
   }
 
-  private async comment(fileId: string, message: string): Promise<void> {
+  /**
+   * Answers on the file in Box: a comment where the connection allows it, otherwise a short text
+   * file beside the recording, rewritten as a new version when the report is done.
+   */
+  private async reply(file: { id: string; name: string }, message: string): Promise<void> {
+    if (!this.commentsRefused) {
+      try {
+        await this.box.comment(file.id, message);
+        return;
+      } catch (err) {
+        this.commentsRefused = true;
+        this.logger.warn(
+          `Could not comment on Box file ${file.id} (${errorMessage(err)}); answering with a note file instead`,
+        );
+      }
+    }
     try {
-      await this.box.comment(fileId, message);
+      await this.box.writeNote(this.inbox, noteName(file.name), `${message}\n`);
     } catch (err) {
       // Logged loudly once: if the gateway does not forward comments, every file would repeat it.
-      const msg = `Could not comment on Box file ${fileId}: ${errorMessage(err)}`;
+      const msg = `Could not answer on Box file ${file.id}: ${errorMessage(err)}`;
       if (this.commentFailureLogged) this.logger.debug(msg);
       else this.logger.warn(msg);
       this.commentFailureLogged = true;
@@ -317,4 +333,10 @@ function reasonOf(err: unknown): string {
     0,
     500,
   );
+}
+
+/** "interview.flac" → "interview.flac - Ear Witness.txt", within Box's 255-character limit. */
+export function noteName(fileName: string): string {
+  const suffix = ' - Ear Witness.txt';
+  return `${fileName.slice(0, 255 - suffix.length)}${suffix}`;
 }
