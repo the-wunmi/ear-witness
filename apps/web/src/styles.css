@@ -605,6 +605,15 @@ fieldset:disabled .check {
   gap: 10px;
 }
 
+/* Start and Stop share one width so the clock beside them does not jump when recording starts. */
+.recorder__toggle {
+  min-width: 12.5em;
+}
+
+.recorder > .hint p + p {
+  margin-top: 6px;
+}
+
 .recorder__dot {
   display: inline-block;
   width: 10px;
@@ -624,8 +633,9 @@ fieldset:disabled .check {
   background: var(--paper);
 }
 
-.recorder--live .recorder__clock::before {
+.recorder__clock::before {
   content: '';
+  visibility: hidden;
   display: inline-block;
   width: 8px;
   height: 8px;
@@ -633,6 +643,10 @@ fieldset:disabled .check {
   border-radius: 50%;
   background: var(--alarm);
   vertical-align: 2px;
+}
+
+.recorder--live .recorder__clock::before {
+  visibility: visible;
   animation: rec-blink 1.2s steps(2, start) infinite;
 }
 
@@ -744,6 +758,21 @@ fieldset:disabled .check {
 
 .recorder__actions {
   margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.recorder__confirm {
+  margin-top: 12px;
+  padding: 12px 0 0 14px;
+  border-left: 3px solid var(--alarm);
+  font: 400 var(--t-14) / var(--lh-text) var(--sans);
+  color: var(--ink);
+}
+
+.recorder__confirm .recorder__actions {
+  margin-top: 10px;
 }
 
 .recorder__problem {

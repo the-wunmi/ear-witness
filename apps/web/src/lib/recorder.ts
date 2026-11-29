@@ -5,19 +5,22 @@
 
 export type RecorderProblem = 'unsupported' | 'denied' | 'no_microphone' | 'failed';
 
+/** Why a recording ended: the person pressed Stop, it hit the length cap, the page was hidden, or the microphone went away. */
+export type StopReason = 'user' | 'cap' | 'hidden' | 'ended';
+
 export type RecorderState =
   | { kind: 'idle' }
   | { kind: 'requesting' }
   | { kind: 'recording'; startedAt: number; elapsedSec: number }
-  | { kind: 'stopping'; elapsedSec: number }
-  | { kind: 'recorded'; file: File; url: string; durationSec: number }
+  | { kind: 'stopping'; elapsedSec: number; reason: StopReason }
+  | { kind: 'recorded'; file: File; url: string; durationSec: number; stoppedBy: StopReason }
   | { kind: 'problem'; problem: RecorderProblem };
 
 export type RecorderAction =
   | { type: 'request' }
   | { type: 'started'; at: number }
   | { type: 'tick'; now: number }
-  | { type: 'stop' }
+  | { type: 'stop'; reason?: StopReason }
   | { type: 'finished'; file: File; url: string; durationSec: number }
   | { type: 'problem'; problem: RecorderProblem }
   | { type: 'discard' };
@@ -38,11 +41,17 @@ export function recorderReducer(state: RecorderState, action: RecorderAction): R
         : state;
     case 'stop':
       return state.kind === 'recording'
-        ? { kind: 'stopping', elapsedSec: state.elapsedSec }
+        ? { kind: 'stopping', elapsedSec: state.elapsedSec, reason: action.reason ?? 'user' }
         : state;
     case 'finished':
       return state.kind === 'stopping' || state.kind === 'recording'
-        ? { kind: 'recorded', file: action.file, url: action.url, durationSec: action.durationSec }
+        ? {
+            kind: 'recorded',
+            file: action.file,
+            url: action.url,
+            durationSec: action.durationSec,
+            stoppedBy: state.kind === 'stopping' ? state.reason : 'user',
+          }
         : state;
     case 'problem':
       return { kind: 'problem', problem: action.problem };
@@ -107,6 +116,9 @@ export const GOOD_SEC = 10 * 60;
 export const DEFAULT_MAX_SEC = 60 * 60;
 
 export type HumReading = { hz: 50 | 60; prominenceDb: number } | null;
+
+/** How long a hum reading must hold before the page says it changed, so the line does not flicker. */
+export const HUM_SETTLE_MS = 2000;
 
 /** How far a line must stand above its neighbours, in dB, to count as visible hum. */
 export const HUM_VISIBLE_DB = 10;

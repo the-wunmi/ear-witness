@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,10 +28,17 @@ describe('recorder state machine', () => {
     s = recorderReducer(s, { type: 'tick', now: 21_500 });
     expect(s).toMatchObject({ kind: 'recording', elapsedSec: 20.5 });
     s = recorderReducer(s, { type: 'stop' });
-    expect(s).toEqual({ kind: 'stopping', elapsedSec: 20.5 });
+    expect(s).toEqual({ kind: 'stopping', elapsedSec: 20.5, reason: 'user' });
     s = recorderReducer(s, { type: 'finished', file, url: 'blob:x', durationSec: 20.5 });
-    expect(s).toMatchObject({ kind: 'recorded', durationSec: 20.5 });
+    expect(s).toMatchObject({ kind: 'recorded', durationSec: 20.5, stoppedBy: 'user' });
     expect(recorderReducer(s, { type: 'discard' })).toBe(IDLE);
+  });
+
+  it('remembers why a recording stopped', () => {
+    let s: RecorderState = { kind: 'recording', startedAt: 0, elapsedSec: 3600 };
+    s = recorderReducer(s, { type: 'stop', reason: 'cap' });
+    s = recorderReducer(s, { type: 'finished', file, url: 'blob:x', durationSec: 3600 });
+    expect(s).toMatchObject({ kind: 'recorded', stoppedBy: 'cap' });
   });
 
   it('ignores actions that do not fit the current state', () => {
@@ -199,7 +206,7 @@ describe('recording on the home page', () => {
     const user = userEvent.setup();
     const router = renderHome();
 
-    await user.click(await screen.findByRole('button', { name: 'Record' }));
+    await user.click(await screen.findByRole('button', { name: 'Record with the microphone' }));
     const startBtn = screen.getByRole('button', { name: 'Start recording' });
     await waitFor(() => expect(startBtn).toHaveFocus());
     await user.click(startBtn);
@@ -225,8 +232,8 @@ describe('recording on the home page', () => {
       'src',
       'blob:recording',
     );
-    expect(screen.getByText(/Saved as recording-\d{4}-\d\d-\d\d-\d{4}\.webm/)).toBeInTheDocument();
-    expect(screen.getByText(/Under 5 minutes/)).toBeInTheDocument();
+    expect(screen.getByText(/recorded \(.+\)\. Not sent yet\./)).toBeInTheDocument();
+    expect(screen.getByText(/then choose Check the recording\./)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Check the recording' }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -239,10 +246,17 @@ describe('recording on the home page', () => {
   it('discards a recording and starts over', async () => {
     const user = userEvent.setup();
     renderHome();
-    await user.click(await screen.findByRole('button', { name: 'Record' }));
+    await user.click(await screen.findByRole('button', { name: 'Record with the microphone' }));
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
     await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
     await user.click(screen.getByRole('button', { name: 'Discard and record again' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      /Discard this 0:\d\d recording\? It is not saved anywhere\./,
+    );
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByLabelText('Play back the recording')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Discard and record again' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(screen.queryByLabelText('Play back the recording')).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:recording');
     await user.click(screen.getByRole('button', { name: 'Check the recording' }));
@@ -253,30 +267,65 @@ describe('recording on the home page', () => {
     getUserMedia.mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'));
     const user = userEvent.setup();
     renderHome();
-    await user.click(await screen.findByRole('button', { name: 'Record' }));
+    await user.click(await screen.findByRole('button', { name: 'Record with the microphone' }));
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The microphone is blocked.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Microphone access was not allowed.',
+    );
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
-  it('says when the browser cannot record at all', async () => {
+  it('does not offer recording where the browser cannot record', async () => {
     vi.stubGlobal('MediaRecorder', undefined);
+    renderHome();
+    expect(await screen.findByRole('button', { name: 'Choose a file' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Record with the microphone' })).toBeNull();
+    expect(screen.getByText(/Paste a link, or choose or drop a file\./)).toBeInTheDocument();
+  });
+
+  it('says to stop first when Check is pressed mid-recording, and keeps focus on Stop', async () => {
     const user = userEvent.setup();
     renderHome();
-    await user.click(await screen.findByRole('button', { name: 'Record' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('This browser cannot record here.');
+    await user.click(await screen.findByRole('button', { name: 'Record with the microphone' }));
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    const stopBtn = await screen.findByRole('button', { name: 'Stop recording' });
+    await waitFor(() => expect(stopBtn).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', { name: 'Check the recording' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Still recording. Stop the recording, then check it.',
+    );
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(stopBtn).toHaveFocus();
+  });
+
+  it('asks before leaving the page with a recording', async () => {
+    const user = userEvent.setup();
+    const router = renderHome();
+    await user.click(await screen.findByRole('button', { name: 'Record with the microphone' }));
+    await user.click(screen.getByRole('button', { name: 'Start recording' }));
+    await user.click(await screen.findByRole('button', { name: 'Stop recording' }));
+    await act(async () => {
+      await router.navigate('/cases/abc');
+    });
+    expect(router.state.location.pathname).toBe('/');
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByLabelText('Play back the recording')).toBeInTheDocument();
   });
 
   it('stops the microphone when the person leaves the recorder mid-recording', async () => {
     const user = userEvent.setup();
     renderHome();
-    await user.click(await screen.findByRole('button', { name: 'Record' }));
+    await user.click(await screen.findByRole('button', { name: 'Record with the microphone' }));
     await user.click(screen.getByRole('button', { name: 'Start recording' }));
     await screen.findByRole('button', { name: 'Stop recording' });
     await act(async () => {
       await user.click(
         screen.getByRole('button', { name: 'Paste a link or choose a file instead' }),
       );
+    });
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Stop and discard this recording?');
+    await act(async () => {
+      await user.click(screen.getByRole('button', { name: 'Discard' }));
     });
     expect(stopTrack).toHaveBeenCalled();
     expect(FakeRecorder.last?.state).toBe('inactive');

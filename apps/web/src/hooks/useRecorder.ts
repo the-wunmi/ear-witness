@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   AUDIO_CONSTRAINTS,
+  HUM_SETTLE_MS,
   IDLE,
   RECORD_BITS_PER_SECOND,
   pickMimeType,
@@ -9,7 +10,10 @@ import {
   recorderReducer,
   recordingName,
   type HumReading,
+  type StopReason,
 } from '../lib/recorder';
+
+type WakeLock = { release: () => Promise<void> };
 
 export function recorderSupported(): boolean {
   return (
@@ -28,11 +32,31 @@ type Live = {
   timer: number;
   chunks: Blob[];
   startedAt: Date;
+  wake: WakeLock | null;
+  onVisibility: () => void;
 };
+
+/** Keeps a phone screen from locking mid-recording where the browser allows it. */
+async function holdScreen(): Promise<WakeLock | null> {
+  const nav = navigator as Navigator & {
+    wakeLock?: { request: (type: 'screen') => Promise<WakeLock> };
+  };
+  try {
+    return (await nav.wakeLock?.request('screen')) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Phones and tablets suspend the microphone when the screen locks or the tab is hidden. */
+const suspendsWhenHidden = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /**
  * Microphone recording with a live level and hum reading. `level` (0 to 1) is written straight to
  * the element `meterRef` points at, so the meter moves every frame without re-rendering the form.
+ * The hum reading only changes after it has held for HUM_SETTLE_MS, so the line and its live
+ * region do not flicker when hum sits near the threshold.
  */
 export function useRecorder(maxSec: number) {
   const [state, dispatch] = useReducer(recorderReducer, IDLE);
@@ -48,6 +72,8 @@ export function useRecorder(maxSec: number) {
     if (!l) return;
     cancelAnimationFrame(l.raf);
     clearInterval(l.timer);
+    document.removeEventListener('visibilitychange', l.onVisibility);
+    void l.wake?.release().catch(() => undefined);
     l.stream.getTracks().forEach((t) => t.stop());
     void l.ctx?.close().catch(() => undefined);
     live.current = null;
@@ -58,12 +84,13 @@ export function useRecorder(maxSec: number) {
     urlRef.current = null;
   }, []);
 
-  const stop = useCallback(() => {
+  const stopFor = useCallback((reason: StopReason) => {
     const l = live.current;
     if (!l || l.recorder.state === 'inactive') return;
-    dispatch({ type: 'stop' });
+    dispatch({ type: 'stop', reason });
     l.recorder.stop();
   }, []);
+  const stop = useCallback(() => stopFor('user'), [stopFor]);
 
   const start = useCallback(async () => {
     if (!recorderSupported()) {
@@ -114,8 +141,27 @@ export function useRecorder(maxSec: number) {
 
     const startedAt = new Date();
     const t0 = performance.now();
-    const l: Live = { stream, recorder, ctx, raf: 0, timer: 0, chunks: [], startedAt };
+    const l: Live = {
+      stream,
+      recorder,
+      ctx,
+      raf: 0,
+      timer: 0,
+      chunks: [],
+      startedAt,
+      wake: null,
+      onVisibility: () => {
+        if (document.visibilityState === 'hidden' && suspendsWhenHidden()) stopFor('hidden');
+        else if (document.visibilityState === 'visible' && !l.wake)
+          void holdScreen().then((w) => (l.wake = w));
+      },
+    };
     live.current = l;
+    void holdScreen().then((w) => {
+      if (live.current === l) l.wake = w;
+      else void w?.release().catch(() => undefined);
+    });
+    document.addEventListener('visibilitychange', l.onVisibility);
 
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) l.chunks.push(e.data);
@@ -140,18 +186,15 @@ export function useRecorder(maxSec: number) {
       dispatch({ type: 'finished', file, url, durationSec });
     };
     // Track ends on its own when the microphone is unplugged or permission is revoked.
-    stream.getAudioTracks()[0]?.addEventListener('ended', () => {
-      if (recorder.state !== 'inactive') {
-        dispatch({ type: 'stop' });
-        recorder.stop();
-      }
-    });
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => stopFor('ended'));
 
     recorder.start(1000);
     dispatch({ type: 'started', at: t0 });
 
     const timeData = level ? new Float32Array(level.fftSize) : null;
     const freqData = spectrum ? new Float32Array(spectrum.frequencyBinCount) : null;
+    let shownHz: 0 | 50 | 60 = 0;
+    let candidate = { hz: 0 as 0 | 50 | 60, since: t0 };
     const frame = () => {
       if (level && timeData && meterRef.current) {
         level.getFloatTimeDomainData(timeData);
@@ -172,15 +215,17 @@ export function useRecorder(maxSec: number) {
       if (spectrum && freqData && ctx) {
         spectrum.getFloatFrequencyData(freqData);
         const reading = readHum(freqData, ctx.sampleRate / spectrum.fftSize);
-        setHum(reading);
-        if (reading) setHumSeen(reading.hz);
+        const hz = reading?.hz ?? 0;
+        if (hz !== candidate.hz) candidate = { hz, since: now };
+        else if (hz !== shownHz && now - candidate.since >= HUM_SETTLE_MS) {
+          shownHz = hz;
+          setHum(reading);
+          if (reading) setHumSeen(reading.hz);
+        }
       }
-      if ((now - t0) / 1000 >= maxSec && recorder.state !== 'inactive') {
-        dispatch({ type: 'stop' });
-        recorder.stop();
-      }
+      if ((now - t0) / 1000 >= maxSec) stopFor('cap');
     }, 250);
-  }, [maxSec, revoke, teardown]);
+  }, [maxSec, revoke, teardown, stopFor]);
 
   const discard = useCallback(() => {
     const l = live.current;

@@ -6,14 +6,27 @@ import {
 } from '@ear-witness/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useBlocker, useLocation, useNavigate } from 'react-router';
 import { api, describeError, uploadCase } from '../api/client';
 import { queryKeys, useReferences } from '../api/queries';
-import { fmtBytes, fmtDuration, fmtSpan, tidyUtcInput, utcInputToIso } from '../lib/format';
+import {
+  fmtBytes,
+  fmtDate,
+  fmtDuration,
+  fmtSpan,
+  tidyUtcInput,
+  utcInputToIso,
+} from '../lib/format';
 import { GRID_PUBLISHERS, spanHeld } from '../lib/sources';
 import { rememberCase } from '../lib/mine';
 import { DEFAULT_MAX_SEC } from '../lib/recorder';
-import { Recorder } from './Recorder';
+import {
+  DiscardConfirm,
+  Recorder,
+  canRecordHere,
+  type RecordTiming,
+  type RecorderStatus,
+} from './Recorder';
 import type { RetryState } from './report/Outcomes';
 
 const MEDIA_ACCEPT =
@@ -127,6 +140,9 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const [link, setLink] = useState(retry?.url ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [recordMode, setRecordMode] = useState(false);
+  const [recStatus, setRecStatus] = useState<RecorderStatus>({ live: false, sec: 0 });
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [openedAt] = useState(() => Date.now());
   const [dragging, setDragging] = useState(false);
   const [title, setTitle] = useState(retry?.title ?? '');
   const [place, setPlace] = useState(retry?.place ?? '');
@@ -146,6 +162,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const submitRef = useRef<HTMLButtonElement>(null);
   const claimRef = useRef<HTMLDetailsElement>(null);
   const touch = coarse();
+  const canRecord = canRecordHere();
 
   useEffect(() => {
     if (retry?.upload) chooseRef.current?.focus();
@@ -194,10 +211,12 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   };
 
   const validateSource = (): { lead: string; text: string } | null => {
+    if (recordMode && recStatus.live)
+      return { lead: 'Still recording.', text: 'Stop the recording, then check it.' };
     if (recordMode && !file)
       return {
         lead: 'Nothing recorded yet.',
-        text: 'Start a recording and stop it, then check it.',
+        text: 'Press Start recording, then Stop recording when you are done.',
       };
     if (!file) {
       if (!link.trim())
@@ -224,7 +243,8 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     const err = validateSource();
     setFormError(err);
     if (err) {
-      requestAnimationFrame(() => errorRef.current?.focus());
+      // While recording, leave focus on Stop: the alert is announced without moving it.
+      if (!(recordMode && recStatus.live)) requestAnimationFrame(() => errorRef.current?.focus());
       return;
     }
     const te = timeError(from, to);
@@ -251,11 +271,30 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   };
 
   const switchRecorder = (on: boolean) => {
+    setConfirmLeave(false);
     setFile(null);
     setRecordMode(on);
+    setRecStatus({ live: false, sec: 0 });
     clearErrors();
     if (!on) requestAnimationFrame(() => recordRef.current?.focus());
   };
+
+  // A recording lives only in this page, so leaving it or switching away asks first.
+  const holdsRecording = recordMode && (recStatus.live || !!file);
+  const guard = holdsRecording && !mutation.isPending && !mutation.isSuccess;
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      guard && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (!guard) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [guard]);
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -307,6 +346,26 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
       (x) => a < Date.parse(x.coverageEndUtc!) && b > Date.parse(x.coverageStartUtc!),
     );
   })();
+  const timing: RecordTiming = (() => {
+    if (!refs.data) return null;
+    if (!held.length)
+      return {
+        timeable: false,
+        note: 'Ear Witness holds no grid records yet, so the report cannot date it.',
+        short: 'Ear Witness holds no grid records yet, so it cannot be dated.',
+      };
+    const lastEnd = Math.max(...held.map((x) => Date.parse(x.coverageEndUtc!)));
+    const endDay = fmtDate(new Date(lastEnd - 1000).toISOString());
+    const lag =
+      held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
+        ? GRID_PUBLISHERS[held[0]!.source]!.lag
+        : 'weeks after each month ends';
+    return {
+      timeable: lastEnd > openedAt,
+      note: `The report on a recording made now can tell 50 Hz power from 60 Hz power and look for jumps in the hum, which cuts leave. It cannot date it yet: the grid records held end on ${endDay}, and grid operators publish theirs ${lag}.`,
+      short: `It cannot be dated yet, because the grid records held end on ${endDay}.`,
+    };
+  })();
   const fieldInvalid = (f: 'from' | 'to') => (timeShown?.field === f ? true : undefined);
 
   return (
@@ -314,23 +373,42 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
       {recordMode ? (
         <div className="dropzone" role="group" aria-labelledby={ids.source}>
           <span id={ids.source} className="label">
-            Recording from this device
+            Record here
           </span>
           <Recorder
             maxSec={config?.limits.maxDurationSec ?? DEFAULT_MAX_SEC}
             disabled={busy}
+            timing={timing}
             onFile={onRecorded}
+            onStatus={setRecStatus}
           />
-          <p className="source__hint">
-            <button
-              type="button"
-              className="linkbtn"
-              onClick={() => switchRecorder(false)}
-              disabled={busy}
-            >
-              Paste a link or choose a file instead
-            </button>
-          </p>
+          {blocker.state === 'blocked' ? (
+            <DiscardConfirm
+              sec={recStatus.sec}
+              live={recStatus.live}
+              discardLabel="Discard and leave"
+              onDiscard={() => blocker.proceed()}
+              onKeep={() => blocker.reset()}
+            />
+          ) : confirmLeave ? (
+            <DiscardConfirm
+              sec={recStatus.sec}
+              live={recStatus.live}
+              onDiscard={() => switchRecorder(false)}
+              onKeep={() => setConfirmLeave(false)}
+            />
+          ) : (
+            <p className="source__hint">
+              <button
+                type="button"
+                className="linkbtn"
+                onClick={() => (holdsRecording ? setConfirmLeave(true) : switchRecorder(false))}
+                disabled={busy}
+              >
+                Paste a link or choose a file instead
+              </button>
+            </p>
+          )}
         </div>
       ) : (
         <div
@@ -390,16 +468,19 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                   Choose a file
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn--quiet"
-                onClick={() => switchRecorder(true)}
-                disabled={busy}
-                ref={recordRef}
-              >
-                <span className="recorder__dot recorder__dot--idle" aria-hidden="true" />
-                Record
-              </button>
+              {canRecord && (
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  onClick={() => switchRecorder(true)}
+                  disabled={busy}
+                  ref={recordRef}
+                  aria-label="Record with the microphone"
+                >
+                  <span className="recorder__dot recorder__dot--idle" aria-hidden="true" />
+                  Record
+                </button>
+              )}
             </div>
             <input
               ref={fileInput}
@@ -419,7 +500,15 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
           <p className="source__hint" id={ids.hint}>
             {file
               ? `${fmtBytes(file.size)}. ${limit}`
-              : `${touch ? 'Paste a link, choose a file or record one here.' : 'Paste a link, choose a file, drop one here or record one.'} ${limit} ${
+              : `${
+                  touch
+                    ? canRecord
+                      ? 'Paste a link, choose a file, or record here.'
+                      : 'Paste a link or choose a file.'
+                    : canRecord
+                      ? 'Paste a link, choose or drop a file, or record here.'
+                      : 'Paste a link, or choose or drop a file.'
+                } ${limit} ${
                   config?.connectors.apify
                     ? 'Links to posts on social and video sites work too.'
                     : 'For a post on a social site, download the recording first.'
