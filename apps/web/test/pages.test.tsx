@@ -219,7 +219,9 @@ describe('a spliced, timed report', () => {
     expect(method).toHaveTextContent('Method explains how each bar is set');
     expect(screen.getByText(/A break can be an honest edit/)).toBeInTheDocument();
     expect(screen.getByText(/Other sources of hum/)).toBeInTheDocument();
-    expect(screen.getByText(/Speed and clock drift$/)).toBeInTheDocument();
+    expect(screen.getByText(/Speed and clock drift$/).nextElementSibling).toHaveTextContent(
+      /0\.1% over \d+\s*min \d\d\s*s is already/,
+    );
     expect(document.querySelector('.endmark')).toHaveTextContent(
       'Automated analysis, not reviewed by an examiner.',
     );
@@ -309,6 +311,9 @@ describe('claims and outcomes', () => {
     expect(screen.getByRole('link', { name: 'Retry with another link' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again with the same link' })).toBeNull();
     expect(screen.getByText('Your title and claim stay filled in.')).toBeInTheDocument();
+    const ledger = screen.getByRole('list', { name: 'Claim checked against the hum' });
+    expect(ledger).toHaveTextContent('Place: not assessed');
+    expect(ledger).not.toHaveTextContent('not yet assessed');
   });
 
   it('offers the same link again when the download might work a second time', async () => {
@@ -369,6 +374,9 @@ describe('claims and outcomes', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(5);
     expect(table).not.toHaveTextContent(/Waiting|Still being measured/);
     expect(table).toHaveTextContent('Place: not yet assessed.');
+    expect(within(table).getByRole('row', { name: /What is missing\?/ })).toHaveTextContent(
+      'Unedited: not yet assessed.',
+    );
     expect(screen.queryByRole('heading', { name: 'Which grid?' })).toBeNull();
     expect(screen.queryByText(/Under each finding/)).toBeNull();
     expect(screen.getByText(/the link is the report/)).toBeInTheDocument();
@@ -426,6 +434,7 @@ describe('home', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Paste a link to a recording, or choose a file.',
     );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
 
     const link = screen.getByLabelText('Recording');
     await user.type(link, 'https://10.0.0.1/a.mp3');

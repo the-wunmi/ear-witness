@@ -237,6 +237,10 @@ table {
 main {
   display: block;
   flex: 1 0 auto;
+}
+
+main:focus,
+main:focus-visible {
   outline: none;
 }
 
@@ -1080,6 +1084,14 @@ section[id],
   margin: 0 0.6em;
 }
 
+.fileline > span:last-child {
+  flex-basis: 100%;
+}
+
+.fileline > span:last-child::before {
+  content: none;
+}
+
 .fileline__name {
   color: var(--ink-2);
   overflow-wrap: anywhere;
@@ -1186,6 +1198,7 @@ section[id],
 .findings__foot {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 2px 16px;
   margin-top: 6px;
   font: 500 var(--t-13) / 1.45 var(--sans);
@@ -1325,6 +1338,11 @@ section[id],
 }
 
 .chart .axis-title {
+  fill: var(--ink-3);
+}
+
+.chart .chart__empty {
+  font-size: var(--t-14);
   fill: var(--ink-3);
 }
 
@@ -1840,6 +1858,7 @@ details.disclose[open] > summary {
 
 .outcome__body {
   margin-top: 12px;
+  max-width: var(--measure);
   font-size: var(--t-19);
   line-height: 1.45;
 }
@@ -1872,6 +1891,11 @@ details.disclose[open] > summary {
 .outcome + .section .limits,
 #next .limits {
   border-top: 0;
+  max-width: var(--measure);
+}
+
+#next .limits li + li {
+  margin-top: 10px;
 }
 
 .notfound p {
@@ -2276,11 +2300,20 @@ details.disclose[open] > summary {
   }
 
   .findings.stack tbody th {
-    padding: 0 0 2px;
+    padding: 0 0 2px 10px;
   }
 
   .findings.stack .findings__value {
     font-size: var(--t-24);
+  }
+
+  .findings.stack tr.is-pending td {
+    height: auto;
+  }
+
+  .findings.stack tr.is-pending td.findings__finding {
+    min-height: 0;
+    padding: 0;
   }
 
   .register .stack tbody th[data-label] {

@@ -7,7 +7,7 @@ import {
   type GridResult,
 } from '@ear-witness/contracts';
 import { niceTicks } from '../../lib/chart';
-import { NOT_YET, PART_LABEL, VERDICT_WORD, verdictPhrase } from '../../lib/copy';
+import { NOT_ASSESSED, NOT_YET, PART_LABEL, VERDICT_WORD, verdictPhrase } from '../../lib/copy';
 import { fmtDb, fmtNum, fmtSpan, keepUnits } from '../../lib/format';
 import { claimsSoFar } from '../../lib/report';
 import { gridMargin } from '../../lib/strength';
@@ -51,7 +51,7 @@ export function ClaimLedger({ d }: { d: CaseDetail }) {
           if (pending.includes(part))
             return (
               <li key={part} className="muted">
-                {PART(part)} {NOT_YET}
+                {PART(part)} {d.status === 'failed' ? NOT_ASSESSED : NOT_YET}
               </li>
             );
           return null;
@@ -179,6 +179,6 @@ export function gridBasis(g: GridResult, t: EngineThresholds): string {
   const { loser } = gridMargin(g);
   const other = g.nominalHz === 60 ? 50 : 60;
   return loser < t.gridMinCombinedSnrDb
-    ? `Clear ${g.nominalHz} Hz hum at its harmonics and none at ${other} Hz (Fig. 2).`
-    : `${g.nominalHz} Hz hum is clear and ${other} Hz hum is weaker (Fig. 2).`;
+    ? `Clear ${g.nominalHz} Hz hum at its harmonics and none at ${other} Hz (Fig.\u00a02).`
+    : `${g.nominalHz} Hz hum is clear and ${other} Hz hum is weaker (Fig.\u00a02).`;
 }

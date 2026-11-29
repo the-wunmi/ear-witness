@@ -8,7 +8,8 @@ import type {
 
 /**
  * The one set of words for checking a claim, used on the report, its findings and the case list.
- * A part that was not entered is "not claimed"; one still being measured is "not yet assessed".
+ * A part that was not entered is "not claimed"; one still being measured is "not yet assessed";
+ * one a stopped case never reached is "not assessed".
  */
 export const VERDICT_WORD: Record<ClaimVerdict, string> = {
   consistent: 'consistent',
@@ -24,6 +25,7 @@ export const PART_LABEL: Record<ClaimPart['part'], string> = {
 
 export const NOT_CLAIMED = 'not claimed';
 export const NOT_YET = 'not yet assessed';
+export const NOT_ASSESSED = 'not assessed';
 
 /** "Unedited: not consistent". */
 export function verdictPhrase(part: ClaimPart['part'], word: string): string {
@@ -42,7 +44,7 @@ export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done:
 export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
   no_hum: {
     h1: 'No mains hum detected',
-    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises far enough above the background noise to be detected. So the recording cannot be placed on a grid, checked for cuts or timed. This is common for outdoor, battery-powered or heavily processed audio, and hum can also be filtered out on purpose. Either way it is not evidence of fakery.',
+    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises far enough above the background noise to be detected. This is common for outdoor, battery-powered or heavily processed audio, and hum can also be filtered out on purpose. Either way it is not evidence of fakery.',
   },
   low_snr: {
     h1: 'The hum is too faint to trace',

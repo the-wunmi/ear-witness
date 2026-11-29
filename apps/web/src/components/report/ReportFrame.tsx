@@ -35,9 +35,9 @@ function finishedAt(d: CaseDetail): string | null {
   return d.status === 'completed' || d.status === 'failed' ? d.updatedAt : null;
 }
 
-/** "received 29 Nov 2026, 01:48:10 UTC; finished 01:49:02 UTC". */
+/** "Received 29 Nov 2026, 01:48:10 UTC; finished 01:49:02 UTC". */
 export function dateline(d: CaseDetail): string {
-  const got = `received ${fmtUtc(d.createdAt)}`;
+  const got = `Received ${fmtUtc(d.createdAt)}`;
   const done = finishedAt(d);
   if (!done) return got;
   const word = d.status === 'completed' ? 'finished' : 'stopped';

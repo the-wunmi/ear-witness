@@ -83,9 +83,6 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
             ))}
           </tbody>
         </table>
-        <p className="small">
-          Which grid, whether the hum breaks, and when: cannot tell without a hum trace.
-        </p>
       </section>
       <section id="next" className="division" aria-labelledby="next-h">
         <h2 id="next-h" className="division__h">

@@ -5,6 +5,7 @@ import { IntakeForm } from '../components/IntakeForm';
 import { ExampleFigure } from '../components/report/ExampleFigure';
 import { Excerpt } from '../components/report/Report';
 import { useMySlugs } from '../lib/mine';
+import { keepUnits } from '../lib/format';
 import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 import { caseResult } from './CasesPage';
 
@@ -42,7 +43,9 @@ export function Recent({ heading = 'Your recent cases' }: { heading?: string }) 
           return (
             <li key={c.slug}>
               <Link to={`/cases/${c.slug}`}>{c.title}</Link>
-              <span className={r.alarm ? 'alarm' : 'muted'}>{r.text}</span>
+              <span className={r.alarm ? 'alarm' : 'muted'}>
+                {keepUnits(`${r.text.charAt(0).toUpperCase()}${r.text.slice(1)}`)}
+              </span>
             </li>
           );
         })}

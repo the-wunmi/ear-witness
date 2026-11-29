@@ -145,7 +145,7 @@ function EmptyPlot() {
   const ticks = [0, 1, 2, 3, 4, 5, 6];
   return (
     <div ref={ref}>
-      <p className="readout">The hum&rsquo;s frequency is drawn here once it is traced.</p>
+      <p className="readout" aria-hidden="true" />
       {width > 0 ? (
         <svg className="chart" width={width} height={height} aria-hidden="true">
           <Ruling
@@ -159,6 +159,15 @@ function EmptyPlot() {
             y1={m.top + plotH}
           />
           <line className="baseline" x1={m.left} x2={x1} y1={m.top + plotH} y2={m.top + plotH} />
+          <text
+            className="chart__empty"
+            x={(m.left + x1) / 2}
+            y={m.top + plotH / 2}
+            textAnchor="middle"
+            dominantBaseline="middle"
+          >
+            Drawn here once the hum is traced
+          </text>
         </svg>
       ) : (
         <div style={{ height }} />
@@ -182,7 +191,13 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
   const claimOf = (id: string) => {
     if (!entered) return undefined;
     const part: ClaimPart['part'] | null =
-      id === 'grid' ? 'place' : id === 'cut' ? 'unedited' : id === 'when' ? 'time' : null;
+      id === 'grid'
+        ? 'place'
+        : id === 'cut' || id === 'missing'
+          ? 'unedited'
+          : id === 'when'
+            ? 'time'
+            : null;
     if (!part) return undefined;
     const asked =
       part === 'place'

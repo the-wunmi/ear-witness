@@ -168,7 +168,7 @@ export function methodRows(
     },
     {
       finding: 'Does the hum break?',
-      rule: `A phase jump is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Each must also reach a confidence of ${fmtNum(t.editMinConfidence, 1)}, defined below. A smaller step is not reported.`,
+      rule: `A phase jump is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Each must also reach a confidence of ${fmtNum(t.editMinConfidence, 1)}, defined above. A smaller step is not reported.`,
     },
     {
       finding: 'What is missing? When was it recorded?',

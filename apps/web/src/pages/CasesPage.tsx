@@ -4,7 +4,16 @@ import { Link } from 'react-router';
 import { describeError } from '../api/client';
 import { useMyCases } from '../api/queries';
 import { NOT_CLAIMED, VERDICT_WORD, verdictPhrase, VISIBLE_STEPS } from '../lib/copy';
-import { fmtDate, fmtDuration, fmtIn, fmtLength, fmtTime, fmtUtc, plural } from '../lib/format';
+import {
+  fmtDate,
+  fmtDuration,
+  fmtIn,
+  fmtLength,
+  fmtTime,
+  fmtUtc,
+  keepUnits,
+  plural,
+} from '../lib/format';
 import { forgetCase, rememberCase, useMySlugs } from '../lib/mine';
 import { shiftTotals } from '../lib/report';
 
@@ -91,7 +100,7 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
   const running = c.status === 'queued' || c.status === 'running';
   const start = startCell(c);
   const file = fileOf(c);
-  const line = running
+  const said = running
     ? caseResult(c).text
     : c.status === 'failed'
       ? failureText(c)
@@ -102,6 +111,7 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
         ]
           .filter(Boolean)
           .join(' · ');
+  const line = keepUnits(`${said.charAt(0).toUpperCase()}${said.slice(1)}`);
   return (
     <tr className="register__row">
       <th scope="row" data-label="" className="register__title">
@@ -142,7 +152,7 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
               <span className="muted">cannot tell</span>
             )}
           </td>
-          <td className="register__cell">{cutCell(c)}</td>
+          <td className="register__cell">{keepUnits(cutCell(c))}</td>
           <td className="register__cell">
             {start ? (
               <>
@@ -233,7 +243,9 @@ export function CasesPage() {
                   <th scope="col">Grid</th>
                   <th scope="col">Breaks in the hum</th>
                   <th scope="col">Candidate start</th>
-                  <th scope="col">Received, UTC</th>
+                  <th scope="col" className="nowrap">
+                    Received
+                  </th>
                   <th scope="col">
                     <span className="sr-only">Remove</span>
                   </th>

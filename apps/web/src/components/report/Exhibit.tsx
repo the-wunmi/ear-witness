@@ -68,7 +68,7 @@ export function FileLine({ d }: { d: CaseDetail }) {
           </a>
         </span>
       )}
-      <span>{dateline(d)}</span>
+      <span>{keepUnits(dateline(d))}</span>
     </p>
   );
 }

@@ -1,6 +1,15 @@
 import type { AnalyzeResult, CaseDetail, ReferenceSeries } from '@ear-witness/contracts';
 import { plateCaption, VISIBLE_STEPS } from '../../lib/copy';
-import { fmtDb, fmtInt, fmtMilliHz, fmtMs, fmtNum, fmtUtc, plural } from '../../lib/format';
+import {
+  fmtDb,
+  fmtInt,
+  fmtLength,
+  fmtMilliHz,
+  fmtMs,
+  fmtNum,
+  fmtUtc,
+  plural,
+} from '../../lib/format';
 import { offsetsTried, searchedSpan, type Timing } from '../../lib/report';
 import { thresholdsOf } from '../../lib/strength';
 import { Provenance } from './Exhibit';
@@ -49,11 +58,16 @@ const GENERAL: Limit[] = [
   ],
 ];
 
-const UNCHECKED: Limit[] = [
-  [
+/** How far a 0.1% speed error moves the end of this recording, to put a size on drift. */
+function driftLimit(durationSec: number): Limit {
+  const off = durationSec * 0.001;
+  return [
     'Speed and clock drift',
-    'A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over 12 minutes is already 0.7 s. No speed correction was tried, so each ± covers the grid record’s resolution only.',
-  ],
+    `A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over ${fmtLength(durationSec)} is already ${off < 0.1 ? 'under 0.1' : fmtNum(off, 1)}\u00a0s. No speed correction was tried, so each ± covers the grid record’s resolution only.`,
+  ];
+}
+
+const UNCHECKED: Limit[] = [
   [
     'Where the hum came from',
     'Hum can enter through playback and re-recording, not only at the scene. A copy of a copy carries the hum of the last room it was played in.',
@@ -92,7 +106,7 @@ export function Limits({ a, timing }: { a: AnalyzeResult; timing: Timing | null 
       <h3 className="h3 limits__h">In general</h3>
       <LimitList items={GENERAL} />
       <h3 className="h3 limits__h">Checks not performed</h3>
-      <LimitList items={UNCHECKED} />
+      <LimitList items={[driftLimit(a.input.durationSec), ...UNCHECKED]} />
     </section>
   );
 }
