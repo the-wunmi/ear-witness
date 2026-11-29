@@ -18,6 +18,7 @@ import {
   fmtSpan,
   fmtUtc,
   keepUnits,
+  tidyUtcInput,
   utcInputToIso,
 } from '../src/lib/format';
 import { searchedSpan, shiftTotals, timingOf } from '../src/lib/report';
@@ -27,7 +28,7 @@ import {
   gridMeasure,
   methodRows,
   NO_ERROR_RATE,
-  standing,
+  stepMeasure,
   timeMeasure,
   weakestCut,
 } from '../src/lib/strength';
@@ -73,11 +74,12 @@ describe('formatters', () => {
     expect(fmtHz(50.0123, 3)).toBe('50.012 Hz');
   });
 
-  it('never writes a length or an offset so it reads as a clock time', () => {
-    expect(fmtLength(120)).toBe('2 min 00 s');
-    expect(fmtLength(45)).toBe('45 s');
-    expect(fmtLength(3720)).toBe('1 h 02 min');
-    expect(fmtIn(420)).toBe('7:00 in');
+  it('never writes a length or an offset so it reads as a clock time, and never pads zeros', () => {
+    expect(fmtLength(120)).toBe('2\u00a0min');
+    expect(fmtLength(123)).toBe('2\u00a0min\u00a03\u00a0s');
+    expect(fmtLength(45)).toBe('45\u00a0s');
+    expect(fmtLength(3720)).toBe('1\u00a0h\u00a02\u00a0min');
+    expect(fmtIn(420)).toBe('7:00\u00a0in');
   });
 
   it('uses a true minus sign and drops it from values that round to zero', () => {
@@ -92,6 +94,10 @@ describe('formatters', () => {
     expect(utcInputToIso('2026-02-30 12:00')).toBeNull();
     expect(utcInputToIso('15/10/2026 12:00')).toBeNull();
     expect(utcInputToIso('')).toBeNull();
+    expect(utcInputToIso('202610151320')).toBe('2026-10-15T13:20:00.000Z');
+    expect(utcInputToIso('202602301200')).toBeNull();
+    expect(tidyUtcInput('202610151320')).toBe('2026-10-15 13:20');
+    expect(tidyUtcInput('2026101513')).toBe('2026101513');
   });
 
   it('keeps numbers on the same line as their units', () => {
@@ -119,17 +125,17 @@ describe('bars', () => {
     expect(weakestCut([cut, { ...cut, zScore: 12 }], t)!.readings[0]!.value).toBe('12.0');
   });
 
-  it('names how far a reading clears its bar, never as a probability', () => {
+  it('gives each reading its margin in its own unit, never a shared scale', () => {
     const c = splicedAnalysis().match.candidates[0]!;
     const m = timeMeasure({ ...c, zScore: 8.9, correlation: 0.997 }, t);
-    expect(m.readings.map((r) => `${r.label} ${r.value} / ${r.needs}`)).toEqual([
-      'Stands out (z) 8.9 / 5',
-      'Match (r) 0.997 / 0.80',
+    expect(m.readings.map((r) => `${r.label} ${r.value} / ${r.needs} ${r.margin}`)).toEqual([
+      'Stands out (z) 8.9 / 5 +3.9',
+      'Match (r) 0.997 / 0.80 +0.197',
     ]);
-    expect(standing(m.ratio)).toBe('at its bar');
-    expect(standing(4)).toBe('well above its bar');
-    expect(standing(2.5)).toBe('above its bar');
-    expect(standing(0.9)).toBe('below its bar');
+    const g = gridMeasure(analysisFixture().grid, t)!;
+    expect(g.readings[0]!.margin).toMatch(/^\+\d+\.\d\u00a0dB$/);
+    const step = stepMeasure({ phaseJumpRad: 0.37, zScore: 4.2 }, t);
+    expect(step.readings.map((r) => r.margin)).toEqual(['−5.8', '−8°']);
   });
 
   it('publishes the bars and claims no error rate', () => {

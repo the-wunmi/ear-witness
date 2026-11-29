@@ -19,7 +19,7 @@ export function ExampleFigure() {
           { timeSec: cut.timeSec, label: cutLabel(cut.timeSec, cut.phaseJumpRad ?? null, null) },
         ],
       }}
-      label={`Hum frequency through a 12-minute test recording; the hum breaks ${fmtIn(cut.timeSec)}, where its phase jumps ${fmtDegrees(cut.phaseJumpRad ?? 0)}.`}
+      label={`Hum frequency through a 12 min test recording; the hum breaks ${fmtIn(cut.timeSec)}, where its phase jumps ${fmtDegrees(cut.phaseJumpRad ?? 0)}.`}
     />
   );
 }

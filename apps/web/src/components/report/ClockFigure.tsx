@@ -35,8 +35,6 @@ interface Props {
   /** Cursor in UTC epoch seconds. */
   cursor: number | null;
   onCursor: (t: number | null) => void;
-  /** Mean absolute difference over the placed pieces, Hz. */
-  mean: number | null;
 }
 
 interface Point {
@@ -49,7 +47,7 @@ interface Point {
 }
 
 /** The recording's pieces placed on the grid record's own clock, with the record drawn throughout. */
-export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Props) {
+export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
   const [ref, width] = useElementWidth<HTMLDivElement>(900);
   const narrow = width < 560;
   const period = series.periodSec;
@@ -89,22 +87,17 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
 
   const u0 = refStart;
   const u1 = refStart + series.values.length * period;
-  const m = { left: narrow ? 46 : 60, right: narrow ? 4 : 16, top: 44 };
+  const m = { left: narrow ? 46 : 60, right: narrow ? 4 : 16, top: narrow ? 70 : 44 };
   const plotH = narrow ? 190 : 240;
-  const residGap = 66;
+  const residGap = narrow ? 92 : 66;
   const residH = narrow ? 60 : 72;
   const residTop = m.top + plotH + residGap;
   const bracketsTop = residTop + residH + 24;
   const height = bracketsTop + 36;
   const x1 = width - m.right;
-  const summary =
-    mean !== null
-      ? `Recording and record differ by ${fmtMilliHz(mean)} on average where they overlap.`
-      : 'The recording laid on the grid record.';
   if (width <= 0) {
     return (
       <div ref={ref}>
-        <p className="readout">{summary}</p>
         <div style={{ height }} />
       </div>
     );
@@ -207,7 +200,6 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
         value={cursor}
         onChange={onCursor}
         valueText={valueText}
-        summary={summary}
         pxToValue={(px) => u0 + ((px - m.left) / (x1 - m.left)) * (u1 - u0)}
       >
         <svg className="chart" width={width} height={height} aria-hidden="true">
@@ -267,7 +259,19 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
             />
           ))}
           <path className="ref" d={linePath(refXs, refValues, sx, sy)} />
-          {lastPt && lastPt.f !== null && (
+          {narrow && (
+            <g className="legend">
+              <line className="ref" x1={m.left} x2={m.left + 18} y1={10} y2={10} />
+              <text className="label-ref" x={m.left + 24} y={14}>
+                {series.area} record
+              </text>
+              <line className="rec" x1={m.left} x2={m.left + 18} y1={28} y2={28} />
+              <text className="label-rec" x={m.left + 24} y={32}>
+                recording
+              </text>
+            </g>
+          )}
+          {!narrow && lastPt && lastPt.f !== null && (
             <text
               className="label-rec"
               x={Math.min(sx(lastPt.u) + 6, x1 - 2)}
@@ -312,10 +316,21 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
               height={Math.max(0, sr(-Math.min(rms, rLim)) - sr(Math.min(rms, rLim)))}
             />
           )}
-          <text className="axis-title" x={m.left} y={residTop - 8}>
-            recording minus record, mHz
-            {rms !== null ? `; shaded band ±RMS, ${fmtMilliHz(rms)}` : ''}
-          </text>
+          {narrow ? (
+            <text className="axis-title" x={m.left} y={residTop - 24}>
+              <tspan x={m.left}>recording − record, mHz</tspan>
+              {rms !== null && (
+                <tspan x={m.left} dy={15}>
+                  {`shaded band ±\u202fRMS, ${fmtMilliHz(rms)}`}
+                </tspan>
+              )}
+            </text>
+          ) : (
+            <text className="axis-title" x={m.left} y={residTop - 8}>
+              recording minus record, mHz
+              {rms !== null ? `; shaded band ±\u202fRMS, ${fmtMilliHz(rms)}` : ''}
+            </text>
+          )}
           {pieces.map((p) => (
             <path
               key={p.label}

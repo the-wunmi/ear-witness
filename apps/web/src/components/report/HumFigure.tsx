@@ -1,5 +1,4 @@
 import type { AnalyzeResult } from '@ear-witness/contracts';
-import type { ReactNode } from 'react';
 import { useElementWidth } from '../../hooks/useElementWidth';
 import {
   bandPath,
@@ -67,13 +66,11 @@ export function HumPlot({
   trace,
   cursor = null,
   onCursor,
-  summary,
   label,
 }: {
   trace: HumTrace;
   cursor?: number | null;
   onCursor?: (t: number | null) => void;
-  summary?: ReactNode;
   /** Text alternative when the figure is not interactive. */
   label?: string;
 }) {
@@ -92,7 +89,6 @@ export function HumPlot({
   if (width <= 0) {
     return (
       <div ref={ref}>
-        {summary && <p className="readout">{summary}</p>}
         <div style={{ height }} />
       </div>
     );
@@ -202,13 +198,7 @@ export function HumPlot({
     </svg>
   );
 
-  if (!onCursor)
-    return (
-      <div ref={ref}>
-        {summary && <p className="readout">{summary}</p>}
-        {svg}
-      </div>
-    );
+  if (!onCursor) return <div ref={ref}>{svg}</div>;
 
   const valueText =
     at === null
@@ -225,7 +215,6 @@ export function HumPlot({
         value={cursor}
         onChange={onCursor}
         valueText={valueText}
-        summary={summary}
         pxToValue={(px) => ((px - m.left) / (x1 - m.left)) * duration}
       >
         {svg}
@@ -243,26 +232,7 @@ interface Props {
 }
 
 export function HumFigure({ a, cuts, cursor, onCursor, frameSnrDb }: Props) {
-  const ys = a.enf.freqHz.filter((v): v is number => v !== null);
-  const st = a.enf.stats;
-  const summary = (
-    <>
-      {ys.length.toLocaleString('en-GB')} readings, {fmtHz(Math.min(...ys), 3)} to{' '}
-      {fmtHz(Math.max(...ys), 3)}
-      {st
-        ? `; median ${fmtDb(st.medianSnrDb)} above noise, counting from ${fmtDb(frameSnrDb)}`
-        : ''}
-      .
-    </>
-  );
-  return (
-    <HumPlot
-      trace={traceOf(a, cuts, frameSnrDb)}
-      cursor={cursor}
-      onCursor={onCursor}
-      summary={summary}
-    />
-  );
+  return <HumPlot trace={traceOf(a, cuts, frameSnrDb)} cursor={cursor} onCursor={onCursor} />;
 }
 
 export function cutLabel(timeSec: number, phaseRad: number | null, stepHz: number | null): string {
@@ -271,7 +241,7 @@ export function cutLabel(timeSec: number, phaseRad: number | null, stepHz: numbe
   return `gap in the hum ${fmtIn(timeSec)}`;
 }
 
-/** Whether the ±1σ band is at least a pixel wide on a plot of the trace's usual height. */
+/** Whether the one-standard-deviation band is at least a pixel wide on a plot of the trace's usual height. */
 export function sigmaVisible(a: AnalyzeResult): boolean {
   const ys = a.enf.freqHz.filter((v): v is number => v !== null);
   if (!ys.length || !a.quality.frameErrorHz) return false;

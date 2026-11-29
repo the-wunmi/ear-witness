@@ -6,6 +6,8 @@ import { FailedReport, NoHumReport } from '../components/report/Outcomes';
 import { Announcer } from '../components/report/Progress';
 import { Report } from '../components/report/Report';
 import { useCaseStream } from '../hooks/useCaseStream';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { shortSlug } from '../lib/format';
 import { rememberCase } from '../lib/mine';
 import { NoReportPage } from './NotFoundPage';
 
@@ -18,6 +20,9 @@ export function CasePage() {
 function CaseView({ slug }: { slug: string }) {
   const { data: d, error, isPending } = useCaseStream(slug);
   const found = !!d;
+  useDocumentTitle(
+    d ? `${d.title}, report ${shortSlug(d.slug)}` : isPending ? 'Opening a report' : 'Report',
+  );
   useEffect(() => {
     if (found) rememberCase(slug);
   }, [found, slug]);

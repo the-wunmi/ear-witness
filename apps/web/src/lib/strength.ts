@@ -33,32 +33,27 @@ export interface Reading {
   label: string;
   value: string;
   needs: string;
-  /** Measured over required. */
+  /** Measured minus required, in the reading's own unit: "+9.8 dB", "+24.5", "−8°". */
+  margin: string;
+  /** Measured over required; used only to pick the weakest of several placements or breaks. */
   ratio: number;
 }
 
 /**
  * What a finding rests on, in its own units. Each kind of finding has its own bar, so the
- * readings are shown as measured and never folded into one shared scale. `ratio` is the smallest
- * measured-to-required ratio, which sets the finding's strength.
+ * readings are shown as measured, each with its margin in its own unit, and never folded into
+ * one shared scale.
  */
 export interface Measure {
   readings: Reading[];
   ratio: number;
 }
 
-/** How far a reading clears its bar, in the words the report and Method use. */
-export type Standing = 'well above its bar' | 'above its bar' | 'at its bar' | 'below its bar';
-
-export const STANDINGS: ReadonlyArray<{ word: Standing; from: number; text: string }> = [
-  { word: 'well above its bar', from: 4, text: '4 times the bar or more' },
-  { word: 'above its bar', from: 2, text: '2 to 4 times the bar' },
-  { word: 'at its bar', from: 1, text: '1 to 2 times the bar' },
-  { word: 'below its bar', from: 0, text: 'under the bar: not reported as a finding' },
-];
-
-export function standing(ratio: number): Standing {
-  return (STANDINGS.find((s) => ratio >= s.from) ?? STANDINGS[STANDINGS.length - 1]!).word;
+/** "+9.8 dB", "−8°", "+0.197": a margin with a true sign, in the reading's own unit. */
+function over(diff: number, digits: number, unit = ''): string {
+  const text = fmtNum(diff, digits);
+  const sign = diff > 0 && text !== fmtNum(0, digits) ? '+' : '';
+  return `${sign}${text}${unit}`;
 }
 
 export function gridMargin(g: GridResult): { winner: number; loser: number; margin: number } {
@@ -82,12 +77,14 @@ export function gridMeasure(g: GridResult, t: EngineThresholds): Measure | null 
         label: 'Hum above noise, combined',
         value: fmtDb(winner),
         needs: fmtDb(t.gridMinCombinedSnrDb),
+        margin: over(winner - t.gridMinCombinedSnrDb, 1, '\u00a0dB'),
         ratio: winner / t.gridMinCombinedSnrDb,
       },
       {
         label: `Lead over ${other} Hz`,
         value: fmtDb(margin),
         needs: fmtDb(t.gridMinMarginDb),
+        margin: over(margin - t.gridMinMarginDb, 1, '\u00a0dB'),
         ratio: margin / t.gridMinMarginDb,
       },
     ],
@@ -103,6 +100,7 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
       label: 'Stands out (z)',
       value: fmtZ(d.zScore),
       needs: fmtNum(bar, 0),
+      margin: over(d.zScore - bar, 1),
       ratio: d.zScore / bar,
     });
   }
@@ -111,6 +109,7 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
       label: 'Phase jump',
       value: fmtDegrees(d.phaseJumpRad),
       needs: fmtDegrees(t.phaseMinRad),
+      margin: degreesOver(d.phaseJumpRad, t.phaseMinRad),
       ratio: d.phaseJumpRad / t.phaseMinRad,
     });
   } else if (d.magnitudeHz !== null) {
@@ -118,6 +117,7 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
       label: 'Frequency step',
       value: fmtMilliHz(Math.abs(d.magnitudeHz), 1),
       needs: fmtMilliHz(t.freqMinStepHz, 0),
+      margin: over((Math.abs(d.magnitudeHz) - t.freqMinStepHz) * 1000, 1, '\u00a0mHz'),
       ratio: Math.abs(d.magnitudeHz) / t.freqMinStepHz,
     });
   }
@@ -126,9 +126,39 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
       label: 'Confidence',
       value: fmtNum(d.confidence, 2),
       needs: fmtNum(t.editMinConfidence, 1),
+      margin: over(d.confidence - t.editMinConfidence, 2),
       ratio: d.confidence / t.editMinConfidence,
     });
   }
+  return { readings, ratio: Math.min(...readings.map((r) => r.ratio)) };
+}
+
+function degreesOver(rad: number, bar: number): string {
+  const diff = Math.round((rad * 180) / Math.PI) - Math.round((bar * 180) / Math.PI);
+  return `${diff > 0 ? '+' : ''}${fmtNum(diff, 0)}°`;
+}
+
+/** The largest phase step when no break was reported, against the bars it fell short of. */
+export function stepMeasure(
+  step: { phaseJumpRad: number; zScore: number },
+  t: EngineThresholds,
+): Measure {
+  const readings: Reading[] = [
+    {
+      label: 'Largest phase step, stands out (z)',
+      value: fmtZ(step.zScore),
+      needs: fmtNum(t.phaseZ, 0),
+      margin: over(step.zScore - t.phaseZ, 1),
+      ratio: step.zScore / t.phaseZ,
+    },
+    {
+      label: 'Largest phase step, size',
+      value: fmtDegrees(step.phaseJumpRad),
+      needs: fmtDegrees(t.phaseMinRad),
+      margin: degreesOver(step.phaseJumpRad, t.phaseMinRad),
+      ratio: step.phaseJumpRad / t.phaseMinRad,
+    },
+  ];
   return { readings, ratio: Math.min(...readings.map((r) => r.ratio)) };
 }
 
@@ -144,12 +174,14 @@ export function timeMeasure(c: MatchCandidate, t: EngineThresholds): Measure {
       label: 'Stands out (z)',
       value: fmtZ(c.zScore),
       needs: fmtNum(t.matchZ, 0),
+      margin: over(c.zScore - t.matchZ, 1),
       ratio: c.zScore / t.matchZ,
     },
     {
       label: 'Match (r)',
       value: fmtR(c.correlation),
       needs: fmtR(t.matchCorrelation, 2),
+      margin: over(c.correlation - t.matchCorrelation, 3),
       ratio: c.correlation / t.matchCorrelation,
     },
   ];
@@ -168,11 +200,11 @@ export function methodRows(
     },
     {
       finding: 'Does the hum break?',
-      rule: `A phase jump is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Each must also reach a confidence of ${fmtNum(t.editMinConfidence, 1)}, defined above. A smaller step is not reported.`,
+      rule: `A phase jump is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. A smaller step is not reported. ${confidenceRule(t)}`,
     },
     {
       finding: 'What is missing? When was it recorded?',
-      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. A gap is measured only between two pieces that each match. Only the days Ear Witness holds are searched, so a time is always a candidate.`,
+      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. A gap is measured only between two pieces that each match. Only the claimed window, or else every day held when the case runs, is searched, so a time is always a candidate.`,
     },
     {
       finding: 'Hum in a frame',
@@ -181,9 +213,9 @@ export function methodRows(
   ];
 }
 
-/** What the engine’s confidence for a break is, for Method. */
-export function confidenceRule(t: EngineThresholds): string {
-  return `Confidence is a score from 0 to 1 that the engine gives each candidate break. It is the product of two smooth ramps: one rises as z clears its bar, the other as the size of the jump clears its minimum. Where a phase jump and a frequency step fall at the same moment, their scores combine as 1 − (1 − a)(1 − b). A break is reported only from ${fmtNum(t.editMinConfidence, 1)}, which in practice asks for z a few points over its bar and a jump a little over its minimum.`;
+/** What the engine’s confidence for a break is, as part of the break bar. */
+function confidenceRule(t: EngineThresholds): string {
+  return `Each must also reach a confidence of ${fmtNum(t.editMinConfidence, 1)}: a score from 0 to 1 that rises as z clears its bar and as the size of the jump clears its bar (the product of two smooth ramps; a phase jump and a frequency step at the same moment combine as 1 − (1 − a)(1 − b)). In practice it asks for z a few points over its bar and a jump a little over its bar.`;
 }
 
 export const NO_ERROR_RATE =

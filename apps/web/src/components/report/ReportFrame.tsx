@@ -9,19 +9,27 @@ export interface TocEntry {
   no?: number;
 }
 
-/** The four questions every report answers, in the order of its findings and sections. */
-export const QUESTIONS: ReadonlyArray<TocEntry & { no: number }> = [
-  { id: 'grid', no: 1, label: 'Which grid?' },
-  { id: 'cut', no: 2, label: 'Does the hum break?' },
-  { id: 'missing', no: 3, label: 'What is missing?' },
-  { id: 'when', no: 4, label: 'When was it recorded?' },
+/** The questions a report can answer, in the order of its findings and sections. */
+export const QUESTIONS: ReadonlyArray<TocEntry> = [
+  { id: 'grid', label: 'Which grid?' },
+  { id: 'cut', label: 'Does the hum break?' },
+  { id: 'missing', label: 'What is missing?' },
+  { id: 'when', label: 'When was it recorded?' },
 ];
 
+/** The questions this report has something to say about, numbered in order. */
+export function numbered(ids: readonly string[]): Array<TocEntry & { no: number }> {
+  return QUESTIONS.filter((q) => ids.includes(q.id)).map((q, i) => ({ ...q, no: i + 1 }));
+}
+
 /** The index of a report; the numbered sections appear once there is a hum trace to fill them. */
-export function reportToc(complete: boolean, analysed = true): TocEntry[] {
+export function reportToc(
+  complete: boolean,
+  sections: ReadonlyArray<TocEntry & { no: number }> = [],
+): TocEntry[] {
   return [
     { id: 'findings', label: 'Findings' },
-    ...(analysed ? [{ id: 'evidence', label: 'Evidence' }, ...QUESTIONS] : []),
+    ...(sections.length ? [{ id: 'evidence', label: 'Evidence' }, ...sections] : []),
     ...(complete
       ? [
           { id: 'limits', label: 'Limits' },
@@ -46,7 +54,11 @@ export function dateline(d: CaseDetail): string {
     : `${got}; ${word} ${fmtDate(done)}, ${fmtTime(done)}`;
 }
 
-/** The section nearest the top of the viewport, for the index. */
+/**
+ * The section being read, for the index: of the sections crossing the upper part of the
+ * viewport, the last in reading order, so a subsection wins over the division that holds it and
+ * Limits wins over the tail of Evidence.
+ */
 function useCurrent(ids: string[]): string | null {
   const [current, setCurrent] = useState<string | null>(ids[0] ?? null);
   const key = ids.join(',');
@@ -56,8 +68,11 @@ function useCurrent(ids: string[]): string | null {
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) seen.set(e.target.id, e.isIntersecting);
-        const first = key.split(',').find((id) => seen.get(id));
-        if (first) setCurrent(first);
+        const deepest = key
+          .split(',')
+          .filter((id) => seen.get(id))
+          .pop();
+        if (deepest) setCurrent(deepest);
       },
       { rootMargin: '-10% 0px -60% 0px' },
     );
@@ -121,33 +136,20 @@ export function ReportFrame({
       setCopy('failed');
     }
   };
+  const card = d.artifacts.find((x) => x.kind === 'evidence_json');
   const tools = (where: string) =>
     actions && (
       <div className={`actions no-print actions--${where}`}>
         <button type="button" className="linkbtn" onClick={() => void onCopy()}>
-          {copy === 'copied' ? 'Link copied' : 'Copy link to this report'}
+          {where === 'top' ? 'Copy link' : 'Copy link to this report'}
         </button>
-        <span className="sr-only" role="status">
-          {copy === 'copied' ? 'Link copied' : copy === 'failed' ? 'Copy this link by hand' : ''}
-        </span>
-        {copy === 'failed' && (
-          <label className="copybox">
-            <span>The browser would not copy. Copy this link:</span>
-            <input
-              className="input mono"
-              readOnly
-              value={href}
-              onFocus={(e) => e.currentTarget.select()}
-            />
-          </label>
-        )}
-        {d.analysis && (
-          <a href={`/api/cases/${d.slug}/analysis.json`} download>
-            Download analysis (JSON)
+        {card ? (
+          <a href={card.url} download={`ear-witness-${d.slug}-evidence.json`}>
+            {where === 'top' ? 'Evidence card (JSON)' : 'Download evidence card (JSON)'}
           </a>
-        )}
+        ) : null}
         <button type="button" className="linkbtn" onClick={() => window.print()}>
-          Print or save as PDF
+          {where === 'top' ? 'Print' : 'Print or save as PDF'}
         </button>
       </div>
     );
@@ -175,10 +177,27 @@ export function ReportFrame({
           <p className="report__submitted">
             Submitted as <q>{d.title}</q>
           </p>
-          <h1 className="headline">{headline}</h1>
+          <h1 className="headline" tabIndex={-1}>
+            {headline}
+          </h1>
           {deck && <p className="deck">{deck}</p>}
           {ledger}
         </header>
+        {tools('top')}
+        <p className="sr-only" role="status">
+          {copy === 'copied' ? 'Link copied' : copy === 'failed' ? 'Copy this link by hand' : ''}
+        </p>
+        {copy === 'failed' && (
+          <label className="copybox no-print">
+            <span>The browser would not copy. Copy this link:</span>
+            <input
+              className="input mono"
+              readOnly
+              value={href}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </label>
+        )}
         {toc.length > 0 && (
           <details className="toc-inline no-print">
             <summary>Contents</summary>

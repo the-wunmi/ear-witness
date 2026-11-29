@@ -1,19 +1,17 @@
 import { GRID_REGIONS } from '@ear-witness/contracts';
 import { useReferences } from '../api/queries';
-import {
-  confidenceRule,
-  ENGINE_DEFAULTS,
-  methodRows,
-  NO_ERROR_RATE,
-  STANDINGS,
-} from '../lib/strength';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { ENGINE_DEFAULTS, methodRows, NO_ERROR_RATE } from '../lib/strength';
 import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 
 export function MethodPage() {
   const refs = useReferences();
+  useDocumentTitle('Method and sources');
   return (
     <div className="page doc">
-      <h1 className="title">Method and sources</h1>
+      <h1 className="title" tabIndex={-1}>
+        Method and sources
+      </h1>
       <p className="doc__lede">
         Recordings made near mains power pick up the grid&rsquo;s hum. Its frequency drifts a few
         hundredths of a hertz from second to second, the same way everywhere on one grid, and grid
@@ -57,7 +55,7 @@ export function MethodPage() {
               </td>
               <td data-label="Cannot">
                 Anything, when there is no hum. Outdoor, battery and heavily processed recordings
-                often have none, and that is not evidence of fakery.
+                often have none, and that alone is not evidence that it was altered.
               </td>
             </tr>
           </tbody>
@@ -127,8 +125,8 @@ export function MethodPage() {
         </table>
       </section>
 
-      <section className="section" id="bars" aria-labelledby="bars-h">
-        <h2 id="bars-h" className="h2">
+      <section className="section" id="numbers" aria-labelledby="numbers-h">
+        <h2 id="numbers-h" className="h2">
           How to read a report&rsquo;s numbers
         </h2>
         <dl className="method doc__defs">
@@ -147,24 +145,28 @@ export function MethodPage() {
           </dd>
           <dt>dB above noise</dt>
           <dd>A hum peak&rsquo;s height over the noise at the frequencies beside it.</dd>
-          <dt>Confidence</dt>
-          <dd>{confidenceRule(ENGINE_DEFAULTS)}</dd>
           <dt>&plusmn;</dt>
           <dd>
             The grid record&rsquo;s resolution, 1&nbsp;s for each placed piece and twice that for a
             gap between two. Speed and clock drift are not included.
           </dd>
-          <dt>Strength</dt>
+          <dt>Margin over bar</dt>
           <dd>
-            How far a finding&rsquo;s weakest reading clears its bar:{' '}
-            {STANDINGS.map((x) => `${x.word}, ${x.text}`).join('; ')}. It is a margin over the
-            engine&rsquo;s own bar, not a probability.
+            A reading&rsquo;s measured value minus its bar, in the reading&rsquo;s own unit: +9.8
+            dB, +24.5 in z, +0.197 in r. It says how far the engine&rsquo;s own bar was cleared, not
+            how likely a finding is to be right, and margins in different units do not compare.
           </dd>
         </dl>
+      </section>
+
+      <section className="section" id="bars" aria-labelledby="bars-h">
+        <h2 id="bars-h" className="h2">
+          Bars
+        </h2>
         <p className="doc__p">
-          Each kind of finding has its own bar, and the bars measure different things, so they are
-          never folded into one scale. These are the engine&rsquo;s defaults; every report lists the
-          values it used under its findings. {NO_ERROR_RATE}
+          A finding is reported only when its readings clear the bars below. Each kind of finding
+          has its own bar, in its own unit. These are the engine&rsquo;s defaults; every report
+          lists the values it used under its findings. {NO_ERROR_RATE}
         </p>
         <table className="table table--dense">
           <tbody>

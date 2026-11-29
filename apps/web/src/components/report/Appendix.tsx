@@ -10,53 +10,80 @@ import {
   fmtUtc,
   plural,
 } from '../../lib/format';
-import { offsetsTried, searchedSpan, type Timing } from '../../lib/report';
+import { offsetsTried, searchedFull, type Timing } from '../../lib/report';
 import { thresholdsOf } from '../../lib/strength';
 import { Provenance } from './Exhibit';
 
 type Limit = [string, string];
 
-/** The limits that bear on this recording in particular, first. */
-function caseLimits(a: AnalyzeResult, timing: Timing | null): Limit[] {
-  const s = a.match.searched[0];
+/**
+ * The limits that bear on this report, built from what it contains: the search limit only when a
+ * time was found, the drift limit only when a ± is shown, the record limit only when a record was
+ * searched.
+ */
+function limitsOf(d: CaseDetail, a: AnalyzeResult, timing: Timing | null) {
   const cuts = a.edits.discontinuities.length;
-  const out: Limit[] = [];
-  if (s)
-    out.push([
+  const scope = searchedFull(d, a);
+  const here: Limit[] = [];
+  if (timing && scope)
+    here.push([
       'Other days',
-      `Only ${searchedSpan(s)} of the ${s.area} record was searched. ${timing ? 'The time found is a candidate: a match on another day cannot be ruled out.' : 'A match outside it cannot be ruled out.'}`,
+      `${scope} The time found is a candidate: a match on another day cannot be ruled out.`,
     ]);
-  if (cuts)
-    out.push([
-      'Why the hum breaks',
-      'A break can be an honest edit, a pause and resume, or a dropout. It shows that the recording is not one continuous capture, not that anything was hidden.',
-    ]);
-  else
-    out.push([
-      'Small cuts',
-      'A cut that lands at a matching phase and frequency can be missed, so finding no break is weaker evidence than finding one.',
-    ]);
-  return out;
+  here.push(
+    cuts
+      ? [
+          'Why the hum breaks',
+          'A break can be an honest edit, a pause and resume, or a dropout. It shows that the recording is not one continuous capture, not that anything was hidden.',
+        ]
+      : [
+          'Small cuts',
+          'A cut that lands at a matching phase and frequency can be missed, so finding no break is weaker evidence than finding one.',
+        ],
+  );
+  const general: Limit[] = [
+    [
+      'Where on the grid',
+      'A grid spans many countries. Hum on one frequency is not consistent with a grid on the other as its source, but it cannot place a recording within its own grid.',
+    ],
+    [
+      'The people',
+      'Who is speaking, or whether they are telling the truth. The hum carries nothing about them.',
+    ],
+    [
+      'Other sources of hum',
+      'Generators, inverters, UPS units and equipment built for the other frequency make hum too. A hum that contradicts a claimed place may come from such a source rather than the grid.',
+    ],
+    [
+      'Compression and resampling',
+      'Lossy codecs, noise suppression and resampling can weaken or smear the hum. A clean trace survives them; a faint one may not, and a re-encoded copy can lose hum the original had.',
+    ],
+    [
+      'The bars',
+      'Each bar is the engine’s own and has not been validated against casework, so no error rate is claimed.',
+    ],
+  ];
+  const unchecked: Limit[] = [
+    ...(timing ? [driftLimit(a.input.durationSec)] : []),
+    [
+      'Where the hum came from',
+      'Hum can enter through playback and re-recording, not only at the scene. A copy of a copy carries the hum of the last room it was played in.',
+    ],
+    [
+      'Hum added or removed',
+      'Hum can be filtered out or laid in on purpose. Nothing here tests for that.',
+    ],
+    ...(a.match.searched.length
+      ? [
+          [
+            'The grid record itself',
+            'The record is taken as published, gaps and timestamps included, and is not checked against a second source.',
+          ] as Limit,
+        ]
+      : []),
+  ];
+  return { here, general, unchecked };
 }
-
-const GENERAL: Limit[] = [
-  [
-    'Where on the grid',
-    'A grid spans many countries. Hum on one frequency is not consistent with a grid on the other as its source, but it cannot place a recording within its own grid.',
-  ],
-  [
-    'The people',
-    'Who is speaking, or whether they are telling the truth. The hum carries nothing about them.',
-  ],
-  [
-    'Other sources of hum',
-    'Generators, inverters, UPS units and equipment built for the other frequency make hum too. A hum that contradicts a claimed place may come from such a source rather than the grid.',
-  ],
-  [
-    'Compression and resampling',
-    'Lossy codecs, noise suppression and resampling can weaken or smear the hum. A clean trace survives them; a faint one may not, and a re-encoded copy can lose hum the original had.',
-  ],
-];
 
 /** How far a 0.1% speed error moves the end of this recording, to put a size on drift. */
 function driftLimit(durationSec: number): Limit {
@@ -66,21 +93,6 @@ function driftLimit(durationSec: number): Limit {
     `A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over ${fmtLength(durationSec)} is already ${off < 0.1 ? 'under 0.1' : fmtNum(off, 1)}\u00a0s. No speed correction was tried, so each ± covers the grid record’s resolution only.`,
   ];
 }
-
-const UNCHECKED: Limit[] = [
-  [
-    'Where the hum came from',
-    'Hum can enter through playback and re-recording, not only at the scene. A copy of a copy carries the hum of the last room it was played in.',
-  ],
-  [
-    'Hum added or removed',
-    'Hum can be filtered out or laid in on purpose. Nothing here tests for that.',
-  ],
-  [
-    'The grid record itself',
-    'The record is taken as published, gaps and timestamps included, and is not checked against a second source.',
-  ],
-];
 
 function LimitList({ items }: { items: Limit[] }) {
   return (
@@ -95,18 +107,27 @@ function LimitList({ items }: { items: Limit[] }) {
   );
 }
 
-export function Limits({ a, timing }: { a: AnalyzeResult; timing: Timing | null }) {
+export function Limits({
+  d,
+  a,
+  timing,
+}: {
+  d: CaseDetail;
+  a: AnalyzeResult;
+  timing: Timing | null;
+}) {
+  const { here, general, unchecked } = limitsOf(d, a, timing);
   return (
     <section id="limits" className="division" aria-labelledby="limits-h">
       <h2 id="limits-h" className="division__h">
-        What this cannot tell you
+        Limits
       </h2>
       <h3 className="h3 limits__h">For this recording</h3>
-      <LimitList items={caseLimits(a, timing)} />
+      <LimitList items={here} />
       <h3 className="h3 limits__h">In general</h3>
-      <LimitList items={GENERAL} />
+      <LimitList items={general} />
       <h3 className="h3 limits__h">Checks not performed</h3>
-      <LimitList items={[driftLimit(a.input.durationSec), ...UNCHECKED]} />
+      <LimitList items={unchecked} />
     </section>
   );
 }
@@ -141,7 +162,7 @@ export function Appendix({
   const tracked = a.enf.timesSec.length > 0;
   return (
     <>
-      <Limits a={a} timing={timing} />
+      <Limits d={d} a={a} timing={timing} />
       <section id="method" className="division" aria-labelledby="method-h">
         <h2 id="method-h" className="division__h">
           Method and provenance
@@ -155,7 +176,7 @@ export function Appendix({
             {a.enf.harmonicsUsed.join(', ') || a.params.harmonics.join(', ')} of {a.grid.nominalHz}{' '}
             Hz. A frame counts when its hum is {fmtDb(t.frameSnrDb)} above the noise beside it.
             {a.quality.frameErrorHz !== null &&
-              ` Frame error, 1σ: ${fmtMilliHz(a.quality.frameErrorHz)}.`}{' '}
+              ` Frame error, one standard deviation: ${fmtMilliHz(a.quality.frameErrorHz)}.`}{' '}
             Because each one-second reading comes from a frame {fmtNum(a.params.frameSec, 0)} s
             long, neighbouring readings share most of their audio and are not independent.
             Correlations between such curves run higher than independent samples would give, so r
@@ -165,8 +186,8 @@ export function Appendix({
             <>
               <dt>Time search</dt>
               <dd>
-                Searched {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}, {fmtInt(offsetsTried(a))}{' '}
-                alignments, at the record&rsquo;s{' '}
+                {searchedFull(d, a)} {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)},{' '}
+                {fmtInt(offsetsTried(a))} alignments, at the record&rsquo;s{' '}
                 {s.periodSec ? `${fmtNum(s.periodSec, 0)}\u00a0s` : ''} resolution. Each placement
                 scores r, the correlation of the two curves, and z, how far that r stands out from
                 all the others tried. The record is averaged over the same{' '}
@@ -202,7 +223,7 @@ export function Appendix({
               </>
             )}
             <a href={`/api/cases/${d.slug}/analysis.json`} download>
-              engine analysis (JSON)
+              Engine analysis (JSON)
             </a>
           </dd>
         </dl>

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from './client';
 
 export const queryKeys = {
@@ -29,6 +29,7 @@ export function useMyCases(slugs: string[]) {
     queryKey: [...queryKeys.cases, slugs.join(',')],
     queryFn: () => api.listCases(slugs),
     enabled: slugs.length > 0,
+    placeholderData: keepPreviousData,
     refetchInterval: (q) =>
       q.state.data?.items.some((c) => c.status === 'queued' || c.status === 'running')
         ? 5_000

@@ -56,8 +56,9 @@ export function fmtClock(sec: number, withTenths = false): string {
 }
 
 /**
- * A length of time, never written like a clock: "45 s", "2 min 00 s", "1 h 02 min". Offsets into
- * a recording use fmtIn, and wall-clock times fmtTime, so the three never look alike.
+ * A length of time in prose, never written like a clock and never zero-padded: "45 s", "2 min",
+ * "2 min 3 s", "1 h 2 min". Offsets into a recording use fmtIn, and wall-clock times fmtTime, so
+ * the three never look alike.
  */
 export function fmtLength(sec: number): string {
   const total = Math.round(Math.abs(sec));
@@ -66,8 +67,16 @@ export function fmtLength(sec: number): string {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  if (h > 0) return `${sign}${h}\u00a0h ${String(m).padStart(2, '0')}\u00a0min`;
-  return `${sign}${m}\u00a0min ${String(s).padStart(2, '0')}\u00a0s`;
+  if (h > 0) return `${sign}${h}\u00a0h${m ? `\u00a0${m}\u00a0min` : ''}`;
+  return `${sign}${m}\u00a0min${s ? `\u00a0${s}\u00a0s` : ''}`;
+}
+
+/** A plus-or-minus closed up with thin no-break spaces: " ± 2 s" reads as one value. */
+export const PM = '\u202f±\u202f';
+
+/** "2 min ± 2 s". */
+export function fmtPlusMinus(value: string, sec: number): string {
+  return `${value}${PM}${fmtNum(sec, 0)}\u00a0s`;
 }
 
 /** An offset into the recording, marked as one: "7:00 in". */
@@ -153,13 +162,21 @@ export function fmtBytes(bytes: number | null | undefined): string {
 
 /** Reads "2026-10-15 12:00" (or with a T, or seconds) as UTC wall time; null if it is not one. */
 export function utcInputToIso(value: string): string | null {
-  const m = /^\s*(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(value);
+  const m =
+    /^\s*(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(value) ??
+    /^\s*(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})()\s*$/.exec(value);
   if (!m) return null;
   const [, y, mo, da, h, mi, se] = m;
   const ms = Date.UTC(+y!, +mo! - 1, +da!, +h!, +mi!, se ? +se : 0);
   const d = new Date(ms);
   if (d.getUTCMonth() !== +mo! - 1 || d.getUTCDate() !== +da! || +h! > 23 || +mi! > 59) return null;
   return d.toISOString();
+}
+
+/** Twelve typed digits, as a phone's number pad allows, shown back in the written form. */
+export function tidyUtcInput(value: string): string {
+  const m = /^\s*(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})\s*$/.exec(value);
+  return m && utcInputToIso(value) ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : value;
 }
 
 export function addSecondsIso(iso: string, sec: number): string {
@@ -177,8 +194,10 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 
 /** Joins numbers to their units with no-break spaces, so "50 Hz" never splits across lines. */
 export function keepUnits(text: string): string {
-  return text.replace(
-    /(\d) (Hz|mHz|dB|UTC|MB|KB|GB|s\b|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/g,
-    '$1\u00a0$2',
-  );
+  return text
+    .replace(
+      /(\d) (Hz|mHz|dB|UTC|MB|KB|GB|min\b|s\b|in\b|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/g,
+      '$1\u00a0$2',
+    )
+    .replace(/\b([Pp]ieces?|z|r|break) (?=[\d−])/g, '$1\u00a0');
 }

@@ -1,9 +1,10 @@
 import { type CaseSummary, checkClaim, type ClaimPart } from '@ear-witness/contracts';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { describeError } from '../api/client';
 import { useMyCases } from '../api/queries';
-import { NOT_CLAIMED, VERDICT_WORD, verdictPhrase, VISIBLE_STEPS } from '../lib/copy';
+import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { NOT_CLAIMED, NOT_YET, VERDICT_WORD, verdictPhrase, VISIBLE_STEPS } from '../lib/copy';
 import {
   fmtDate,
   fmtDuration,
@@ -17,46 +18,46 @@ import {
 import { forgetCase, rememberCase, useMySlugs } from '../lib/mine';
 import { shiftTotals } from '../lib/report';
 
-/** The claim check in the report's own words: "Place: consistent; Unedited: not consistent". */
-function claimCell(c: CaseSummary): { text: string; against: boolean; parts: ClaimPart[] } {
-  if (!c.claim) return { text: NOT_CLAIMED, against: false, parts: [] };
-  if (c.status !== 'completed') return { text: 'not yet assessed', against: false, parts: [] };
-  const parts = checkClaim(c.claim, c.gridHz, c.enfDetected, c.brief);
-  return {
-    text: parts.map((p) => verdictPhrase(p.part, VERDICT_WORD[p.verdict])).join('; '),
-    against: parts.some((p) => p.verdict === 'contradicts'),
-    parts,
-  };
+const cap = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+
+function claimParts(c: CaseSummary): ClaimPart[] {
+  if (!c.claim || c.status !== 'completed') return [];
+  return checkClaim(c.claim, c.gridHz, c.enfDetected, c.brief);
 }
 
-/** Each part in its own words, red only where the hum is not consistent with it. */
-function ClaimWords({ parts }: { parts: ClaimPart[] }) {
+/** Each part in the report's own words, red only where the hum is not consistent with it. */
+function ClaimWords({ parts, sep }: { parts: ClaimPart[]; sep: string }) {
   return (
     <>
       {parts.map((p, i) => (
-        <span key={p.part} className={p.verdict === 'contradicts' ? 'alarm' : undefined}>
-          {verdictPhrase(p.part, VERDICT_WORD[p.verdict])}
-          {i < parts.length - 1 ? '; ' : ''}
-        </span>
+        <Fragment key={p.part}>
+          {i > 0 && sep}
+          <span className={p.verdict === 'contradicts' ? 'alarm nowrap' : 'nowrap'}>
+            {verdictPhrase(p.part, VERDICT_WORD[p.verdict])}
+          </span>
+        </Fragment>
       ))}
     </>
   );
 }
 
-/** "break 7:00 in, 2 min 00 s missing" or "7 breaks; 8 min 00 s missing in 4 gaps; 3 jumps back". */
+/**
+ * "Break 7:00 in; 2 min missing (candidate)". The gap rests on a placement in the grid record, so
+ * it carries the same qualifier as the start time.
+ */
 export function cutCell(c: CaseSummary): string {
   const b = c.brief;
-  if (!b || b.editsStatus === 'not_assessed') return 'cannot tell';
-  if (!b.cutsSec.length) return 'no break found';
+  if (!b || b.editsStatus === 'not_assessed') return 'Cannot tell';
+  if (!b.cutsSec.length) return 'No break found';
   const t = shiftTotals(b.shiftsSec);
   const parts = [
-    b.cutsSec.length === 1 ? `break ${fmtIn(b.cutsSec[0]!)}` : `${b.cutsSec.length} breaks`,
+    b.cutsSec.length === 1 ? `Break ${fmtIn(b.cutsSec[0]!)}` : `${b.cutsSec.length} breaks`,
   ];
   if (t.missingJoints === 1) parts.push(`${fmtLength(t.missingSec)} missing`);
   else if (t.missingJoints > 1)
     parts.push(`${fmtLength(t.missingSec)} missing in ${t.missingJoints} gaps`);
   if (t.backJoints) parts.push(plural(t.backJoints, 'jump back', 'jumps back'));
-  return parts.join(t.backJoints || t.missingJoints > 1 ? '; ' : ', ');
+  return keepUnits(`${parts.join('; ')}${parts.length > 1 ? ' (candidate)' : ''}`);
 }
 
 /** Why a case has no report, named by the step and status it stopped at. */
@@ -70,22 +71,46 @@ function failureText(c: CaseSummary): string {
   return `${step} failed${f.httpStatus ? ` (HTTP ${f.httpStatus})` : ''}; no report`;
 }
 
-/** One phrase for what a case found, for short lists. */
-export function caseResult(c: CaseSummary): { text: string; alarm: boolean } {
-  if (c.status === 'failed') return { text: failureText(c), alarm: false };
-  if (c.status === 'queued') return { text: 'in the queue', alarm: false };
-  if (c.status === 'running') return { text: 'being analysed', alarm: false };
-  if (c.enfDetected === false) return { text: 'no mains hum detected', alarm: false };
-  const claim = claimCell(c);
-  return {
-    text: [c.gridHz ? `${c.gridHz} Hz` : null, cutCell(c)].filter(Boolean).join(', '),
-    alarm: claim.against,
-  };
-}
-
 function startCell(c: CaseSummary): string | null {
   const at = c.brief?.recordingStartUtc;
   return at ? `${fmtDate(at)}, ${fmtTime(at)}` : null;
+}
+
+/**
+ * What a case found, in one line and the same words everywhere it is listed: claim verdicts
+ * first, red only on the part the hum contradicts, then grid, breaks and candidate start.
+ */
+export function CaseLine({ c }: { c: CaseSummary }) {
+  const sep = ' · ';
+  if (c.status === 'failed') return <>{failureText(c)}</>;
+  if (c.status === 'queued') return <>In the queue</>;
+  if (c.status === 'running') return <>Being analysed</>;
+  const parts = claimParts(c);
+  const start = startCell(c);
+  const rest: ReactNode[] =
+    c.enfDetected === false
+      ? ['No mains hum detected']
+      : [
+          c.gridHz ? `${c.gridHz}\u00a0Hz` : null,
+          cutCell(c),
+          start ? `Candidate start ${keepUnits(start)}` : null,
+        ].filter(Boolean);
+  return (
+    <>
+      {parts.length > 0 && (
+        <>
+          <ClaimWords parts={parts} sep={sep} />
+          {sep}
+        </>
+      )}
+      {rest.map((x, i) => (
+        <Fragment key={i}>
+          {i > 0 && sep}
+          {x}
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 /** The file a report is about, so reports with one title can be told apart. */
@@ -96,34 +121,17 @@ function fileOf(c: CaseSummary): string {
 }
 
 function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => void }) {
-  const claim = claimCell(c);
+  const parts = claimParts(c);
   const running = c.status === 'queued' || c.status === 'running';
   const start = startCell(c);
   const file = fileOf(c);
-  const said = running
-    ? caseResult(c).text
-    : c.status === 'failed'
-      ? failureText(c)
-      : [
-          c.enfDetected === false ? 'no mains hum detected' : cutCell(c),
-          c.gridHz ? `${c.gridHz} Hz` : null,
-          start,
-        ]
-          .filter(Boolean)
-          .join(' · ');
-  const line = keepUnits(`${said.charAt(0).toUpperCase()}${said.slice(1)}`);
   return (
-    <tr className="register__row">
+    <tr className="register__row" data-slug={c.slug}>
       <th scope="row" data-label="" className="register__title">
         <Link to={`/cases/${c.slug}`}>{c.title}</Link>
         {file && <span className="register__file">{file}</span>}
         <span className="register__line">
-          {c.claim && c.status === 'completed' && (
-            <>
-              <ClaimWords parts={claim.parts} />.{' '}
-            </>
-          )}
-          {line}
+          <CaseLine c={c} />
         </span>
       </th>
       {c.status === 'failed' ? (
@@ -137,34 +145,40 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
       ) : (
         <>
           <td className="register__cell">
-            {claim.parts.length ? (
-              <ClaimWords parts={claim.parts} />
+            {parts.length ? (
+              <ClaimWords parts={parts} sep="; " />
             ) : (
-              <span className="muted">{claim.text}</span>
+              <span className="muted">{cap(c.claim ? NOT_YET : NOT_CLAIMED)}</span>
             )}
           </td>
-          <td className="register__cell nowrap">
+          <td className="register__cell">
             {c.enfDetected === false ? (
-              <span className="muted">no hum detected</span>
+              <span className="muted">No hum detected</span>
             ) : c.gridHz ? (
-              `${c.gridHz} Hz`
+              `${c.gridHz}\u00a0Hz`
             ) : (
-              <span className="muted">cannot tell</span>
+              <span className="muted">Cannot tell</span>
             )}
           </td>
-          <td className="register__cell">{keepUnits(cutCell(c))}</td>
+          <td className="register__cell">
+            {c.brief && c.brief.editsStatus !== 'not_assessed' ? (
+              cutCell(c)
+            ) : (
+              <span className="muted">Cannot tell</span>
+            )}
+          </td>
           <td className="register__cell">
             {start ? (
               <>
                 <span className="nowrap">{start}</span> <span className="muted">(candidate)</span>
               </>
             ) : (
-              <span className="muted">cannot tell</span>
+              <span className="muted">Cannot tell</span>
             )}
           </td>
         </>
       )}
-      <td className="register__cell nowrap muted">{fmtTime(c.createdAt, false)}</td>
+      <td className="register__cell nowrap muted">{fmtTime(c.createdAt)}</td>
       <td className="register__forget no-print">
         <button
           type="button"
@@ -180,18 +194,42 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
 }
 
 export function CasesPage() {
+  useDocumentTitle('Cases');
   const slugs = useMySlugs();
   const list = useMyCases(slugs);
   const [removed, setRemoved] = useState<{ slug: string; title: string } | null>(null);
-  const items = (list.data?.items ?? []).filter((c) => c.slug !== removed?.slug);
+  const [said, setSaid] = useState('');
+  const [focusTo, setFocusTo] = useState<string | null>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const items = (list.data?.items ?? []).filter(
+    (c) => c.slug !== removed?.slug && slugs.includes(c.slug),
+  );
+
+  useEffect(() => {
+    if (!focusTo) return;
+    const el =
+      focusTo === '#undo'
+        ? undoRef.current
+        : document.querySelector<HTMLElement>(`[data-slug="${focusTo}"] a`);
+    if (el) {
+      el.focus();
+      setFocusTo(null);
+    }
+  }, [focusTo, list.data, removed]);
 
   const remove = (c: CaseSummary) => {
+    const at = items.findIndex((x) => x.slug === c.slug);
+    const next = items[at + 1] ?? items[at - 1];
     forgetCase(c.slug);
     setRemoved({ slug: c.slug, title: c.title });
+    setSaid(`Removed “${c.title}” from this list. The report itself still exists.`);
+    setFocusTo(next ? next.slug : '#undo');
   };
   const undo = () => {
     if (!removed) return;
     rememberCase(removed.slug);
+    setSaid(`Restored “${removed.title}”.`);
+    setFocusTo(removed.slug);
     setRemoved(null);
   };
 
@@ -206,20 +244,19 @@ export function CasesPage() {
 
   return (
     <div className="page page--wide">
-      <h1 className="title">Cases</h1>
+      <h1 className="title" tabIndex={-1}>
+        Cases
+      </h1>
       <p className="page__intro">
         Reports created or opened in this browser, newest first
-        {oneDay ? `, all received ${groups[0]!.day}` : ''}. Nothing is listed publicly: anyone with
-        a report&rsquo;s link can open it, and nobody can browse for it.
+        {oneDay ? `, all received ${groups[0]!.day}` : ''}.
       </p>
-      <p className="undo" role="status">
+      <p className="undo">
+        <span role="status">{said}</span>{' '}
         {removed && (
-          <>
-            Removed <q>{removed.title}</q> from this list. The report itself still exists.{' '}
-            <button type="button" className="linkbtn" onClick={undo}>
-              Undo
-            </button>
-          </>
+          <button type="button" className="linkbtn" onClick={undo} ref={undoRef}>
+            Undo
+          </button>
         )}
       </p>
       {slugs.length === 0 && !removed ? (
@@ -271,8 +308,9 @@ export function CasesPage() {
             </table>
           </div>
           <p className="footnote">
-            A candidate start is the best fit in the grid records this station holds. Only those
-            days were searched, so a match on another day is not ruled out.
+            A candidate start, and any time missing at a break, is the best fit among the days of
+            grid record searched for that case, which its report names. A match on another day is
+            not ruled out.
           </p>
         </>
       ) : null}

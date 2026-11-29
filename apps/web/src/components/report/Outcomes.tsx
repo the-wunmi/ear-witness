@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { api, describeError } from '../../api/client';
 import { queryKeys } from '../../api/queries';
-import { FAILURE, FAILURE_FALLBACK, NO_ENF, VISIBLE_STEPS } from '../../lib/copy';
+import { FAILURE, FAILURE_FALLBACK, failureNext, NO_ENF, VISIBLE_STEPS } from '../../lib/copy';
 import { fmtDb, fmtUtc, keepUnits } from '../../lib/format';
 import { rememberCase } from '../../lib/mine';
 import { thresholdsOf } from '../../lib/strength';
@@ -38,39 +38,43 @@ function retryState(d: CaseDetail, keepUrl: boolean): RetryState {
 /** No hum: the same frame as any report, with the outcome as the finding. */
 export function NoHumReport({ d }: { d: CaseDetail }) {
   const a = d.analysis!;
-  const reason = NO_ENF[a.enf.noEnfReason ?? 'no_hum'];
+  const why = a.enf.noEnfReason ?? 'no_hum';
+  const reason = NO_ENF[why];
   const t = thresholdsOf(a);
   return (
     <ReportFrame
       d={d}
       toc={[
-        { id: 'findings', label: 'Findings' },
+        { id: 'findings', label: 'Hum measured' },
         { id: 'next', label: 'What to try' },
         { id: 'method', label: 'Method and provenance' },
       ]}
       headline={`${reason.h1}.`}
       deck={keepUnits(
         `${
-          (a.enf.noEnfReason ?? 'no_hum') === 'no_hum'
-            ? `At both mains frequencies the hum stays under the ${fmtDb(t.gridMinCombinedSnrDb)} detection threshold. `
+          why === 'no_hum'
+            ? `At both mains frequencies the hum stays under the ${fmtDb(t.gridMinCombinedSnrDb)} bar. `
             : ''
         }Nothing about the grid, breaks or time can be read from it.`,
       )}
       ledger={<ClaimLedger d={d} />}
     >
       <FileLine d={d} />
-      <section id="findings" className="division division--first" aria-label="Findings">
+      <section id="findings" className="division division--first" aria-labelledby="findings-h">
+        <h2 id="findings-h" className="division__h">
+          Hum measured
+        </h2>
         <p className="outcome__body">{reason.body}</p>
-        <p className="table-caption">
-          Hum at either mains frequency, combined over its harmonics. A grid is called at{' '}
-          {fmtDb(t.gridMinCombinedSnrDb)} above the noise; both families fall short.
-        </p>
         <table className="table outcome__table">
+          <caption className="sr-only">Hum at either mains frequency, against its bar</caption>
           <thead>
             <tr>
               <th scope="col">Family</th>
               <th scope="col" className="num">
-                Above noise
+                Above noise, combined over its harmonics
+              </th>
+              <th scope="col" className="num">
+                Bar
               </th>
             </tr>
           </thead>
@@ -79,6 +83,7 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
               <tr key={c.nominalHz}>
                 <td className="num-text">{c.nominalHz} Hz</td>
                 <td className="num">{fmtDb(c.combinedSnrDb)}</td>
+                <td className="num">{fmtDb(t.gridMinCombinedSnrDb)}</td>
               </tr>
             ))}
           </tbody>
@@ -88,20 +93,14 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         <h2 id="next-h" className="division__h">
           What to try
         </h2>
-        <ul className="limits">
-          <li>
-            <b>The original file.</b> A copy that was re-encoded, compressed for messaging or
-            cleaned up for broadcast may have lost hum the original still has.
-          </li>
-          <li>
-            <b>A longer stretch.</b> Mains frequency drifts slowly; a few minutes of audio gives far
-            more to follow than a few seconds.
-          </li>
-          <li>
-            <b>Other evidence.</b> No hum is common outdoors and on battery recorders. Absence of
-            hum says nothing either way about whether the recording is genuine.
-          </li>
-        </ul>
+        <div className="prose">
+          <p>
+            Send the original file if you can find it: a copy that was re-encoded, compressed for
+            messaging or cleaned up for broadcast may have lost hum the original still has. A longer
+            stretch helps too, since mains frequency drifts slowly and a few minutes give far more
+            to follow than a few seconds.
+          </p>
+        </div>
       </section>
       <section id="method" className="division" aria-labelledby="method-h">
         <h2 id="method-h" className="division__h">
@@ -199,7 +198,7 @@ export function FailedReport({ d }: { d: CaseDetail }) {
     >
       <FileLine d={d} />
       <section id="findings" className="outcome" aria-label="What to do next">
-        <p>{why.next}</p>
+        <p>{failureNext(code, d.sourceUrl)}</p>
         {d.sourceUrl && (
           <p className="small">
             Link: <span className="mono">{d.sourceUrl}</span>

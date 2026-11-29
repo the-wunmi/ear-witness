@@ -11,7 +11,7 @@ import {
   segmentAlignSec,
   utcAtOffset,
 } from '@ear-witness/contracts';
-import { fmtDate } from './format';
+import { fmtDate, fmtUtc, plural } from './format';
 import { type Measure, thresholdsOf, timeMeasure } from './strength';
 
 /** A stretch of the recording placed on a grid record. */
@@ -176,6 +176,35 @@ export function searchedSpan(s: SearchedReference): string {
   const from = day(Date.parse(s.startUtc));
   const to = day(Date.parse(s.endUtc) - 1);
   return from === to ? from : `${from} to ${to}`;
+}
+
+function daysIn(s: SearchedReference): number {
+  return Math.max(1, Math.round((Date.parse(s.endUtc) - Date.parse(s.startUtc)) / 86_400_000));
+}
+
+/** After a date in a findings row: "the only day searched" or "among 92 days of record searched". */
+export function searchedBrief(d: CaseDetail, a: AnalyzeResult): string {
+  const s = a.match.searched;
+  if (d.claim?.time) return 'within the claimed window, the only time searched';
+  if (s.length === 1 && daysIn(s[0]!) === 1) return 'the only day searched';
+  return `among ${plural(
+    s.reduce((n, x) => n + daysIn(x), 0),
+    'day',
+  )} of record searched`;
+}
+
+/**
+ * Which records and days were searched, and why only those: the claimed window, or every day of
+ * record the station held when the case ran. A station that holds more now did not then.
+ */
+export function searchedFull(d: CaseDetail, a: AnalyzeResult): string | null {
+  const s = a.match.searched;
+  if (!s.length) return null;
+  const what = s.map((x) => `${searchedSpan(x)} of the ${x.area} record`).join(' and ');
+  const why = d.claim?.time
+    ? 'the claimed window'
+    : `every day of ${a.grid.nominalHz ?? 'mains'}\u00a0Hz record this station held when the case ran, ${fmtUtc(d.createdAt)}`;
+  return `Only ${what} was searched: ${why}.`;
 }
 
 export function offsetsTried(a: AnalyzeResult): number {

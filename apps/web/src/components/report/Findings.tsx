@@ -1,13 +1,17 @@
 import type { ClaimPart } from '@ear-witness/contracts';
 import type { ReactNode } from 'react';
-import { NOT_CLAIMED, NOT_YET, verdictPhrase } from '../../lib/copy';
+import { NOT_YET, verdictPhrase } from '../../lib/copy';
 import { keepUnits } from '../../lib/format';
-import { type Measure, NO_ERROR_RATE, standing } from '../../lib/strength';
+import type { Measure } from '../../lib/strength';
 import { Verdict } from './parts';
-import { QUESTIONS } from './ReportFrame';
 
 export type RowClaim =
-  ClaimPart | { notClaimed: ClaimPart['part'] } | { pending: ClaimPart['part'] } | null;
+  | ClaimPart
+  | { notClaimed: ClaimPart['part'] }
+  | { pending: ClaimPart['part'] }
+  /** A later row on a claim part whose verdict an earlier row already gave. */
+  | { follow: ClaimPart['part']; reason: string }
+  | null;
 
 export interface Row {
   id: string;
@@ -21,27 +25,29 @@ export interface Row {
   /** The evidence says something is wrong here: a break, missing or repeated audio, a contradiction. */
   alarm?: boolean;
   pending?: boolean;
+  /** Nothing was found to report: one plain line, not a display value. */
+  quiet?: boolean;
 }
-
-const SECTION_NO = new Map(QUESTIONS.map((q) => [q.id, q.no]));
-const sectionOf = (id: string) => (id === 'repeated' ? 'missing' : id);
 
 function ClaimCell({ c }: { c: RowClaim | undefined }) {
   if (!c) return null;
-  if ('notClaimed' in c)
-    return <span className="muted">{verdictPhrase(c.notClaimed, NOT_CLAIMED)}.</span>;
+  if ('notClaimed' in c) return <span className="sr-only">Not claimed</span>;
   if ('pending' in c) return <span className="muted">{verdictPhrase(c.pending, NOT_YET)}.</span>;
+  if ('follow' in c) return <span className="verdict__why">{keepUnits(c.reason)}</span>;
   return <Verdict p={c} />;
 }
 
 export function Findings({
   rows,
   withClaim,
+  numbers,
   caption = 'Findings',
   base = '',
 }: {
   rows: Row[];
   withClaim: boolean;
+  /** Section number of each row's evidence, by section id. */
+  numbers: ReadonlyMap<string, number>;
   caption?: string;
   /** Page the section links point at, when the table is shown away from its report. */
   base?: string;
@@ -58,35 +64,36 @@ export function Findings({
       </thead>
       <tbody>
         {rows.map((r) => {
-          const no = SECTION_NO.get(sectionOf(r.id));
-          const cls = [r.alarm && 'is-alarm', r.pending && 'is-pending'].filter(Boolean);
+          const section = r.id === 'repeated' ? 'missing' : r.id;
+          const no = r.quiet ? undefined : numbers.get(section);
+          const cls = [r.alarm && 'is-alarm', r.pending && 'is-pending', r.quiet && 'is-quiet'];
           return (
-            <tr key={r.id} className={cls.join(' ') || undefined}>
+            <tr key={r.id} className={cls.filter(Boolean).join(' ') || undefined}>
               <th scope="row" className="findings__q">
                 {r.q}
               </th>
               <td className="findings__finding" data-label="">
                 {r.alarm && <span className="sr-only">Flagged: </span>}
-                <span className="findings__value">{r.value}</span>
-                {r.sub && <span className="findings__sub">{r.sub}</span>}
-                {r.basis && (
-                  <span className="findings__basis">
-                    {typeof r.basis === 'string' ? keepUnits(r.basis) : r.basis}
+                {r.quiet ? (
+                  <span className="findings__quiet">
+                    <b>{r.value}.</b> {typeof r.basis === 'string' ? keepUnits(r.basis) : r.basis}
                   </span>
-                )}
-                {!r.pending && (r.measure || no !== undefined) && (
-                  <span className="findings__foot">
-                    {r.measure && <span>Strength: {standing(r.measure.ratio)}</span>}
-                    {no !== undefined && (
-                      <a
-                        className="findings__jump"
-                        href={`${base}#${sectionOf(r.id)}`}
-                        aria-label={`Section ${no}, ${r.q}`}
-                      >
-                        Details, §{no}
-                      </a>
+                ) : (
+                  <>
+                    <span className="findings__value">{r.value}</span>
+                    {r.sub && <span className="findings__sub">{r.sub}</span>}
+                    {r.basis && (
+                      <span className="findings__basis">
+                        {typeof r.basis === 'string' ? keepUnits(r.basis) : r.basis}
+                      </span>
                     )}
-                  </span>
+                  </>
+                )}
+                {!r.pending && no !== undefined && (
+                  <a className="findings__jump" href={`${base}#${section}`}>
+                    Details, §{no}
+                    <span className="sr-only">, {r.q}</span>
+                  </a>
                 )}
               </td>
               {withClaim && (
@@ -103,8 +110,8 @@ export function Findings({
 }
 
 /**
- * Every reading the findings rest on, beside the bar it had to pass, with z and r defined once.
- * The report's only statement that the bars are unvalidated is in the limits that follow.
+ * Every reading the findings rest on, beside the bar it had to pass and its margin in its own
+ * unit, with z and r defined once.
  */
 export function Readings({ rows }: { rows: Row[] }) {
   const measured = rows.filter((r) => r.measure && !r.pending);
@@ -124,7 +131,9 @@ export function Readings({ rows }: { rows: Row[] }) {
               <th scope="col" className="num">
                 Bar
               </th>
-              <th scope="col">Strength</th>
+              <th scope="col" className="num">
+                Margin over bar
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -139,7 +148,7 @@ export function Readings({ rows }: { rows: Row[] }) {
                   <td>{x.label}</td>
                   <td className="num">{keepUnits(x.value)}</td>
                   <td className="num">{keepUnits(x.needs)}</td>
-                  <td>{standing(x.ratio)}</td>
+                  <td className="num">{keepUnits(x.margin)}</td>
                 </tr>
               )),
             )}
@@ -149,37 +158,11 @@ export function Readings({ rows }: { rows: Row[] }) {
       <p className="footnote">
         <b>z</b> counts how far a value stands out from the ordinary, in robust standard deviations.{' '}
         <b>r</b> is the correlation of the recording with the grid record, 1.000 when they move
-        identically. A finding&rsquo;s strength is its weakest reading.{' '}
+        identically. The margin is the measured value minus its bar, in the reading&rsquo;s own
+        unit; margins in different units do not compare.{' '}
         <a href="/method#bars">How the bars are set</a>
       </p>
     </details>
-  );
-}
-
-/** The four limits an examiner states beside the opinion, not after it. */
-export function LimitsBrief({ searched, area }: { searched: string | null; area: string | null }) {
-  return (
-    <aside className="brief-limits" aria-labelledby="brief-limits-h">
-      <h2 id="brief-limits-h" className="brief-limits__h">
-        Limits of this opinion
-      </h2>
-      <ul>
-        <li>
-          {searched
-            ? `Only ${searched} of the ${area ?? 'grid'} record was searched, so a time is a candidate.`
-            : 'No grid record was searched, so nothing here says when it was recorded.'}
-        </li>
-        <li>{NO_ERROR_RATE}</li>
-        <li>
-          Speed and clock drift were not checked; each &plusmn; covers the grid record&rsquo;s
-          resolution only.
-        </li>
-        <li>The hum may come from playback or nearby equipment rather than the scene.</li>
-      </ul>
-      <p className="small">
-        <a href="#limits">All limits</a>
-      </p>
-    </aside>
   );
 }
 

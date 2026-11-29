@@ -90,9 +90,8 @@ export function YAxis({
 
 /**
  * A figure the reader can step through: a slider over the x domain, driven by pointer, touch and
- * keys (arrows one step, Page Up/Down a big step, Home/End the ends). The summary line above it
- * never changes, so nothing moves when the reader starts pointing; the value at the cursor is
- * drawn in the plot, beside the cursor.
+ * keys (arrows one step, Page Up/Down a big step, Home/End the ends). The value at the cursor is
+ * drawn in the plot, beside the cursor, so nothing outside it moves when the reader points.
  */
 export function Scrubber({
   label,
@@ -103,7 +102,6 @@ export function Scrubber({
   value,
   onChange,
   valueText,
-  summary,
   pxToValue,
   children,
 }: {
@@ -115,7 +113,6 @@ export function Scrubber({
   value: number | null;
   onChange: (v: number | null) => void;
   valueText: string;
-  summary: ReactNode;
   pxToValue: (px: number) => number;
   children: ReactNode;
 }) {
@@ -144,7 +141,6 @@ export function Scrubber({
   };
   return (
     <div className="plot">
-      <p className="readout">{summary}</p>
       <span id={help} className="sr-only">
         Arrow keys move one second, Page Up and Page Down one minute, Home and End to the ends.
       </span>

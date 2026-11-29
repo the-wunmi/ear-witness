@@ -191,13 +191,7 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
   const claimOf = (id: string) => {
     if (!entered) return undefined;
     const part: ClaimPart['part'] | null =
-      id === 'grid'
-        ? 'place'
-        : id === 'cut' || id === 'missing'
-          ? 'unedited'
-          : id === 'when'
-            ? 'time'
-            : null;
+      id === 'grid' ? 'place' : id === 'cut' ? 'unedited' : id === 'when' ? 'time' : null;
     if (!part) return undefined;
     const asked =
       part === 'place'
@@ -210,7 +204,7 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
   return (
     <ReportFrame
       d={d}
-      toc={reportToc(false, false)}
+      toc={reportToc(false)}
       actions={false}
       headline={d.status === 'queued' ? 'Waiting in the queue.' : 'Being analysed.'}
       ledger={<ClaimLedger d={d} />}
@@ -223,9 +217,13 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
           <b>Fig. 1.</b> The hum&rsquo;s frequency through the recording.
         </figcaption>
       </figure>
-      <section id="findings" className="division division--first" aria-label="Findings">
+      <section id="findings" className="division division--first" aria-labelledby="findings-h">
+        <h2 id="findings-h" className="division__h">
+          Findings
+        </h2>
         <Findings
           caption="Findings, still being worked out"
+          numbers={new Map()}
           withClaim={entered}
           rows={QUESTIONS.map((q) => pendingRow(q.id, q.label, claimOf(q.id)))}
         />

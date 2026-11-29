@@ -29,18 +29,19 @@ export function Mark() {
 export function Layout() {
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
-  const first = useRef(true);
+  const shown = useRef<string | null>(null);
   const config = useConfig();
   const refs = useReferences();
   const held = (refs.data?.sources ?? []).filter((x) => x.days > 0);
 
   useEffect(() => {
+    const before = shown.current;
+    shown.current = pathname;
+    if (before === pathname) return;
     window.scrollTo(0, 0);
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    main.current?.focus({ preventScroll: true });
+    if (before === null) return;
+    const h1 = main.current?.querySelector<HTMLElement>('h1');
+    (h1 ?? main.current)?.focus({ preventScroll: true });
   }, [pathname]);
 
   return (
@@ -82,7 +83,7 @@ export function Layout() {
                   })
                   .join('; ')}. `
               : 'No grid record held yet. ')}
-          <Link to="/method">Method and sources</Link>
+          {pathname !== '/method' && <Link to="/method">Method and sources</Link>}
         </p>
       </footer>
     </>

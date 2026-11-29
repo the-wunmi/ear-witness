@@ -9,8 +9,8 @@ import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } fr
 import { useLocation, useNavigate } from 'react-router';
 import { api, describeError, uploadCase } from '../api/client';
 import { queryKeys, useReferences } from '../api/queries';
-import { fmtBytes, fmtDuration, fmtSpan, utcInputToIso } from '../lib/format';
-import { daysHeld } from '../lib/sources';
+import { fmtBytes, fmtDuration, fmtSpan, tidyUtcInput, utcInputToIso } from '../lib/format';
+import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 import { rememberCase } from '../lib/mine';
 import type { RetryState } from './report/Outcomes';
 
@@ -70,6 +70,27 @@ function timeError(from: string, to: string): TimeError {
   return null;
 }
 
+/** The error for one time field, beside it, so it describes only the field it is about. */
+function TimeFieldError({
+  id,
+  error,
+  field,
+}: {
+  id: string;
+  error: TimeError;
+  field: 'from' | 'to';
+}) {
+  return (
+    <span id={id} className="hint hint__error" aria-live="polite">
+      {error?.field === field && (
+        <>
+          <b>Check the {field === 'from' ? 'From' : 'To'} time.</b> {error.text}
+        </>
+      )}
+    </span>
+  );
+}
+
 const coarse = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
@@ -89,6 +110,8 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     from: `${id}-from`,
     to: `${id}-to`,
     when: `${id}-when`,
+    fromError: `${id}-from-error`,
+    toError: `${id}-to-error`,
     grid: `${id}-grid`,
     error: `${id}-error`,
   };
@@ -233,7 +256,11 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   );
   const coverage = refs.data
     ? held.length
-      ? `Grid records held: ${held.map((x) => `${x.area}, ${daysHeld(x)}${x.days === 1 ? ' only' : ''}`).join('; ')}.`
+      ? `Grid records held: ${held.map((x) => `${x.area}, ${daysHeld(x)}${x.days === 1 ? ' only' : ''}`).join('; ')}. Without a window, all of these are searched. Operators publish ${
+          held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
+            ? GRID_PUBLISHERS[held[0]!.source]!.lag
+            : 'weeks after the month ends'
+        }, so recent recordings cannot be timed yet.`
       : 'No grid record is held yet, so no time can be checked.'
     : '';
   const outside = (() => {
@@ -355,7 +382,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
       </div>
 
       <details className="claim" open={claimOpen || undefined} ref={claimRef}>
-        <summary>Add what it is claimed to be</summary>
+        <summary>Add a claim to check: place, unedited, time window</summary>
         <fieldset disabled={busy}>
           <legend className="sr-only">What the recording is claimed to be</legend>
           <p className="hint">Each part you enter is checked against the hum.</p>
@@ -411,15 +438,20 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 inputMode="numeric"
                 autoComplete="off"
                 placeholder="YYYY-MM-DD HH:MM"
-                aria-describedby={ids.when}
+                aria-describedby={`${ids.when} ${ids.fromError}`}
                 aria-invalid={fieldInvalid('from')}
                 value={from}
                 onChange={(e) => {
                   setFrom(e.target.value);
                   if (timeShown) setTimeShown(timeError(e.target.value, to));
                 }}
-                onBlur={() => to.trim() && setTimeShown(timeError(from, to))}
+                onBlur={() => {
+                  const v = tidyUtcInput(from);
+                  setFrom(v);
+                  if (to.trim()) setTimeShown(timeError(v, to));
+                }}
               />
+              <TimeFieldError id={ids.fromError} error={timeShown} field="from" />
             </div>
             <div>
               <label htmlFor={ids.to} className="label">
@@ -431,23 +463,23 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 inputMode="numeric"
                 autoComplete="off"
                 placeholder="YYYY-MM-DD HH:MM"
-                aria-describedby={ids.when}
+                aria-describedby={`${ids.when} ${ids.toError}`}
                 aria-invalid={fieldInvalid('to')}
                 value={to}
                 onChange={(e) => {
                   setTo(e.target.value);
                   if (timeShown) setTimeShown(timeError(from, e.target.value));
                 }}
-                onBlur={() => setTimeShown(timeError(from, to))}
+                onBlur={() => {
+                  const v = tidyUtcInput(to);
+                  setTo(v);
+                  setTimeShown(timeError(from, v));
+                }}
               />
+              <TimeFieldError id={ids.toError} error={timeShown} field="to" />
             </div>
-            <p className="hint span" id={ids.when} aria-live="polite">
-              {timeShown ? (
-                <span className="hint__error">
-                  <b>Check the {timeShown.field === 'from' ? 'From' : 'To'} time.</b>{' '}
-                  {timeShown.text}
-                </span>
-              ) : preview ? (
+            <p className="hint span" id={ids.when}>
+              {preview ? (
                 outside ? (
                   <>
                     Read as {preview}. <b>No grid record is held for that window</b>, so the time
@@ -457,7 +489,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                   `Read as ${preview}. Only this window is searched for a time match.`
                 )
               ) : (
-                'Both ends as year-month-day hour:minute in UTC, not your local time. Only this window is then searched.'
+                'Both ends as year-month-day hour:minute in UTC, not your local time, or as 12 digits (202610151320). Only this window is then searched.'
               )}{' '}
               {coverage}
             </p>

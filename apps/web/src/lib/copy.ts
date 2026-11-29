@@ -44,11 +44,11 @@ export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done:
 export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
   no_hum: {
     h1: 'No mains hum detected',
-    body: 'Neither 50 Hz nor 60 Hz, nor their harmonics, rises far enough above the background noise to be detected. This is common for outdoor, battery-powered or heavily processed audio, and hum can also be filtered out on purpose. Either way it is not evidence of fakery.',
+    body: 'Outdoor, battery-powered and heavily processed recordings often carry no hum, so its absence alone does not show the recording was altered. Hum can also be removed on purpose; this version does not test for that.',
   },
   low_snr: {
     h1: 'The hum is too faint to trace',
-    body: 'There is some energy at mains frequency, but in too few seconds to follow it. The recording cannot be checked for cuts or timed. Faint hum is common and is not evidence of fakery.',
+    body: 'There is some energy at mains frequency, but in too few seconds to follow it. The recording cannot be checked for cuts or timed. Faint hum is common and alone does not show the recording was altered.',
   },
   too_short: {
     h1: 'Too short to trace the hum',
@@ -78,7 +78,7 @@ export const MATCH_REASON: Record<MatchReason, string> = {
 export const FAILURE: Record<string, { what: string; next: string }> = {
   unsupported_url: {
     what: 'The link does not point to an audio or video file.',
-    next: 'Open the post, download the recording, and upload the file instead.',
+    next: 'The link did not return audio; upload the file instead.',
   },
   no_audio: {
     what: 'The file has no audio track.',
@@ -122,6 +122,23 @@ export const FAILURE: Record<string, { what: string; next: string }> = {
   },
 };
 
+/** Hosts whose links are posts around a recording, not the recording itself. */
+const POST_HOSTS =
+  /(^|\.)(x\.com|twitter\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|youtube\.com|youtu\.be|t\.me|threads\.net|reddit\.com|vimeo\.com)$/;
+
+/** The remedy for a failure, worded for the kind of link that failed. */
+export function failureNext(code: string, url: string | null): string {
+  let host = '';
+  try {
+    host = new URL(url ?? '').hostname;
+  } catch {
+    host = '';
+  }
+  if (POST_HOSTS.test(host) && (code === 'unsupported_url' || code === 'apify_no_media'))
+    return 'Open the post, download the recording from it, and upload the file instead.';
+  return (FAILURE[code] ?? FAILURE_FALLBACK).next;
+}
+
 export const FAILURE_FALLBACK = {
   what: 'Ear Witness could not finish this case.',
   next: 'Start a new case with the same recording. If it fails again, try another copy of the file.',
@@ -140,7 +157,7 @@ export function plateCaption(kind: string, tracked: boolean, detected: boolean):
     if (!tracked)
       return 'Long-window spectrum of 40 to 260 Hz with the 50 Hz and 60 Hz harmonic positions marked.';
     return detected
-      ? 'Traced frequency with its ±1σ band and cut markers, above the signal-to-noise ratio of each frame.'
+      ? 'Traced frequency with a band of one standard deviation and cut markers, above the signal-to-noise ratio of each frame.'
       : 'Signal-to-noise ratio of each frame against the tracking threshold; no frequency was traced.';
   }
   return 'Recording against the best whole-recording alignment in the grid record, on a UTC axis.';
