@@ -5,10 +5,12 @@ import {
   claimPlace,
   type EngineThresholds,
   type GridResult,
+  shortPlaceName,
+  windowText,
 } from '@ear-witness/contracts';
 import { niceTicks } from '../../lib/chart';
 import { NOT_ASSESSED, NOT_YET, PART_LABEL, VERDICT_WORD, verdictPhrase } from '../../lib/copy';
-import { fmtDb, fmtNum, fmtSpan, keepUnits } from '../../lib/format';
+import { fmtDb, fmtNum, keepUnits } from '../../lib/format';
 import { claimsSoFar } from '../../lib/report';
 import { gridMargin } from '../../lib/strength';
 
@@ -28,16 +30,16 @@ export function ClaimLedger({ d }: { d: CaseDetail }) {
   if (!claimEntered(c)) return <p className="ledger ledger--none">No claim was entered.</p>;
   const place = claimPlace(c.place);
   const asEntered = [
-    place ? `recorded in ${place.name}` : null,
+    place ? `recorded in ${shortPlaceName(place)}` : null,
     c.unedited ? 'one unedited recording' : null,
-    c.time ? `made between ${fmtSpan(c.time.from, c.time.to)}` : null,
+    c.time ? `made between ${windowText(c.time.from, c.time.to)}` : null,
   ].filter(Boolean);
   const { parts, pending } = claimsSoFar(d);
   const order: Array<ClaimPart['part']> = ['place', 'unedited', 'time'];
   return (
     <div className="ledger">
       <p className="ledger__claim">
-        Claimed: <q>{asEntered.join('; ')}</q>
+        Claimed: <q>{asEntered.join(', ')}</q>
       </p>
       <ul className="ledger__parts" aria-label="Claim checked against the hum">
         {order.map((part) => {
@@ -69,7 +71,7 @@ const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
 
 /**
  * Fig. 2: every harmonic of both families on one shared axis, so a 50 Hz bar and a 60 Hz bar can
- * be compared by eye. Combined levels sit on the same axis, with the bar a grid is called from.
+ * be compared by eye. Combined levels sit on the same axis, with the threshold a grid is named from.
  */
 export function HarmonicFigure({ g, t, id }: { g: GridResult; t: EngineThresholds; id: string }) {
   const values = g.candidates.flatMap((c) => [c.combinedSnrDb, ...c.harmonics.map((h) => h.snrDb)]);
@@ -118,12 +120,12 @@ export function HarmonicFigure({ g, t, id }: { g: GridResult; t: EngineThreshold
     <figure className="figure" id={id}>
       <table className="hbars">
         <caption className="sr-only">
-          Hum above the noise at each harmonic of 50 Hz and 60 Hz, and combined per family
+          Hum above background noise at each multiple of 50 Hz and 60 Hz, and combined for each
         </caption>
         <thead className="sr-only">
           <tr>
             <th scope="col">Peak</th>
-            <th scope="col">Above noise</th>
+            <th scope="col">Above background noise</th>
           </tr>
         </thead>
         <tbody>
@@ -160,16 +162,18 @@ export function HarmonicFigure({ g, t, id }: { g: GridResult; t: EngineThreshold
                     {fmtNum(v, 0)}
                   </span>
                 ))}
-                <span className="hbars__unit">dB above noise</span>
+                <span className="hbars__unit">dB above background noise</span>
               </span>
             </td>
           </tr>
         </tfoot>
       </table>
       <figcaption className="caption">
-        <b>Fig. 2.</b> Each peak&rsquo;s height above the noise beside it, from one spectrum of the
-        whole recording. A grid is called from {fmtDb(t.gridMinCombinedSnrDb)} combined (dashed),
-        with a {fmtDb(t.gridMinMarginDb)} lead over the other family.
+        <b>Fig. 2.</b> How strong the hum is at 50&nbsp;Hz and its multiples (harmonics), against
+        60&nbsp;Hz and its multiples.{' '}
+        {g.requested === 'auto'
+          ? `Ear Witness names a grid only when one side reaches ${fmtDb(t.gridMinCombinedSnrDb)} above background noise, combined (dashed line), and beats the other by ${fmtDb(t.gridMinMarginDb)}.`
+          : `The grid was set by hand to ${g.requested}\u00a0Hz, so this test was not used; the bars show what the recording holds at each.`}
       </figcaption>
     </figure>
   );
@@ -178,7 +182,9 @@ export function HarmonicFigure({ g, t, id }: { g: GridResult; t: EngineThreshold
 export function gridBasis(g: GridResult, t: EngineThresholds): string {
   const { loser } = gridMargin(g);
   const other = g.nominalHz === 60 ? 50 : 60;
+  if (g.requested !== 'auto')
+    return `You set the grid to ${g.nominalHz} Hz, so the test of 50 against 60 Hz was skipped (Fig.\u00a02).`;
   return loser < t.gridMinCombinedSnrDb
-    ? `Clear ${g.nominalHz} Hz hum at its harmonics and none at ${other} Hz (Fig.\u00a02).`
-    : `${g.nominalHz} Hz hum is clear and ${other} Hz hum is weaker (Fig.\u00a02).`;
+    ? `Clear ${g.nominalHz} Hz hum; any ${other} Hz hum is too weak to count (Fig.\u00a02).`
+    : `Clear ${g.nominalHz} Hz hum, stronger than the ${other} Hz hum (Fig.\u00a02).`;
 }

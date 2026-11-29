@@ -218,7 +218,7 @@ export class PipelineService implements OnModuleInit {
       if (!this.apify.enabled) {
         throw new AppError(
           'unsupported_url',
-          `This link is a web page (${result.contentType ?? 'unknown type'}), not a media file. Paste a direct audio/video link, upload the file, or enable the Apify connector for social and video sites.`,
+          `This link opens a web page (${result.contentType ?? 'unknown type'}), not an audio or video file. Download the recording and upload it, or paste a direct link to the file.`,
           422,
         );
       }

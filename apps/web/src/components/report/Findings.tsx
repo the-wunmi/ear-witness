@@ -110,15 +110,15 @@ export function Findings({
 }
 
 /**
- * Every reading the findings rest on, beside the bar it had to pass and its margin in its own
- * unit, with z and r defined once.
+ * Every reading the findings rest on, beside the threshold it had to clear and its margin in its
+ * own unit, with z and r defined once.
  */
 export function Readings({ rows }: { rows: Row[] }) {
   const measured = rows.filter((r) => r.measure && !r.pending);
   if (!measured.length) return null;
   return (
     <details className="disclose readings">
-      <summary>Readings behind each finding, against the bar each had to pass</summary>
+      <summary>The measurements behind each finding, and the threshold each had to clear</summary>
       <div className="scroller" role="region" aria-label="Readings" tabIndex={0}>
         <table className="table table--dense readings__table">
           <thead>
@@ -129,10 +129,10 @@ export function Readings({ rows }: { rows: Row[] }) {
                 Measured
               </th>
               <th scope="col" className="num">
-                Bar
+                Threshold
               </th>
               <th scope="col" className="num">
-                Margin over bar
+                Cleared by
               </th>
             </tr>
           </thead>
@@ -156,11 +156,13 @@ export function Readings({ rows }: { rows: Row[] }) {
         </table>
       </div>
       <p className="footnote">
-        <b>z</b> counts how far a value stands out from the ordinary, in robust standard deviations.{' '}
-        <b>r</b> is the correlation of the recording with the grid record, 1.000 when they move
-        identically. The margin is the measured value minus its bar, in the reading&rsquo;s own
-        unit; margins in different units do not compare.{' '}
-        <a href="/method#bars">How the bars are set</a>
+        <b>z</b> is a score for how unusual a value is compared with the rest: 0 is ordinary, and
+        higher means it stands further apart. <b>r</b> says how closely the recording tracks the
+        grid record, from 0 to 1, where 1 means they move identically. &ldquo;Cleared by&rdquo; is
+        the measured value minus its threshold, in the reading&rsquo;s own unit, so figures in
+        different units do not compare. A &plusmn; on a time or gap allows only for the grid
+        record&rsquo;s step size, not for a recorder running fast or slow.{' '}
+        <a href="/method#bars">How the thresholds are set</a>
       </p>
     </details>
   );

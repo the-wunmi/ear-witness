@@ -7,8 +7,8 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { NOT_CLAIMED, NOT_YET, VERDICT_WORD, verdictPhrase, VISIBLE_STEPS } from '../lib/copy';
 import {
   fmtDate,
+  fmtClock,
   fmtDuration,
-  fmtIn,
   fmtLength,
   fmtTime,
   fmtUtc,
@@ -25,7 +25,7 @@ function claimParts(c: CaseSummary): ClaimPart[] {
   return checkClaim(c.claim, c.gridHz, c.enfDetected, c.brief);
 }
 
-/** Each part in the report's own words, red only where the hum is not consistent with it. */
+/** Each part in the report's own words, red only where it does not fit the hum. */
 function ClaimWords({ parts, sep }: { parts: ClaimPart[]; sep: string }) {
   return (
     <>
@@ -42,8 +42,8 @@ function ClaimWords({ parts, sep }: { parts: ClaimPart[]; sep: string }) {
 }
 
 /**
- * "Break 7:00 in; 2 min missing (candidate)". The gap rests on a placement in the grid record, so
- * it carries the same qualifier as the start time.
+ * "Break at 7:00; about 2 min missing". The gap rests on a match in the grid record, so it is
+ * "about", and the footnote says it is a best fit like the start time.
  */
 export function cutCell(c: CaseSummary): string {
   const b = c.brief;
@@ -51,13 +51,13 @@ export function cutCell(c: CaseSummary): string {
   if (!b.cutsSec.length) return 'No break found';
   const t = shiftTotals(b.shiftsSec);
   const parts = [
-    b.cutsSec.length === 1 ? `Break ${fmtIn(b.cutsSec[0]!)}` : `${b.cutsSec.length} breaks`,
+    b.cutsSec.length === 1 ? `Break at ${fmtClock(b.cutsSec[0]!)}` : `${b.cutsSec.length} breaks`,
   ];
-  if (t.missingJoints === 1) parts.push(`${fmtLength(t.missingSec)} missing`);
+  if (t.missingJoints === 1) parts.push(`about ${fmtLength(t.missingSec)} missing`);
   else if (t.missingJoints > 1)
-    parts.push(`${fmtLength(t.missingSec)} missing in ${t.missingJoints} gaps`);
-  if (t.backJoints) parts.push(plural(t.backJoints, 'jump back', 'jumps back'));
-  return keepUnits(`${parts.join('; ')}${parts.length > 1 ? ' (candidate)' : ''}`);
+    parts.push(`about ${fmtLength(t.missingSec)} missing in ${t.missingJoints} gaps`);
+  if (t.backJoints) parts.push(`${plural(t.backJoints, 'part', 'parts')} out of place in time`);
+  return keepUnits(parts.join('; '));
 }
 
 /** Why a case has no report, named by the step and status it stopped at. */
@@ -78,7 +78,7 @@ function startCell(c: CaseSummary): string | null {
 
 /**
  * What a case found, in one line and the same words everywhere it is listed: claim verdicts
- * first, red only on the part the hum contradicts, then grid, breaks and candidate start.
+ * first, red only on the part that does not fit, then grid, breaks and best-fit start.
  */
 export function CaseLine({ c }: { c: CaseSummary }) {
   const sep = ' · ';
@@ -91,9 +91,9 @@ export function CaseLine({ c }: { c: CaseSummary }) {
     c.enfDetected === false
       ? ['No mains hum detected']
       : [
-          c.gridHz ? `${c.gridHz}\u00a0Hz` : null,
+          c.gridHz ? `${c.gridHz}\u00a0Hz grid` : null,
           cutCell(c),
-          start ? `Candidate start ${keepUnits(start)}` : null,
+          start ? `Best-fit start ${keepUnits(start)}` : null,
         ].filter(Boolean);
   return (
     <>
@@ -169,9 +169,7 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
           </td>
           <td className="register__cell">
             {start ? (
-              <>
-                <span className="nowrap">{start}</span> <span className="muted">(candidate)</span>
-              </>
+              <span className="nowrap">{start}</span>
             ) : (
               <span className="muted">Cannot tell</span>
             )}
@@ -279,7 +277,7 @@ export function CasesPage() {
                   <th scope="col">Claim</th>
                   <th scope="col">Grid</th>
                   <th scope="col">Breaks in the hum</th>
-                  <th scope="col">Candidate start</th>
+                  <th scope="col">Best-fit start</th>
                   <th scope="col" className="nowrap">
                     Received
                   </th>
@@ -308,9 +306,8 @@ export function CasesPage() {
             </table>
           </div>
           <p className="footnote">
-            A candidate start, and any time missing at a break, is the best fit among the days of
-            grid record searched for that case, which its report names. A match on another day is
-            not ruled out.
+            Start times and missing time are best fits within the days searched for each case. Each
+            report says which days were searched. Another day could fit too.
           </p>
         </>
       ) : null}

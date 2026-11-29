@@ -3,7 +3,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router';
 import { api, describeError } from '../../api/client';
 import { queryKeys } from '../../api/queries';
-import { FAILURE, FAILURE_FALLBACK, failureNext, NO_ENF, VISIBLE_STEPS } from '../../lib/copy';
+import {
+  FAILURE,
+  FAILURE_FALLBACK,
+  failureNext,
+  NO_ENF,
+  NO_ENF_BOTH,
+  VISIBLE_STEPS,
+} from '../../lib/copy';
 import { fmtDb, fmtUtc, keepUnits } from '../../lib/format';
 import { rememberCase } from '../../lib/mine';
 import { thresholdsOf } from '../../lib/strength';
@@ -41,6 +48,11 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
   const why = a.enf.noEnfReason ?? 'no_hum';
   const reason = NO_ENF[why];
   const t = thresholdsOf(a);
+  const both =
+    why === 'not_mains_like' &&
+    a.grid.nominalHz === null &&
+    a.grid.candidates.every((c) => c.combinedSnrDb >= t.gridMinCombinedSnrDb);
+  const body = both ? NO_ENF_BOTH : reason.body;
   return (
     <ReportFrame
       d={d}
@@ -51,11 +63,9 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
       ]}
       headline={`${reason.h1}.`}
       deck={keepUnits(
-        `${
-          why === 'no_hum'
-            ? `At both mains frequencies the hum stays under the ${fmtDb(t.gridMinCombinedSnrDb)} bar. `
-            : ''
-        }Nothing about the grid, breaks or time can be read from it.`,
+        why === 'no_hum'
+          ? `Neither 50 Hz nor 60 Hz hum reaches the ${fmtDb(t.gridMinCombinedSnrDb)} above background noise needed to measure it, so the grid, cuts and time cannot be checked. On its own, no hum is not a sign that the recording was altered.`
+          : 'Nothing about the grid, cuts or time can be read from this recording.',
       )}
       ledger={<ClaimLedger d={d} />}
     >
@@ -64,17 +74,19 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         <h2 id="findings-h" className="division__h">
           Hum measured
         </h2>
-        <p className="outcome__body">{reason.body}</p>
+        <p className="outcome__body">{body}</p>
         <table className="table outcome__table">
-          <caption className="sr-only">Hum at either mains frequency, against its bar</caption>
+          <caption className="sr-only">
+            Hum at either mains frequency, against the level needed to measure it
+          </caption>
           <thead>
             <tr>
-              <th scope="col">Family</th>
+              <th scope="col">Hum</th>
               <th scope="col" className="num">
-                Above noise, combined over its harmonics
+                Above background noise
               </th>
               <th scope="col" className="num">
-                Bar
+                Needed
               </th>
             </tr>
           </thead>
@@ -95,10 +107,10 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         </h2>
         <div className="prose">
           <p>
-            Send the original file if you can find it: a copy that was re-encoded, compressed for
+            Send the original file if you can find it. A copy that was re-encoded, compressed for
             messaging or cleaned up for broadcast may have lost hum the original still has. A longer
-            stretch helps too, since mains frequency drifts slowly and a few minutes give far more
-            to follow than a few seconds.
+            recording helps too: mains frequency drifts slowly, so a few minutes give far more to
+            follow than a few seconds.
           </p>
         </div>
       </section>
@@ -111,7 +123,7 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
           <dt>Search</dt>
           <dd>
             Harmonics {a.params.harmonics.join(', ')} of 50 Hz and of 60 Hz, each peak measured
-            against the noise beside it and combined per family.
+            against the noise beside it, then combined for each frequency.
           </dd>
           <dt>Files</dt>
           <dd>
@@ -254,9 +266,10 @@ export function FailedReport({ d }: { d: CaseDetail }) {
             </dd>
             <dt>Error</dt>
             <dd>
-              <span className="mono">{code || 'unknown'}</span> at the {failedStep ?? 'unknown'}{' '}
-              step
-              {d.error?.message ? `: ${d.error.message}` : ''}. {fmtUtc(d.updatedAt)}.
+              {statusText ??
+                (d.error?.message ? `${d.error.message.replace(/\.$/, '')}.` : 'No message.')}{' '}
+              Code <span className="mono">{code || 'unknown'}</span>; stopped at:{' '}
+              {failedWord.toLowerCase()}. {fmtUtc(d.updatedAt)}.
             </dd>
           </dl>
         </details>

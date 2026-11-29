@@ -10,7 +10,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { api, describeError, uploadCase } from '../api/client';
 import { queryKeys, useReferences } from '../api/queries';
 import { fmtBytes, fmtDuration, fmtSpan, tidyUtcInput, utcInputToIso } from '../lib/format';
-import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
+import { GRID_PUBLISHERS, spanHeld } from '../lib/sources';
 import { rememberCase } from '../lib/mine';
 import type { RetryState } from './report/Outcomes';
 
@@ -113,6 +113,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     fromError: `${id}-from-error`,
     toError: `${id}-to-error`,
     grid: `${id}-grid`,
+    gridNote: `${id}-grid-note`,
     error: `${id}-error`,
   };
 
@@ -187,11 +188,13 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     if (!file) {
       if (!link.trim())
         return {
-          lead: 'Nothing to analyse.',
+          lead: 'Nothing to check.',
           text: 'Paste a link to a recording, or choose a file.',
         };
       if (!isHttpUrl(link))
         return { lead: 'Cannot use this link.', text: 'It must start with http:// or https://.' };
+    } else if (file.size === 0) {
+      return { lead: 'Cannot use this file.', text: 'It is empty. Choose the recording again.' };
     } else if (maxBytes && file.size > maxBytes) {
       return {
         lead: 'Cannot use this file.',
@@ -256,12 +259,12 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   );
   const coverage = refs.data
     ? held.length
-      ? `Grid records held: ${held.map((x) => `${x.area}, ${daysHeld(x)}${x.days === 1 ? ' only' : ''}`).join('; ')}. Without a window, all of these are searched. Operators publish ${
+      ? `Ear Witness can time recordings made on these grids and dates: ${held.map((x) => `${x.area}, ${spanHeld(x)}`).join('; ')}. Without a window, all of these are searched. Grid operators publish ${
           held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
             ? GRID_PUBLISHERS[held[0]!.source]!.lag
-            : 'weeks after the month ends'
-        }, so recent recordings cannot be timed yet.`
-      : 'No grid record is held yet, so no time can be checked.'
+            : 'weeks after each month ends'
+        }, so very recent recordings cannot be timed yet.`
+      : 'Ear Witness holds no grid record yet, so no time can be checked.'
     : '';
   const outside = (() => {
     if (!preview || !refs.data) return false;
@@ -377,15 +380,15 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
           disabled={busy}
         />
         <p className="hint" id={ids.titleNote}>
-          Shown on the report as you give it, marked as yours; the hum does not check it.
+          Appears on the report exactly as you write it. Nothing checks it.
         </p>
       </div>
 
       <details className="claim" open={claimOpen || undefined} ref={claimRef}>
-        <summary>Add a claim to check: place, unedited, time window</summary>
+        <summary>Add what the recording is said to be: where, when, whether unedited</summary>
         <fieldset disabled={busy}>
           <legend className="sr-only">What the recording is claimed to be</legend>
-          <p className="hint">Each part you enter is checked against the hum.</p>
+          <p className="hint">Ear Witness checks each part you fill in against the hum.</p>
           <div className="claim__grid">
             <div>
               <label htmlFor={ids.place} className="label">
@@ -407,18 +410,23 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
             </div>
             <div>
               <label htmlFor={ids.grid} className="label">
-                Grid frequency
+                Power grid frequency
               </label>
               <select
                 id={ids.grid}
                 className="input select"
                 value={grid}
+                aria-describedby={ids.gridNote}
                 onChange={(e) => setGrid(e.target.value as GridRequest)}
               >
                 <option value="auto">Detect from the hum</option>
-                <option value="50">Assume 50 Hz</option>
-                <option value="60">Assume 60 Hz</option>
+                <option value="50">Set to 50 Hz</option>
+                <option value="60">Set to 60 Hz</option>
               </select>
+              <p className="hint" id={ids.gridNote}>
+                Leave on detect unless you already know the grid. Setting it skips the 50 or 60 Hz
+                test, so a claimed place cannot then be checked.
+              </p>
             </div>
             <label className="check span">
               <input
@@ -482,14 +490,14 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               {preview ? (
                 outside ? (
                   <>
-                    Read as {preview}. <b>No grid record is held for that window</b>, so the time
-                    will come back as cannot tell.
+                    Read as {preview}. <b>Ear Witness holds no grid record for that window</b>, so
+                    the time will come back as cannot tell.
                   </>
                 ) : (
-                  `Read as ${preview}. Only this window is searched for a time match.`
+                  `Read as ${preview}. Only this window is searched, and the whole recording has to fit inside it.`
                 )
               ) : (
-                'Both ends as year-month-day hour:minute in UTC, not your local time, or as 12 digits (202610151320). Only this window is then searched.'
+                'Enter both times in UTC, not your local time, for example 2026-10-15 13:20. Only this window is searched, and the whole recording has to fit inside it.'
               )}{' '}
               {coverage}
             </p>
@@ -500,7 +508,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                   checked={notify}
                   onChange={(e) => setNotify(e.target.checked)}
                 />
-                Notify the owner of this Ear Witness when it finishes
+                Notify whoever runs this Ear Witness when the report is ready
               </label>
             )}
           </div>
@@ -509,7 +517,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
 
       <div className="intake__go">
         <button type="submit" className="btn" disabled={busy} ref={submitRef}>
-          {uploading ? 'Uploading…' : busy ? 'Opening…' : 'Analyse'}
+          {uploading ? 'Uploading…' : busy ? 'Opening…' : 'Check the recording'}
         </button>
         {uploading ? (
           <div className="progress">

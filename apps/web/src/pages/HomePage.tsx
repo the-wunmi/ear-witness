@@ -63,20 +63,22 @@ export function HomePage() {
       <div className="home__top">
         <section className="home__intake" aria-label="New case">
           <h1 className="home__lede" tabIndex={-1}>
-            Mains hum in a recording tells which grid it was made on, where it breaks, and when.
+            Recordings made near mains power pick up a faint hum from the grid. Ear Witness reads it
+            to check which grid frequency a recording fits, whether it was cut, and sometimes when
+            it was made.
           </h1>
           <IntakeForm config={config.data} />
         </section>
         <section className="home__figure" aria-labelledby="comes-h">
           <h2 id="comes-h" className="home__kicker">
-            What comes back
+            What a report shows
           </h2>
           <figure>
             <ExampleFigure />
             <figcaption className="caption">
-              The engine&rsquo;s trace of a 12&nbsp;min synthetic test recording with 2&nbsp;min
-              removed 7:00&nbsp;in. The hum&rsquo;s frequency wanders as the grid does; at the join
-              its phase jumps, and the report marks the break.
+              A 12-minute test recording with 2 minutes cut out at 7:00. The line is the hum&rsquo;s
+              frequency, which drifts with the grid. At the cut the hum jumps out of step, and the
+              report marks the break in red.
             </figcaption>
           </figure>
         </section>

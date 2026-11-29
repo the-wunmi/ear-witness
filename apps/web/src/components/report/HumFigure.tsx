@@ -8,7 +8,7 @@ import {
   nearestIndex,
   niceTicks,
 } from '../../lib/chart';
-import { fmtClock, fmtDb, fmtDegrees, fmtHz, fmtIn, fmtMilliHz, fmtNum } from '../../lib/format';
+import { fmtClock, fmtDb, fmtDegrees, fmtHz, fmtMilliHz, fmtNum } from '../../lib/format';
 import { Cursor, Ruling, Scrubber, XAxis, YAxis } from './charts';
 
 export interface CutMark {
@@ -182,7 +182,7 @@ export function HumPlot({
           y1={bottom}
           dotY={f === null ? null : sy(f)}
           lines={[
-            fmtIn(at),
+            fmtClock(at),
             f === null ? 'no reading' : fmtHz(f, 3),
             ...(snr !== null ? [`${fmtDb(snr)} above noise`] : []),
           ]}
@@ -247,9 +247,10 @@ export function HumFigure({ a, cuts, cursor, onCursor, onSeek, frameSnrDb }: Pro
 }
 
 export function cutLabel(timeSec: number, phaseRad: number | null, stepHz: number | null): string {
-  if (phaseRad !== null) return `break ${fmtIn(timeSec)}, phase jumps ${fmtDegrees(phaseRad)}`;
-  if (stepHz !== null) return `break ${fmtIn(timeSec)}, steps ${fmtMilliHz(stepHz, 0, true)}`;
-  return `gap in the hum ${fmtIn(timeSec)}`;
+  if (phaseRad !== null)
+    return `break at ${fmtClock(timeSec)}, jumps ${fmtDegrees(phaseRad)} out of step`;
+  if (stepHz !== null) return `break at ${fmtClock(timeSec)}, steps ${fmtMilliHz(stepHz, 0, true)}`;
+  return `hum fades out at ${fmtClock(timeSec)}`;
 }
 
 /** Whether the one-standard-deviation band is at least a pixel wide on a plot of the trace's usual height. */

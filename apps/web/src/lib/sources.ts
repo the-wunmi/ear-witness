@@ -31,6 +31,16 @@ export const GRID_PUBLISHERS: Record<
   },
 };
 
+/** "15 Oct 2026 only", "1 Aug to 31 Oct 2026" or "1 Dec 2025 to 31 Jan 2026": the days held. */
+export function spanHeld(s: ReferencesResponse['sources'][number]): string | null {
+  if (s.days === 0 || !s.coverageStartUtc || !s.coverageEndUtc) return null;
+  const first = fmtDate(s.coverageStartUtc);
+  const last = fmtDate(new Date(Date.parse(s.coverageEndUtc) - 1000).toISOString());
+  if (s.days === 1) return `${first} only`;
+  const year = (d: string) => d.slice(-4);
+  return year(first) === year(last) ? `${first.slice(0, -5)} to ${last}` : `${first} to ${last}`;
+}
+
 /** "15 Oct 2026" or "3 days, 1 Oct 2026 to 3 Oct 2026". */
 export function daysHeld(s: ReferencesResponse['sources'][number]): string | null {
   if (s.days === 0 || !s.coverageStartUtc || !s.coverageEndUtc) return null;

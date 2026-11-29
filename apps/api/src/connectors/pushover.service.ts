@@ -24,7 +24,7 @@ export class PushoverService {
       title: title.slice(0, 250),
       message: message.slice(0, 1024),
       url,
-      url_title: 'Open evidence card',
+      url_title: 'Open report',
     });
     const res = await this.gateway.request('pushover', '/1/messages.json', {
       method: 'POST',

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { excerptUrl } from '../../api/client';
-import { fmtClock, fmtIn } from '../../lib/format';
+import { fmtClock } from '../../lib/format';
 import { PLAY_EVENT } from './Recording';
 
 type State = 'idle' | 'loading' | 'playing' | 'error';
@@ -30,7 +30,7 @@ export function Listen({ slug, fromSec, toSec }: { slug: string; fromSec: number
     };
   }, []);
 
-  const range = `${fmtClock(fromSec)} to ${fmtIn(toSec)}`;
+  const range = `${fmtClock(fromSec)} to ${fmtClock(toSec)}`;
 
   const toggle = async () => {
     if (state === 'playing') {

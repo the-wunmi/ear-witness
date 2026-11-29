@@ -11,7 +11,6 @@ import {
 import {
   fmtClock,
   fmtHz,
-  fmtIn,
   fmtLength,
   fmtMilliHz,
   fmtNum,
@@ -167,11 +166,11 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
     cursorPt === null
       ? []
       : Number.isNaN(cursorPt.t)
-        ? [fmtTime(iso(cursorPt.u)), 'not in the recording', `record ${fmtHz(cursorPt.ref, 3)}`]
+        ? [fmtTime(iso(cursorPt.u)), 'unaccounted for', `grid record ${fmtHz(cursorPt.ref, 3)}`]
         : [
             fmtTime(iso(cursorPt.u)),
-            `recording ${fmtHz(cursorPt.f, 3)}, ${fmtIn(cursorPt.t)}`,
-            `record ${fmtHz(cursorPt.ref, 3)}`,
+            `recording ${fmtHz(cursorPt.f, 3)} at ${fmtClock(cursorPt.t)}`,
+            `grid record ${fmtHz(cursorPt.ref, 3)}`,
             ...(cursorPt.f !== null && cursorPt.ref !== null
               ? [`difference ${fmtMilliHz(cursorPt.f - cursorPt.ref, 1, true)}`]
               : []),
@@ -186,7 +185,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
     cursorPt === null
       ? 'No position chosen'
       : Number.isNaN(cursorPt.t)
-        ? `${fmtTime(iso(cursorPt.u))}, not in the recording`
+        ? `${fmtTime(iso(cursorPt.u))}, unaccounted for`
         : `${fmtTime(iso(cursorPt.u))}, ${fmtClock(cursorPt.t)} into the recording, ${fmtHz(cursorPt.f, 3)}`;
 
   return (
@@ -219,7 +218,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
                   y={m.top - 22}
                   textAnchor="middle"
                 >
-                  {fmtLength(g.shift)} not in the recording
+                  {fmtLength(g.shift)} unaccounted for
                 </text>
                 <text x={(sx(g.from) + sx(g.to)) / 2} y={m.top - 7} textAnchor="middle">
                   {fmtTimeBare(iso(g.from))} to {fmtTimeBare(iso(g.to))}
@@ -318,17 +317,17 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
           )}
           {narrow ? (
             <text className="axis-title" x={m.left} y={residTop - 24}>
-              <tspan x={m.left}>recording − record, mHz</tspan>
+              <tspan x={m.left}>recording minus grid record, mHz</tspan>
               {rms !== null && (
                 <tspan x={m.left} dy={15}>
-                  {`shaded band ±\u202fRMS, ${fmtMilliHz(rms)}`}
+                  {`shading: typical spread, ${fmtMilliHz(rms)}`}
                 </tspan>
               )}
             </text>
           ) : (
             <text className="axis-title" x={m.left} y={residTop - 8}>
-              recording minus record, mHz
-              {rms !== null ? `; shaded band ±\u202fRMS, ${fmtMilliHz(rms)}` : ''}
+              recording minus grid record, mHz (thousandths of a hertz)
+              {rms !== null ? `; shading shows the typical spread, ${fmtMilliHz(rms)}` : ''}
             </text>
           )}
           {pieces.map((p) => (
@@ -352,7 +351,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
                 ? narrow
                   ? pieces[0]!.short
                   : pieces[0]!.label
-                : `${b.names.length > 1 ? 'pieces' : 'piece'} ${b.names.join(', ')}`;
+                : `${b.names.length > 1 ? 'parts' : 'part'} ${b.names.join(', ')}`;
             const wide = sx(b.endU) - sx(b.startU);
             const label =
               name.length * 6.2 <= wide + 24 || pieces.length === 1 ? name : b.names.join(', ');

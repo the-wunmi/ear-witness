@@ -1,7 +1,7 @@
 import { GRID_REGIONS } from '@ear-witness/contracts';
 import { useReferences } from '../api/queries';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { ENGINE_DEFAULTS, methodRows, NO_ERROR_RATE } from '../lib/strength';
+import { ENGINE_DEFAULTS, methodRows, NO_ERROR_RATE, technicalNotes } from '../lib/strength';
 import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 
 export function MethodPage() {
@@ -13,10 +13,10 @@ export function MethodPage() {
         Method and sources
       </h1>
       <p className="doc__lede">
-        Recordings made near mains power pick up the grid&rsquo;s hum. Its frequency drifts a few
-        hundredths of a hertz from second to second, the same way everywhere on one grid, and grid
-        operators publish that drift. Ear Witness traces the hum and compares it with what they
-        publish.
+        Recordings made near mains power pick up a faint hum from the grid. Its frequency wanders by
+        a few hundredths of a hertz over minutes, in almost the same way everywhere on one grid, and
+        grid operators publish that record. Ear Witness traces the hum and compares it with what
+        they publish.
       </p>
 
       <section className="section" aria-labelledby="can-h">
@@ -33,29 +33,33 @@ export function MethodPage() {
           <tbody>
             <tr>
               <td data-label="Can">
-                Which grid frequency it was recorded on, 50 or 60&nbsp;Hz, and so whether it fits a
-                claimed country.
+                Whether the hum is 50 or 60&nbsp;Hz, and so whether it fits the grid of a claimed
+                country.
               </td>
               <td data-label="Cannot">
-                Where on that grid it was made. One grid can span a continent.
+                Where on that grid it was made. One grid can span a continent, and equipment or
+                playback can carry the other frequency, so a mismatch is a question to ask, not
+                proof.
               </td>
             </tr>
             <tr>
               <td data-label="Can">
-                Where the hum breaks, as an edit, a pause and resume, or a dropout does.
+                Where the hum breaks, as an edit, a pause or a dropout would make it.
               </td>
               <td data-label="Cannot">
-                Which of those it was. A break can be an honest edit; it shows the recording is not
-                one continuous capture, not that anything was hidden.
+                Which of those it was. A break means the hum does not run on smoothly at that point.
+                It is not proof that anything was cut or hidden.
               </td>
             </tr>
             <tr>
               <td data-label="Can">
-                When, if Ear Witness holds that grid&rsquo;s record for the day.
+                A likely start time, if the hum is clear for at least two minutes and Ear Witness
+                holds that grid&rsquo;s record for the day. It is the best fit among the days
+                searched.
               </td>
               <td data-label="Cannot">
-                Anything, when there is no hum. Outdoor, battery and heavily processed recordings
-                often have none, and that alone is not evidence that it was altered.
+                Anything, when there is no hum. Outdoor, battery-powered and heavily processed
+                recordings often have none, and that alone is not a sign of tampering.
               </td>
             </tr>
           </tbody>
@@ -100,8 +104,8 @@ export function MethodPage() {
               <tr>
                 <td data-label="Grid">60&nbsp;Hz grids</td>
                 <td data-label="Published by" colSpan={4}>
-                  No open per-second record exists, so 60&nbsp;Hz recordings get the grid and cut
-                  checks only.
+                  No open second-by-second record exists, so 60&nbsp;Hz recordings get the grid and
+                  break checks only.
                 </td>
               </tr>
             </tbody>
@@ -132,41 +136,42 @@ export function MethodPage() {
         <dl className="method doc__defs">
           <dt>z</dt>
           <dd>
-            How far a value stands out from the ordinary, counted in robust standard deviations
-            (taken from the median, so one large step does not stretch the scale). For a break, the
-            ordinary is the hum&rsquo;s second-to-second wobble; for a time, it is every other
-            alignment tried.
+            A score for how unusual a value is compared with the rest. 0 is ordinary; the higher the
+            score, the further it stands apart. For a break, the ordinary is the hum&rsquo;s normal
+            drift from one second to the next. For a time, it is the score at every other start time
+            tried.
           </dd>
           <dt>r</dt>
           <dd>
-            The correlation between the recording&rsquo;s hum and the grid record, 1.000 when they
-            move identically. A smooth stretch of hum reaches a high r at many neighbouring
-            placements, so placements are ranked by z.
+            How closely the recording&rsquo;s hum tracks the grid record, from 0 to 1; 1 means they
+            move identically. A smooth stretch of hum tracks many nearby start times almost equally
+            well, so start times are ranked by z, not r.
           </dd>
-          <dt>dB above noise</dt>
-          <dd>A hum peak&rsquo;s height over the noise at the frequencies beside it.</dd>
+          <dt>dB above background noise</dt>
+          <dd>How far a hum peak rises above the noise at the frequencies beside it.</dd>
           <dt>&plusmn;</dt>
           <dd>
-            The grid record&rsquo;s resolution, 1&nbsp;s for each placed piece and twice that for a
-            gap between two. Speed and clock drift are not included.
+            The grid record&rsquo;s step size: 1&nbsp;s for each matched part, and twice that for a
+            gap between two. It does not allow for a recorder running fast or slow.
           </dd>
-          <dt>Margin over bar</dt>
+          <dt>Cleared by</dt>
           <dd>
-            A reading&rsquo;s measured value minus its bar, in the reading&rsquo;s own unit: +9.8
-            dB, +24.5 in z, +0.197 in r. It says how far the engine&rsquo;s own bar was cleared, not
-            how likely a finding is to be right, and margins in different units do not compare.
+            A reading&rsquo;s measured value minus its threshold, in the reading&rsquo;s own unit:
+            +9.8 dB, +24.5 in z, +0.197 in r. It says how far Ear Witness&rsquo;s own threshold was
+            cleared, not how likely a finding is to be right. Figures in different units do not
+            compare.
           </dd>
         </dl>
       </section>
 
       <section className="section" id="bars" aria-labelledby="bars-h">
         <h2 id="bars-h" className="h2">
-          Bars
+          Thresholds
         </h2>
         <p className="doc__p">
-          A finding is reported only when its readings clear the bars below. Each kind of finding
-          has its own bar, in its own unit. These are the engine&rsquo;s defaults; every report
-          lists the values it used under its findings. {NO_ERROR_RATE}
+          A finding is reported only when its readings clear the thresholds below. Each kind of
+          finding has its own threshold, in its own unit. These are the defaults; every report lists
+          the values it used under its findings. {NO_ERROR_RATE}
         </p>
         <table className="table table--dense">
           <tbody>
@@ -178,6 +183,14 @@ export function MethodPage() {
             ))}
           </tbody>
         </table>
+        <details className="disclose">
+          <summary>Technical detail</summary>
+          {technicalNotes(ENGINE_DEFAULTS).map((n) => (
+            <p key={n} className="doc__p">
+              {n}
+            </p>
+          ))}
+        </details>
       </section>
     </div>
   );

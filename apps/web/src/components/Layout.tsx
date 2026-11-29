@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useConfig, useReferences } from '../api/queries';
-import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
+import { GRID_PUBLISHERS, spanHeld } from '../lib/sources';
 
 /** The mark: a hum line that breaks where a cut falls. */
 export function Mark() {
@@ -76,10 +76,10 @@ export function Layout() {
           Ear Witness{config.data ? ` ${config.data.version}` : ''}.{' '}
           {refs.data &&
             (held.length
-              ? `Grid records held: ${held
+              ? `Grid records: ${held
                   .map((x) => {
                     const pub = GRID_PUBLISHERS[x.source];
-                    return `${x.area}, ${daysHeld(x)}, from ${pub?.short ?? x.title}${pub ? ` under the ${pub.licence}` : ''}`;
+                    return `${x.area}, ${spanHeld(x)} (${pub?.short ?? x.title}${pub ? `, ${pub.licence}` : ''})`;
                   })
                   .join('; ')}. `
               : 'No grid record held yet. ')}

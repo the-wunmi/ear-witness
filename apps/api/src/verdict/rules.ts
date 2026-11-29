@@ -1,4 +1,4 @@
-import { clipAlignSec, segmentAlignSec, utcAtOffset } from '@ear-witness/contracts';
+import { clipAlignSec, GRID_REGIONS, segmentAlignSec, utcAtOffset } from '@ear-witness/contracts';
 import type {
   AnalyzeResult,
   ConfidenceLevel,
@@ -11,9 +11,9 @@ import type {
 } from '@ear-witness/contracts';
 
 export const FIXED_CAVEATS = [
-  'ENF identifies a power grid, not a place within it: every location on the same grid shares one hum.',
-  'Missing hum is not evidence of fakery: battery-powered devices, outdoor recording and heavy compression often remove it.',
-  'Time matches are candidates ranked by similarity, not proof of when a recording was made.',
+  'Mains hum shows a grid frequency, not a place: every location on one grid shares the same hum, and equipment or playback can carry another grid’s frequency.',
+  'No hum is not a sign of tampering: battery-powered devices, outdoor recording and heavy compression often leave none.',
+  'A time match is the best fit among the days searched, not proof of when a recording was made.',
 ] as const;
 
 export interface VerdictContext {
@@ -84,65 +84,62 @@ export function formatClock(sec: number): string {
 const utc = (iso: string) =>
   `${new Date(Math.round(Date.parse(iso) / 1000) * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
-const GRID_REGIONS: Record<50 | 60, string> = {
-  50: 'Europe, Africa, most of Asia and Australia',
-  60: 'the Americas, parts of Japan, Taiwan, Korea, Saudi Arabia and the Philippines',
-};
-
 const NO_ENF_PHRASE: Record<string, string> = {
-  no_hum: 'there is no measurable mains hum at 50 or 60 Hz or their harmonics',
-  low_snr: 'a faint hum is present but too weak to track second by second',
-  too_short: 'the recording is too short to analyse',
-  not_mains_like: 'the tone present does not behave like mains electricity',
+  no_hum: 'there is no measurable mains hum at 50 or 60 Hz or their multiples',
+  low_snr: 'there is faint hum, but too weak to follow second by second',
+  too_short: 'the recording is too short to follow the hum',
+  not_mains_like: 'the hum present does not move the way grid frequency does',
   silent_or_clipped: 'the audio is silent or heavily clipped',
 };
 
 const MATCH_REASON_PHRASE: Record<string, string> = {
-  not_requested: 'time matching was not requested',
-  no_enf: 'there is no usable hum trace to match',
-  grid_unknown: 'the grid could not be determined',
-  clip_too_short: 'the usable hum trace is too short to match reliably (under a minute)',
-  no_reference_for_grid: 'Ear Witness holds no public reference data for that grid',
+  not_requested: 'timing was not requested',
+  no_enf: 'there is no usable hum trace to time',
+  grid_unknown: 'the grid frequency could not be told',
+  clip_too_short:
+    'less than a minute of clear hum could be read, and timing needs at least two minutes',
+  no_reference_for_grid: 'Ear Witness holds no public grid record for that frequency',
   no_reference_in_range:
-    'the stored references do not cover the requested time window, or the window is shorter than the recording',
-  weak_peak: 'no window stood out clearly from chance',
+    'Ear Witness holds no grid record for the time searched, or the window given is shorter than the recording',
+  weak_peak: 'no start time matched well enough to count',
 };
 
 function gridFinding(a: AnalyzeResult): string {
   const hz = a.grid.nominalHz;
   if (hz === null) {
-    return 'No mains hum strong enough to identify a power grid was found at 50 Hz, 60 Hz or their harmonics.';
+    return 'No mains hum strong enough to name a grid frequency was found at 50 Hz, 60 Hz or their multiples.';
   }
   const chosen = a.grid.candidates.find((c) => c.nominalHz === hz);
   const other = a.grid.candidates.find((c) => c.nominalHz !== hz);
-  const forced = a.grid.requested !== 'auto' ? ' (grid set manually for this case)' : '';
   const snr =
     chosen && other
-      ? ` Hum energy at ${hz} Hz and its harmonics is ${chosen.combinedSnrDb.toFixed(1)} dB above the noise floor, against ${other.combinedSnrDb.toFixed(1)} dB at ${other.nominalHz} Hz.`
+      ? ` Hum at ${hz} Hz and its multiples is ${chosen.combinedSnrDb.toFixed(1)} dB above background noise, against ${other.combinedSnrDb.toFixed(1)} dB at ${other.nominalHz} Hz.`
       : '';
-  return `The recording carries a ${hz} Hz mains hum${forced}, the grid frequency used in ${GRID_REGIONS[hz]}.${snr}`;
+  if (a.grid.requested !== 'auto')
+    return `The hum was traced at ${hz} Hz because the grid was set by hand; 50 against 60 Hz was not tested.${snr}`;
+  return `The recording carries ${hz} Hz mains hum, the grid frequency used in ${GRID_REGIONS[hz]}.${snr}`;
 }
 
 function editsFinding(a: AnalyzeResult): string {
   const e = a.edits;
   if (e.status === 'not_assessed') {
-    return 'Edits were not assessed because there is no reliable hum trace to check for breaks.';
+    return 'Breaks were not checked because there is no reliable hum trace.';
   }
   if (e.status === 'no_edits_found') {
-    return `The hum trace runs continuously over ${formatClock(a.quality.durationSec)} with no abrupt frequency or phase jumps. That is consistent with an unedited recording but does not prove it.`;
+    return `The hum stays in step over ${formatClock(a.quality.durationSec)}, with no sudden jumps. That fits an unedited recording but does not prove it: a cut that keeps the hum in step, or falls where the hum is too faint to read, can be missed.`;
   }
   const items = e.discontinuities.slice(0, 5).map((d) => {
     const kind =
       d.kind === 'frequency_jump'
-        ? 'frequency jump'
+        ? 'frequency step'
         : d.kind === 'phase_jump'
-          ? 'phase jump'
-          : 'gap';
-    return `${kind} at ${formatClock(d.timeSec)} (${Math.round(d.confidence * 100)}%)`;
+          ? 'jump out of step'
+          : 'fade-out';
+    return `${kind} at ${formatClock(d.timeSec)} (score ${d.confidence.toFixed(2)})`;
   });
   const more = e.discontinuities.length > 5 ? ` and ${e.discontinuities.length - 5} more` : '';
   const n = e.discontinuities.length;
-  return `${n} break${n === 1 ? '' : 's'} in the hum trace may mark splices: ${items.join(', ')}${more}.`;
+  return `${n} break${n === 1 ? '' : 's'} in the hum: ${items.join(', ')}${more}. Scores run from 0 to 1 and a break is reported from 0.5; they are not probabilities. Edits, pauses and dropouts all cause breaks.`;
 }
 
 /** Smallest timing jump between separately matched pieces that is clearly not clock drift. */
@@ -158,8 +155,8 @@ export function measuredJumps(a: AnalyzeResult): SegmentMatch[] {
 function jumpPhrase(shiftSec: number): string {
   const size = formatClock(Math.abs(shiftSec));
   return shiftSec > 0
-    ? `${size} later than continuous playback would put it, so about ${size} appears to be missing`
-    : `${size} earlier than continuous playback would put it, so about ${size} appears to be repeated or reordered`;
+    ? `${size} later than it would if the recording ran straight on, so on these matches about ${size} is missing`
+    : `${size} earlier than it would if the recording ran straight on, so on these matches parts overlap or are out of order by about ${size}`;
 }
 
 function segmentsPhrase(a: AnalyzeResult): string {
@@ -173,25 +170,25 @@ function segmentsPhrase(a: AnalyzeResult): string {
       ? `${at}, ${jumpPhrase(g.shiftSec)}`
       : at;
   });
-  return ` Matched piece by piece between the suspected splices: ${parts.join('; ')}.`;
+  return ` Matched part by part between the breaks: ${parts.join('; ')}.`;
 }
 
 function timeFinding(a: AnalyzeResult): string {
   const m = a.match;
   const best = m.candidates[0];
   if (m.status === 'matched' && best) {
-    const whole = m.segments.length > 0 ? 'Taken as one piece, the best' : 'Best';
+    const whole = m.segments.length > 0 ? 'Taken as one piece, the best' : 'The best';
     const align = clipAlignSec(a);
     const from = utcAtOffset(best.startUtc, align, 0);
     const to = utcAtOffset(best.startUtc, align, a.input.durationSec);
-    return `${whole} match against the ${best.area} reference (${best.source}): recording from ${utc(from)} to ${utc(to)}, correlation ${best.correlation.toFixed(2)}, ${best.zScore.toFixed(1)} standard deviations above other offsets.${segmentsPhrase(a)}`;
+    return `${whole} match in the ${best.area} grid record (${best.source}) puts the recording at ${utc(from)} to ${utc(to)}: correlation ${best.correlation.toFixed(2)}, ${best.zScore.toFixed(1)} standard deviations above the other start times tried. It is the best fit among the days searched.${segmentsPhrase(a)}`;
   }
   if (m.status === 'inconclusive') {
     const searched = m.searched.map((s) => s.area).join(', ') || 'stored';
     const peak = best
-      ? ` The strongest window reached correlation ${best.correlation.toFixed(2)}.`
+      ? ` The best start time reached correlation ${best.correlation.toFixed(2)}.`
       : '';
-    return `The ${searched} reference data was searched, but ${MATCH_REASON_PHRASE[m.reason ?? 'weak_peak']}.${peak}${segmentsPhrase(a)}`;
+    return `The ${searched} grid record was searched, but ${MATCH_REASON_PHRASE[m.reason ?? 'weak_peak']}.${peak}${segmentsPhrase(a)}`;
   }
   return `No time match: ${MATCH_REASON_PHRASE[m.reason ?? 'not_requested'] ?? 'matching was not attempted'}.`;
 }
@@ -199,71 +196,89 @@ function timeFinding(a: AnalyzeResult): string {
 function qualityFinding(a: AnalyzeResult): string {
   const q = a.quality;
   if (q.rating === 'none') {
-    return `No usable hum signal over ${formatClock(q.durationSec)} of audio.`;
+    return `No usable hum over ${formatClock(q.durationSec)} of audio.`;
   }
-  const snr = q.medianSnrDb !== null ? `median SNR ${q.medianSnrDb.toFixed(1)} dB, ` : '';
+  const snr =
+    q.medianSnrDb !== null
+      ? `median reading ${q.medianSnrDb.toFixed(1)} dB above background noise, `
+      : '';
   const err =
-    q.frameErrorHz !== null ? `, about ±${q.frameErrorHz.toFixed(4)} Hz per second of trace` : '';
-  return `Hum signal quality is ${q.rating}: ${snr}${Math.round(q.validFrameRatio * 100)}% of frames usable${err}.`;
+    q.frameErrorHz !== null
+      ? `, estimated error of one reading about ±${q.frameErrorHz.toFixed(4)} Hz`
+      : '';
+  return `Hum quality is ${q.rating}: ${snr}${Math.floor(q.validFrameRatio * 100)}% of seconds readable${err}.`;
 }
 
 function headlineFor(a: AnalyzeResult): string {
   if (!a.enf.detected) {
     if (a.grid.nominalHz !== null) {
-      return `${a.grid.nominalHz} Hz hum present, but too weak to trace: no ENF evidence for edits or time`;
+      return `${a.grid.nominalHz} Hz hum present, but too faint to follow: breaks and time cannot be checked`;
     }
-    return 'No ENF detected: this recording carries no usable mains hum';
+    return 'No mains hum detected: breaks and time cannot be checked';
   }
-  const parts = [`${a.grid.nominalHz} Hz grid hum`];
-  const n = a.edits.discontinuities.length;
+  const parts = [`${a.grid.nominalHz} Hz hum`];
+  const cuts = a.edits.discontinuities;
   if (a.edits.status === 'suspected_edits') {
-    const jump = measuredJumps(a)[0];
+    const first = formatClock(cuts[0]?.timeSec ?? 0);
     parts.push(
-      `${n} possible splice${n === 1 ? '' : 's'}` +
-        (jump
-          ? ` (reference timing jumps ${jump.shiftSec! > 0 ? '+' : '−'}${formatClock(Math.abs(jump.shiftSec!))})`
-          : ''),
+      cuts.length === 1 ? `1 break at ${first}` : `${cuts.length} breaks, first at ${first}`,
     );
-  } else if (a.edits.status === 'no_edits_found') parts.push('no splices found');
+    const jump = measuredJumps(a)[0];
+    if (jump && jump.shiftSec! > 0) parts.push(`about ${formatClock(jump.shiftSec!)} missing`);
+  } else if (a.edits.status === 'no_edits_found') parts.push('no break found');
   const best = a.match.candidates[0];
-  if (a.match.status === 'matched' && best)
-    parts.push(`time match ${utc(utcAtOffset(best.startUtc, clipAlignSec(a), 0))}`);
-  return parts.join(', ').slice(0, 160);
+  if (a.match.status === 'matched' && best) {
+    const days = a.match.searched.reduce(
+      (n, s) =>
+        n + Math.max(1, Math.round((Date.parse(s.endUtc) - Date.parse(s.startUtc)) / 86_400_000)),
+      0,
+    );
+    parts.push(
+      `best time fit ${utc(utcAtOffset(best.startUtc, clipAlignSec(a), 0))} (days searched: ${days})`,
+    );
+  }
+  return parts.join('; ').slice(0, 160);
 }
 
 function summaryFor(a: AnalyzeResult, ctx: VerdictContext): string {
   const s: string[] = [];
   if (!a.enf.detected) {
     s.push(
-      `No ENF trace could be extracted because ${NO_ENF_PHRASE[a.enf.noEnfReason ?? 'no_hum'] ?? 'the hum is unusable'}.`,
+      `No hum trace could be drawn because ${NO_ENF_PHRASE[a.enf.noEnfReason ?? 'no_hum'] ?? 'the hum is unusable'}.`,
     );
     if (a.grid.nominalHz !== null) {
       s.push(
-        `There is still enough energy at ${a.grid.nominalHz} Hz to suggest that grid, with limited confidence.`,
+        `There is still enough hum at ${a.grid.nominalHz} Hz to suggest that grid frequency, with limited confidence.`,
       );
     }
-    s.push('This is common and says nothing about whether the recording is genuine.');
+    s.push(
+      'This is common, and on its own it says nothing about whether the recording is genuine.',
+    );
   } else {
     s.push(gridFinding(a).split('. ')[0]!.replace(/\.$/, '') + '.');
     if (a.edits.status === 'suspected_edits') {
       s.push(
-        'The hum trace has breaks that are typical of cut-and-joined audio; listen around the marked times.',
+        'The hum breaks at the marked times. Edits, pauses and dropouts all cause this; listen around them.',
       );
     } else {
-      s.push('The hum trace shows no breaks of the kind that splicing leaves.');
+      s.push(
+        'No break in the hum was found. A cut that keeps the hum in step, or falls inside a faint stretch, can still be missed.',
+      );
     }
     const best = a.match.candidates[0];
     if (a.match.status === 'matched' && best) {
       s.push(
-        `The trace lines up with public grid data for a recording starting ${utc(utcAtOffset(best.startUtc, clipAlignSec(a), 0))}, which is a candidate recording time, not proof.`,
+        `The hum best matches the public grid record for a start at ${utc(utcAtOffset(best.startUtc, clipAlignSec(a), 0))}. That is the best fit among the days searched, not proof of when it was recorded.`,
       );
     } else if (a.match.status === 'inconclusive') {
-      s.push('Public grid data was searched without a clear time match.');
+      s.push(
+        'The public grid record was searched, but no start time matched well enough to count.',
+      );
     }
     const jump = measuredJumps(a)[0];
     if (jump) {
       s.push(
-        `Matching each piece on its own, the audio after ${formatClock(jump.startSec)} lines up ${jumpPhrase(jump.shiftSec!)}.`,
+        `Matching each part separately, the audio after ${formatClock(jump.startSec)} matches ${jumpPhrase(jump.shiftSec!)}.`,
       );
     }
   }

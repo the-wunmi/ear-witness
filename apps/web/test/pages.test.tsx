@@ -104,26 +104,24 @@ describe('a spliced, timed report', () => {
       'Submitted as Interview recording, said to be unedited',
     );
     expect(document.querySelector('.deck')).toHaveTextContent(
-      `Its candidate start is 13:20:00 UTC on 15 Oct 2026; on that placement, 2${NB}min of real time is missing at the break.`,
+      `Its best match in the Great Britain grid record starts at 13:20:00 UTC on 15 Oct 2026, the only day searched. On that match, the recording is missing 2${NB}min at the break.`,
     );
     expect(document.title).toBe(
       `Interview recording, said to be unedited, report ${spliced().slug.slice(0, 8)} – Ear Witness`,
     );
     expect(document.querySelector('.deck')).not.toHaveTextContent('unedited');
     const ledger = document.querySelector('.ledger')!;
-    expect(ledger).toHaveTextContent(
-      'Claimed: recorded in United Kingdom (Great Britain); one unedited recording',
-    );
-    expect(ledger).toHaveTextContent('Place: consistent');
-    expect(ledger).toHaveTextContent('Unedited: not consistent');
+    expect(ledger).toHaveTextContent('Claimed: recorded in Great Britain, one unedited recording');
+    expect(ledger).toHaveTextContent('Place: fits');
+    expect(ledger).toHaveTextContent('Unedited: does not fit');
     const table = screen.getByRole('table', { name: 'Findings' });
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows[0]).toHaveTextContent('Place: consistent. It fits, but does not place it there');
-    expect(rows[1]).toHaveTextContent('Unedited: not consistent.');
+    expect(rows[0]).toHaveTextContent('Place: fits. Fits the claim, but does not prove it.');
+    expect(rows[1]).toHaveTextContent('Unedited: does not fit.');
     expect(rows[1]).toHaveClass('is-alarm');
     expect(rows[0]).not.toHaveClass('is-alarm');
     expect(rows[2]).not.toHaveTextContent('Unedited');
-    expect(rows[2]).toHaveTextContent('If those placements hold');
+    expect(rows[2]).toHaveTextContent('If that match is right');
     expect(rows[3]).not.toHaveTextContent('not claimed');
     expect(screen.getByRole('region', { name: 'Method and provenance' })).toHaveTextContent(
       'SHA-256',
@@ -149,35 +147,38 @@ describe('a spliced, timed report', () => {
         .getAllByRole('columnheader')
         .map((c) => c.textContent),
     ).toEqual(['Question', 'Finding', 'Claim']);
-    expect(rows[1]).toHaveTextContent(`Yes, 5:00${NB}in`);
+    expect(rows[1]).toHaveTextContent('Yes, at 5:00');
     expect(table).not.toHaveTextContent(/Strength|its bar/);
     expect(rows[1]).not.toHaveTextContent('z 34.5');
     expect(rows[2]).toHaveTextContent(/Flagged: 2\s+min\s+±\s+2\s+s/);
     expect(rows[3]).toHaveTextContent(/13:20:00 UTC\s+±\s+1\s+s/);
-    expect(rows[3]).toHaveTextContent('candidate start, 15 Oct 2026, the only day searched');
+    expect(rows[3]).toHaveTextContent('best match, 15 Oct 2026, the only day searched');
     expect(
       within(rows[1]!).getByRole('link', { name: 'Details, §2, Does the hum break?' }),
     ).toBeInTheDocument();
     expect(table).not.toHaveTextContent(/threshold|needs/);
   });
 
-  it('lists every reading against its bar with its margin, and limits built from the case', () => {
+  it('lists every reading against its threshold with its margin, and limits built from the case', () => {
     stubApi();
     renderAt(`/cases/${spliced().slug}`, spliced());
     const readings = screen.getByRole('region', { name: 'Readings' });
     const cut = within(readings)
       .getAllByRole('row')
-      .find((r) => r.textContent?.includes('Stands out (z)34.5'))!;
+      .find((r) => r.textContent?.includes('Stands out (score z)34.5'))!;
     expect(cut).toHaveTextContent('10');
     expect(cut).toHaveTextContent('+24.5');
     const limits = screen.getByRole('region', { name: 'Limits' });
-    expect(limits).toHaveTextContent('Only 15 Oct 2026 of the Great Britain record was searched');
-    expect(limits).toHaveTextContent('held when the case ran');
+    expect(limits).toHaveTextContent(
+      'Only 15 Oct 2026 of the Great Britain grid record was searched',
+    );
+    expect(limits).toHaveTextContent('held when this case ran');
+    expect(limits).toHaveTextContent('Another day could fit as well or better');
     expect(limits).toHaveTextContent('no error rate is claimed');
     expect(limits).toHaveTextContent('Speed and clock drift');
   });
 
-  it('totals every gap and reports repeated audio', () => {
+  it('totals every gap and reports parts that overlap in time', () => {
     stubApi();
     const c = caseFixture({ analysis: repeatedAnalysis() });
     renderAt(`/cases/${c.slug}`, c);
@@ -187,17 +188,18 @@ describe('a spliced, timed report', () => {
     expect(rows[1]).toHaveTextContent('Yes, 3 times');
     expect(rows[2]).toHaveTextContent(/4\s+min\s+±\s+4\s+s/);
     expect(rows[2]).toHaveTextContent(`in 2 gaps of 2${NB}min`);
-    expect(rows[3]).toHaveTextContent('Is any audio repeated?');
+    expect(rows[3]).toHaveTextContent('Do any parts overlap in time?');
     expect(rows[3]).toHaveTextContent('Yes, at 1 join');
-    expect(screen.getByRole('region', { name: 'Pieces' })).toHaveTextContent(
+    expect(rows[3]).toHaveTextContent('The hum cannot say which.');
+    expect(screen.getByRole('region', { name: 'Parts' })).toHaveTextContent(
       /12\s+min repeated\s+±\s+2\s+s/,
     );
   });
 
-  it('draws the pieces on the grid record clock with the missing stretch named', async () => {
+  it('draws the parts on the grid record clock with the missing stretch named', async () => {
     const calls = stubApi();
     renderAt(`/cases/${spliced().slug}`, spliced());
-    expect(await screen.findByText(`2${NB}min not in the recording`)).toBeInTheDocument();
+    expect(await screen.findByText(`2${NB}min unaccounted for`)).toBeInTheDocument();
     expect(screen.getByText('13:25:00 to 13:27:00')).toBeInTheDocument();
     expect(calls.some((c) => c.startsWith('GET /api/references/gb_neso/series'))).toBe(true);
   });
@@ -210,9 +212,9 @@ describe('a spliced, timed report', () => {
     fireEvent.keyDown(slider, { key: 'End' });
     expect(slider).toHaveAttribute('aria-valuetext', expect.stringMatching(/^9:56, /));
     Element.prototype.scrollIntoView = vi.fn();
-    await userEvent.click(screen.getByRole('button', { name: /^Show 5:00.in on Fig\. 1$/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show 5:00 on Fig. 1' }));
     expect(slider.getAttribute('aria-valuetext')).toMatch(/^5:0\d, /);
-    const play = screen.getAllByRole('button', { name: /^Play 4:55 to 5:05.in$/ });
+    const play = screen.getAllByRole('button', { name: 'Play 4:55 to 5:05' });
     expect(play.length).toBeGreaterThan(0);
     expect(play[0]).not.toHaveAttribute('aria-pressed');
   });
@@ -223,8 +225,10 @@ describe('a spliced, timed report', () => {
     const method = screen.getByRole('region', { name: 'Method and provenance' });
     expect(method).toHaveTextContent('analysis rate');
     expect(method).toHaveTextContent('uploader is not identified');
-    expect(method).toHaveTextContent('Method explains how each bar is set');
-    expect(screen.getByText(/A break can be an honest edit/)).toBeInTheDocument();
+    expect(method).toHaveTextContent('Method explains how each threshold is set');
+    expect(
+      screen.getByText(/A break is not proof that anything was cut or hidden/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Other sources of hum/)).toBeInTheDocument();
     expect(screen.getByText(/Speed and clock drift$/).nextElementSibling).toHaveTextContent(
       /0\.1% over \d+\s*min is already/,
@@ -257,17 +261,17 @@ describe('claims and outcomes', () => {
     });
     renderAt(`/cases/${c.slug}`, c);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'The hum is 60 Hz; Ukraine’s grid runs at 50 Hz.',
+      'The hum is at 60 Hz; Ukraine’s grid runs at 50 Hz.',
     );
     expect(document.querySelector('.deck')).toHaveTextContent(
-      'no open per-second record exists for 60 Hz grids',
+      'no open second-by-second record exists for 60 Hz grids',
     );
     const rows = within(screen.getByRole('table', { name: 'Findings' })).getAllByRole('row');
     expect(rows).toHaveLength(3);
-    expect(rows[1]).toHaveTextContent('Place: not consistent.');
+    expect(rows[1]).toHaveTextContent('Place: does not fit.');
     expect(rows[1]).toHaveTextContent('playback through 60 Hz equipment');
     expect(rows[2]).toHaveTextContent('No break found');
-    expect(rows[2]).toHaveTextContent('is within the hum’s normal wobble');
+    expect(rows[2]).toHaveTextContent('is within its normal drift');
     expect(rows[2]).not.toHaveTextContent('not claimed');
     expect(screen.queryByRole('heading', { name: /What is missing/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: /When was it recorded/ })).toBeNull();
@@ -283,8 +287,10 @@ describe('claims and outcomes', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'No mains hum detected.' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/does not show the recording was altered/)).toBeInTheDocument();
-    expect(screen.getByText(/removed on purpose/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/no hum is not a sign that the recording was altered/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/filtered out on purpose/)).toBeInTheDocument();
     expect(screen.queryByText(/fakery/)).toBeNull();
     expect(screen.getByRole('heading', { name: 'Hum measured' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'What to try' })).toBeInTheDocument();
@@ -393,7 +399,7 @@ describe('claims and outcomes', () => {
     );
     expect(screen.queryByRole('heading', { name: 'Which grid?' })).toBeNull();
     expect(screen.queryByText(/Under each finding/)).toBeNull();
-    expect(screen.getByText(/the link is the report/)).toBeInTheDocument();
+    expect(screen.getByText(/come back later with the same link/)).toBeInTheDocument();
   });
 
   it('says a queued case is waiting, not being measured', () => {
@@ -444,7 +450,7 @@ describe('home', () => {
     );
     const user = userEvent.setup();
     renderAt('/');
-    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    await user.click(screen.getByRole('button', { name: 'Check the recording' }));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Paste a link to a recording, or choose a file.',
     );
@@ -452,7 +458,7 @@ describe('home', () => {
 
     const link = screen.getByLabelText('Recording');
     await user.type(link, 'https://10.0.0.1/a.mp3');
-    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    await user.click(screen.getByRole('button', { name: 'Check the recording' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That address points to a private network.',
     );
@@ -483,7 +489,7 @@ describe('home', () => {
       target: { value: '2026-10-15 12:00' },
     });
     fireEvent.change(screen.getByLabelText('To (UTC)'), { target: { value: '15/10/2026 2pm' } });
-    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    await user.click(screen.getByRole('button', { name: 'Check the recording' }));
     const to = screen.getByLabelText('To (UTC)');
     expect(to).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('From (UTC)')).not.toHaveAttribute('aria-invalid');
@@ -517,7 +523,7 @@ describe('home', () => {
     await user.type(screen.getByLabelText('Recording'), 'https://example.com/a.mp3');
     await user.selectOptions(screen.getByLabelText('Claimed place'), 'UA');
     await user.click(screen.getByLabelText('Presented as one unedited recording'));
-    await user.click(screen.getByRole('button', { name: 'Analyse' }));
+    await user.click(screen.getByRole('button', { name: 'Check the recording' }));
     await waitFor(() => expect(body).toMatchObject({ claimPlace: 'UA', claimUnedited: true }));
   });
 });
@@ -577,11 +583,13 @@ describe('cases', () => {
     const k = rows.find((r) => r.textContent?.includes('Kyiv'))!;
     const c = rows.find((r) => r.textContent?.includes('Interview'))!;
     expect(within(rows[0]!).getAllByRole('columnheader')[0]).toHaveTextContent('Report');
-    expect(k).toHaveTextContent('Place: not consistent');
-    expect(c).toHaveTextContent(`3 breaks; 4${NB}min missing in 2 gaps; 1 jump back (candidate)`);
+    expect(k).toHaveTextContent('Place: does not fit');
+    expect(c).toHaveTextContent(
+      `3 breaks; about 4${NB}min missing in 2 gaps; 1 part out of place in time`,
+    );
     expect(c).toHaveTextContent('Not claimed');
-    expect(c).not.toHaveTextContent('not consistent');
-    expect(c).toHaveTextContent('(candidate)');
+    expect(c).not.toHaveTextContent('does not fit');
+    expect(c).toHaveTextContent('Best-fit start');
     expect(rows.some((r) => r.classList.contains('register__day'))).toBe(false);
 
     await userEvent.click(within(k).getByRole('button', { name: /^Remove/ }));

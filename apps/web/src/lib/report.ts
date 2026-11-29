@@ -182,29 +182,27 @@ function daysIn(s: SearchedReference): number {
   return Math.max(1, Math.round((Date.parse(s.endUtc) - Date.parse(s.startUtc)) / 86_400_000));
 }
 
-/** After a date in a findings row: "the only day searched" or "among 92 days of record searched". */
+/** After a date: "the only day searched", "among 92 days searched" or the claimed window. */
 export function searchedBrief(d: CaseDetail, a: AnalyzeResult): string {
   const s = a.match.searched;
-  if (d.claim?.time) return 'within the claimed window, the only time searched';
+  if (d.claim?.time) return 'inside the claimed window, the only time searched';
   if (s.length === 1 && daysIn(s[0]!) === 1) return 'the only day searched';
   return `among ${plural(
     s.reduce((n, x) => n + daysIn(x), 0),
     'day',
-  )} of record searched`;
+  )} searched`;
 }
 
 /**
  * Which records and days were searched, and why only those: the claimed window, or every day of
- * record the station held when the case ran. A station that holds more now did not then.
+ * record Ear Witness held when the case ran. It may hold more now.
  */
 export function searchedFull(d: CaseDetail, a: AnalyzeResult): string | null {
   const s = a.match.searched;
   if (!s.length) return null;
-  const what = s.map((x) => `${searchedSpan(x)} of the ${x.area} record`).join(' and ');
-  const why = d.claim?.time
-    ? 'the claimed window'
-    : `every day of ${a.grid.nominalHz ?? 'mains'}\u00a0Hz record this station held when the case ran, ${fmtUtc(d.createdAt)}`;
-  return `Only ${what} was searched: ${why}.`;
+  const what = s.map((x) => `${searchedSpan(x)} of the ${x.area} grid record`).join(' and ');
+  if (d.claim?.time) return `Only ${what} was searched: the claimed window.`;
+  return `Only ${what} was searched, because that was all the ${a.grid.nominalHz ?? 'mains'}\u00a0Hz record Ear Witness held when this case ran (${fmtUtc(d.createdAt)}).`;
 }
 
 export function offsetsTried(a: AnalyzeResult): number {
@@ -221,7 +219,7 @@ export function stepDone(d: CaseDetail, step: CaseDetail['steps'][number]['step'
   return !!s && (s.status === 'succeeded' || s.status === 'skipped' || s.status === 'failed');
 }
 
-/** The runner-up placement more than five minutes away, for the gap in z. */
+/** The runner-up start time more than five minutes away, for the gap in z. */
 export function runnerUp(a: AnalyzeResult): MatchCandidate | null {
   return a.match.candidates[1] ?? null;
 }
@@ -263,12 +261,19 @@ export function claimsSoFar(d: CaseDetail): {
     ...(c.time ? (['time'] as const) : []),
   ];
   if (d.status === 'completed')
-    return { parts: checkClaim(c, d.gridHz, d.enfDetected, d.brief), pending: [] };
+    return {
+      parts: checkClaim(c, d.gridHz, d.enfDetected, d.brief, d.gridRequested !== 'auto'),
+      pending: [],
+    };
   const a = d.analysis;
   if (!a || !stepDone(d, 'analyze')) return { parts: [], pending: entered };
   const matched = stepDone(d, 'match');
-  const parts = checkClaim(c, a.grid.nominalHz, a.enf.detected, briefOf(a)).filter(
-    (p) => matched || p.part !== 'time',
-  );
+  const parts = checkClaim(
+    c,
+    a.grid.nominalHz,
+    a.enf.detected,
+    briefOf(a),
+    a.grid.requested !== 'auto',
+  ).filter((p) => matched || p.part !== 'time');
   return { parts, pending: entered.filter((p) => !parts.some((q) => q.part === p)) };
 }

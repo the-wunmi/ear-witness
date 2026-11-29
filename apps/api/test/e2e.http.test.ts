@@ -172,9 +172,9 @@ describe.skipIf(!ready)('demo case over HTTP (built server, real engine, real re
     // Verdict: template wording that states the measured cut and keeps the caveats.
     const v = d.verdict!;
     expect(v.source).toBe('template');
-    expect(v.headline).toContain('50 Hz grid hum');
-    expect(v.headline).toContain('reference timing jumps +2:00');
-    expect(v.summary).toContain('about 2:00 appears to be missing');
+    expect(v.headline).toContain('50 Hz hum');
+    expect(v.headline).toContain('1 break at 7:00; about 2:00 missing');
+    expect(v.summary).toContain('on these matches about 2:00 is missing');
     expect(v.findings.find((f) => f.topic === 'edits')!.confidence).toBe('high');
     expect(v.caveats.some((c) => c.includes('not proof'))).toBe(true);
 

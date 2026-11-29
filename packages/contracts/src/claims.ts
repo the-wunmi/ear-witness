@@ -264,62 +264,86 @@ function clock(sec: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
 }
 
-function utcShort(iso: string): string {
-  const d = new Date(Math.round(Date.parse(iso) / 1000) * 1000);
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${d.toISOString().slice(11, 19)} UTC`;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function whole(iso: string): Date {
+  return new Date(Math.round(Date.parse(iso) / 1000) * 1000);
 }
 
-/**
- * Checks each part of a claim the user entered against the findings. Parts that were not
- * entered are not returned; nothing is inferred from the case title.
- */
+/** "15 Oct 2026". */
+function dayOf(iso: string): string {
+  const d = whole(iso);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** "13:20:00", or "13:20" on the minute. */
+function hms(iso: string): string {
+  const t = whole(iso).toISOString().slice(11, 19);
+  return t.endsWith(':00') ? t.slice(0, 5) : t;
+}
+
+function utcShort(iso: string): string {
+  return `${dayOf(iso)}, ${whole(iso).toISOString().slice(11, 19)} UTC`;
+}
+
+/** "12:00 and 16:00 UTC on 15 Oct 2026", or across days with a date on each end. */
+export function windowText(fromIso: string, toIso: string, joiner = 'and'): string {
+  return dayOf(fromIso) === dayOf(toIso)
+    ? `${hms(fromIso)} ${joiner} ${hms(toIso)} UTC on ${dayOf(fromIso)}`
+    : `${dayOf(fromIso)}, ${hms(fromIso)} UTC ${joiner} ${dayOf(toIso)}, ${hms(toIso)} UTC`;
+}
+
 /** "Great Britain" for "United Kingdom (Great Britain)". */
-function shortName(p: ClaimPlaceInfo): string {
+export function shortPlaceName(p: ClaimPlaceInfo): string {
   return /\(([^)]+)\)/.exec(p.name)?.[1] ?? p.name;
 }
 
+/** The usual causes of a break, said once wherever a claim of no editing meets one. */
+const BREAK_CAUSES =
+  'That usually means an edit, a pause, or a dropout in the recording or the line. Phone and internet calls can cause it too.';
+
+/**
+ * Checks each part of a claim the user entered against the findings. Parts that were not
+ * entered are not returned; nothing is inferred from the case title. When the grid frequency was
+ * set by hand rather than detected, the place cannot be checked, since the frequency came from
+ * the person asking.
+ */
 export function checkClaim(
   claim: Claim | null | undefined,
   gridHz: GridHz | null,
   enfDetected: boolean | null,
   brief: CaseBrief | null,
+  gridSetByHand = false,
 ): ClaimPart[] {
   if (!claimEntered(claim)) return [];
   const parts: ClaimPart[] = [];
   const noHum = enfDetected === false || !brief;
   const place = claimPlace(claim.place);
   if (place) {
+    const name = shortPlaceName(place);
     if (gridHz === null) {
       parts.push({
         part: 'place',
         verdict: 'cant_tell',
-        reason: `There is no hum to compare with ${place.name}’s ${place.hz} Hz grid.`,
+        reason: `There is no hum to compare with ${name}’s ${place.hz} Hz grid.`,
+      });
+    } else if (gridSetByHand) {
+      parts.push({
+        part: 'place',
+        verdict: 'cant_tell',
+        reason: `The grid frequency was set by hand to ${gridHz} Hz, so the hum was not tested against ${name}’s ${place.hz} Hz grid.`,
       });
     } else if (gridHz !== place.hz) {
       parts.push({
         part: 'place',
         verdict: 'contradicts',
-        reason: `${place.name} runs at ${place.hz} Hz; this recording carries ${gridHz} Hz hum. A ${gridHz} Hz appliance near the microphone, or playback through ${gridHz} Hz equipment, would also do this.`,
+        reason: `${name} runs at ${place.hz} Hz; this recording carries ${gridHz} Hz hum. A ${gridHz} Hz appliance near the microphone, or playback through ${gridHz} Hz equipment, would also do this.`,
       });
     } else {
       parts.push({
         part: 'place',
         verdict: 'consistent',
-        reason: `${shortName(place)} runs at ${place.hz} Hz, as does this hum. That fits, but does not place it there: any ${place.hz} Hz grid, or ${place.hz} Hz equipment nearby, gives the same hum.`,
+        reason: `${name} runs at ${place.hz} Hz, as does this hum. That fits the claim but does not prove it: any country on a ${place.hz} Hz grid, or ${place.hz} Hz equipment nearby, gives the same hum.`,
       });
     }
   }
@@ -337,30 +361,30 @@ export function checkClaim(
         verdict: 'contradicts',
         reason:
           at.length === 1
-            ? `The hum breaks ${at[0]} in. One continuous capture does not do that; an edit, a pause and resume, or a dropout does.`
-            : `The hum breaks ${at.length} times, first ${at[0]} in. One continuous capture does not do that; edits, pauses or dropouts do.`,
+            ? `The hum breaks at ${at[0]}. ${BREAK_CAUSES}`
+            : `The hum breaks ${at.length} times, first at ${at[0]}. ${BREAK_CAUSES}`,
       });
     } else {
       parts.push({
         part: 'unedited',
         verdict: 'consistent',
-        reason: 'No break in the hum was found. A cut that lands in phase can still be missed.',
+        reason:
+          'No break in the hum was found. A cut can still be missed if it keeps the hum in step, or falls where the hum is too faint to read.',
       });
     }
   }
   if (claim.time) {
-    const window = `${utcShort(claim.time.from)} to ${utcShort(claim.time.to)}`;
     if (noHum) {
       parts.push({
         part: 'time',
         verdict: 'cant_tell',
-        reason: 'There is no hum to place in time.',
+        reason: 'There is no hum to time.',
       });
     } else if (brief.matchStatus === 'matched' && brief.recordingStartUtc) {
       parts.push({
         part: 'time',
         verdict: 'consistent',
-        reason: `The hum fits the ${brief.matchArea ?? 'grid'} record from ${utcShort(brief.recordingStartUtc)}, inside the claimed window. Only that window was searched.`,
+        reason: `Inside the claimed window, the hum matches the ${brief.matchArea ? `${brief.matchArea} ` : ''}grid record from ${utcShort(brief.recordingStartUtc)}. Times outside the window were not searched, so a match elsewhere is not ruled out.`,
       });
     } else if (brief.matchReason === 'no_reference_for_grid') {
       parts.push({
@@ -375,13 +399,13 @@ export function checkClaim(
       parts.push({
         part: 'time',
         verdict: 'cant_tell',
-        reason: `Ear Witness holds no grid record for ${window}.`,
+        reason: `No time could be searched. Either Ear Witness holds no grid record for ${windowText(claim.time.from, claim.time.to, 'to')}, or the window is shorter than the recording.`,
       });
     } else {
       parts.push({
         part: 'time',
         verdict: 'cant_tell',
-        reason: `No stretch of the grid record between ${window} stands out as a match.`,
+        reason: `Between ${windowText(claim.time.from, claim.time.to)}, nothing in the grid record matched well enough. That does not show it was recorded at another time: faint, short or processed hum often fails to match.`,
       });
     }
   }

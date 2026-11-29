@@ -73,6 +73,17 @@ export function FileLine({ d }: { d: CaseDetail }) {
   );
 }
 
+/** "100%", or "over 99% (1 of 713 too faint)": never rounds a faint second away. */
+function readable(a: AnalyzeResult): string {
+  const total = a.enf.timesSec.length;
+  const faint = a.enf.freqHz.filter((v) => v === null).length;
+  if (!total || !faint) return '100%';
+  const share = (total - faint) / total;
+  return share > 0.99
+    ? `over 99% (${faint} of ${fmtInt(total)} too faint)`
+    : `${Math.floor(share * 100)}%`;
+}
+
 /** Format names as ffprobe gives them, without the repeats ("flac / flac" is "flac"). */
 function formatOf(f: string | null): string | null {
   if (!f) return null;
@@ -143,7 +154,7 @@ export function Provenance({
             {fetched ? `, ${fmtUtc(fetched)}` : ''}. HTTP response headers are not kept.
           </>
         ) : (
-          'Uploaded through this station’s web form. Ear Witness has no accounts, so the uploader is not identified.'
+          'Uploaded on this site. Ear Witness has no accounts, so the uploader is not identified.'
         )}
       </dd>
       {(m || d.received) && (
@@ -176,7 +187,7 @@ export function Provenance({
             )}
             {st &&
               keepUnits(
-                `; median per-frame signal ${fmtDb(st.medianSnrDb)} above noise (a frame counts from ${fmtDb(t.frameSnrDb)}); ${fmtNum(st.validFrameRatio * 100, 0)}% of seconds readable`,
+                `; median reading ${fmtDb(st.medianSnrDb)} above background noise (a reading counts from ${fmtDb(t.frameSnrDb)}); ${readable(a)} of seconds readable`,
               )}
             .
           </dd>
@@ -195,7 +206,8 @@ export function Provenance({
             ))}
             {held?.lastSyncAt && (
               <span className="exhibit__day">
-                Held on this station; last checked against the publisher {fmtUtc(held.lastSyncAt)}.
+                Stored by Ear Witness; last checked against the publisher&rsquo;s copy{' '}
+                {fmtUtc(held.lastSyncAt)}.
               </span>
             )}
           </dd>
@@ -208,8 +220,11 @@ export function Provenance({
             Ear Witness hum engine {a.engineVersion}. Hann window of {fmtNum(a.params.frameSec, 0)}{' '}
             s every {fmtNum(a.params.hopSec, 0)} s, zero-padded to bins of at most 0.01 Hz; each
             peak placed between bins on a log-parabola; harmonics combined at the fundamental. Grid
-            requested:{' '}
-            {a.params.gridRequested === 'auto' ? 'detect' : `${a.params.gridRequested} Hz`}.
+            frequency:{' '}
+            {a.params.gridRequested === 'auto'
+              ? 'detected from the hum'
+              : `set by hand to ${a.params.gridRequested} Hz`}
+            .
           </dd>
         </>
       )}

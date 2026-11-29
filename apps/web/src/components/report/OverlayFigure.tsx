@@ -86,7 +86,7 @@ export function OverlayFigure({
           <>
             <line className="cut" x1={sx(cutSec)} x2={sx(cutSec)} y1={m.top} y2={m.top + plotH} />
             <text className="label-alarm" x={sx(cutSec) + 6} y={m.top + plotH - 10}>
-              after the cut this alignment no longer fits
+              after the break this start time no longer fits
             </text>
           </>
         )}
@@ -100,14 +100,14 @@ export function OverlayFigure({
           x1={x1}
         />
         <text className="axis-title" x={x1} y={m.top - 28} textAnchor="end">
-          UTC under this alignment
+          UTC on this match
         </text>
         <XAxis
           ticks={ticks}
           sx={sx}
           y={m.top + plotH}
           format={(v) => fmtClock(v)}
-          title="time into the recording (m:ss)"
+          title="time into the recording, minutes:seconds"
           x0={m.left}
           x1={x1}
         />

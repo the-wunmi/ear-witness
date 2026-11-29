@@ -5,6 +5,7 @@ import {
   checkClaim,
   claimPlace,
   CreateCaseUploadFields,
+  windowText,
 } from '../src/index.js';
 
 const spliced: CaseBrief = {
@@ -77,6 +78,34 @@ describe('checkClaim', () => {
       ['time', 'consistent'],
     ]);
     expect(parts[1]!.reason).toContain('7:00');
+  });
+
+  it("can't tell the place when the grid frequency was set by hand", () => {
+    const [place] = checkClaim(
+      { place: 'GB', unedited: false, time: null },
+      50,
+      true,
+      spliced,
+      true,
+    );
+    expect(place).toMatchObject({ part: 'place', verdict: 'cant_tell' });
+    expect(place!.reason).toContain('set by hand');
+  });
+
+  it('keeps the other causes of a break beside a contradicted unedited claim', () => {
+    const [unedited] = checkClaim({ place: null, unedited: true, time: null }, 50, true, spliced);
+    expect(unedited!.reason).toBe(
+      'The hum breaks at 7:00. That usually means an edit, a pause, or a dropout in the recording or the line. Phone and internet calls can cause it too.',
+    );
+  });
+
+  it('writes a claimed window as plain English', () => {
+    expect(windowText('2026-10-15T12:00:00Z', '2026-10-15T16:00:00Z')).toBe(
+      '12:00 and 16:00 UTC on 15 Oct 2026',
+    );
+    expect(windowText('2026-10-15T23:00:00Z', '2026-10-16T01:30:00Z', 'to')).toBe(
+      '15 Oct 2026, 23:00 UTC to 16 Oct 2026, 01:30 UTC',
+    );
   });
 
   it("can't tell without hum, and says why", () => {

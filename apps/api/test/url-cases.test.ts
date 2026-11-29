@@ -92,7 +92,9 @@ describe('URL cases', () => {
     const d = await (await makeApp({})).run(`${base}/watch?v=1`);
     expect(d.status).toBe('failed');
     expect(d.error).toMatchObject({ step: 'fetch', code: 'unsupported_url' });
-    expect(d.error!.message).toMatch(/Apify/);
+    expect(d.error!.message).toMatch(/opens a web page/);
+    expect(d.error!.message).toMatch(/Download the recording and upload it/);
+    expect(d.error!.message).not.toMatch(/Apify/);
   });
 
   it('resolves web pages through Apify when enabled', async () => {

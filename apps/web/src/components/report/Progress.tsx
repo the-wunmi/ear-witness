@@ -2,7 +2,7 @@ import { type CaseDetail, claimEntered, type ClaimPart } from '@ear-witness/cont
 import { useEffect, useState } from 'react';
 import { useElementWidth } from '../../hooks/useElementWidth';
 import { VISIBLE_STEPS } from '../../lib/copy';
-import { fmtClock, fmtIn } from '../../lib/format';
+import { fmtClock } from '../../lib/format';
 import { FileLine } from './Exhibit';
 import { ClaimLedger } from './parts';
 import { Findings, pendingRow } from './Findings';
@@ -49,7 +49,7 @@ function useAnnouncements(d: CaseDetail): string {
   if (a && a.enf.detected) {
     const n = a.edits.discontinuities.length;
     next.push(
-      `cut:Cut check finished: ${n === 0 ? 'no break found' : n === 1 ? `one break ${fmtIn(a.edits.discontinuities[0]!.timeSec)}` : `${n} breaks`}.`,
+      `cut:Break check finished: ${n === 0 ? 'no break found' : n === 1 ? `one break, at ${fmtClock(a.edits.discontinuities[0]!.timeSec)}` : `${n} breaks`}.`,
     );
   }
   if (d.steps.some((s) => s.step === 'match' && s.status === 'succeeded'))
@@ -182,7 +182,7 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
     <div className="progress-strip">
       <StepStrip d={d} />
       <p className="small">
-        This page fills in by itself. You can leave and come back: the link is the report.
+        This page updates on its own. You can close it and come back later with the same link.
       </p>
     </div>
   );

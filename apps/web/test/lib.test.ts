@@ -118,8 +118,8 @@ describe('bars', () => {
     const cut = splicedAnalysis().edits.discontinuities[0]!;
     const m = cutMeasure(cut, t);
     expect(m.readings.map((r) => [r.label, r.value, r.needs])).toEqual([
-      ['Stands out (z)', '34.5', '10'],
-      ['Phase jump', expect.stringMatching(/^\d+°$/), '29°'],
+      ['Stands out (score z)', '34.5', '10'],
+      ['Jump out of step', expect.stringMatching(/^\d+°$/), '29°'],
     ]);
     expect(m.ratio).toBeCloseTo(3.45, 2);
     expect(weakestCut([cut, { ...cut, zScore: 12 }], t)!.readings[0]!.value).toBe('12.0');
@@ -129,8 +129,8 @@ describe('bars', () => {
     const c = splicedAnalysis().match.candidates[0]!;
     const m = timeMeasure({ ...c, zScore: 8.9, correlation: 0.997 }, t);
     expect(m.readings.map((r) => `${r.label} ${r.value} / ${r.needs} ${r.margin}`)).toEqual([
-      'Stands out (z) 8.9 / 5 +3.9',
-      'Match (r) 0.997 / 0.80 +0.197',
+      'Stands out (score z) 8.9 / 5 +3.9',
+      'Tracks the grid (r) 0.997 / 0.80 +0.197',
     ]);
     const g = gridMeasure(analysisFixture().grid, t)!;
     expect(g.readings[0]!.margin).toMatch(/^\+\d+\.\d\u00a0dB$/);
@@ -138,10 +138,12 @@ describe('bars', () => {
     expect(step.readings.map((r) => r.margin)).toEqual(['−5.8', '−8°']);
   });
 
-  it('publishes the bars and claims no error rate', () => {
+  it('publishes the thresholds and claims no error rate', () => {
     const rows = methodRows(t, 8);
-    expect(rows.find((r) => r.finding === 'Does the hum break?')!.rule).toContain('z 10 and 29°');
-    expect(rows.find((r) => r.finding === 'Hum in a frame')!.rule).toContain('8 s frame');
+    const breaks = rows.find((r) => r.finding === 'Does the hum break?')!.rule;
+    expect(breaks).toContain('at least z 10 and is at least 29°');
+    expect(breaks).toContain('8 s or more');
+    expect(rows.find((r) => r.finding === 'A one-second reading')!.rule).toContain('8 s window');
     expect(rows.some((r) => /one scale/.test(r.rule))).toBe(false);
     expect(NO_ERROR_RATE).toContain('no error rate is claimed');
   });

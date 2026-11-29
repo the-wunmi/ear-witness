@@ -28,39 +28,39 @@ function limitsOf(d: CaseDetail, a: AnalyzeResult, timing: Timing | null) {
   if (timing && scope)
     here.push([
       'Other days',
-      `${scope} The time found is a candidate: a match on another day cannot be ruled out.`,
+      `${scope} The time is a best fit. Another day could fit as well or better.`,
     ]);
   here.push(
     cuts
       ? [
           'Why the hum breaks',
-          'A break can be an honest edit, a pause and resume, or a dropout. It shows that the recording is not one continuous capture, not that anything was hidden.',
+          'A break is not proof that anything was cut or hidden. §2 says what causes one.',
         ]
       : [
           'Small cuts',
-          'A cut that lands at a matching phase and frequency can be missed, so finding no break is weaker evidence than finding one.',
+          'A cut can be missed if it keeps the hum in step, or falls where the hum is too faint to read, so finding no break proves less than finding one.',
         ],
   );
   const general: Limit[] = [
     [
       'Where on the grid',
-      'A grid spans many countries. Hum on one frequency is not consistent with a grid on the other as its source, but it cannot place a recording within its own grid.',
+      'One grid can cover many countries. The hum can rule out a country whose grid runs at the other frequency, but it cannot say where on its own grid a recording was made.',
     ],
     [
       'The people',
-      'Who is speaking, or whether they are telling the truth. The hum carries nothing about them.',
+      'The hum says nothing about who is speaking or whether they are telling the truth.',
     ],
     [
       'Other sources of hum',
-      'Generators, inverters, UPS units and equipment built for the other frequency make hum too. A hum that contradicts a claimed place may come from such a source rather than the grid.',
+      'Generators, inverters, backup power units and equipment built for the other frequency make hum too. A hum that does not fit a claimed place may come from such a source rather than the grid.',
     ],
     [
       'Compression and resampling',
-      'Lossy codecs, noise suppression and resampling can weaken or smear the hum. A clean trace survives them; a faint one may not, and a re-encoded copy can lose hum the original had.',
+      'Lossy codecs, noise suppression and resampling can weaken or smear the hum. Clear hum survives them; faint hum may not, and a re-encoded copy can lose hum the original had.',
     ],
     [
-      'The bars',
-      'Each bar is the engine’s own and has not been validated against casework, so no error rate is claimed.',
+      'The thresholds',
+      'Ear Witness sets its own thresholds. They have not been tested against real casework, so no error rate is claimed.',
     ],
   ];
   const unchecked: Limit[] = [
@@ -71,7 +71,7 @@ function limitsOf(d: CaseDetail, a: AnalyzeResult, timing: Timing | null) {
     ],
     [
       'Hum added or removed',
-      'Hum can be filtered out or laid in on purpose. Nothing here tests for that.',
+      'Hum can be filtered out or laid in on purpose. Ear Witness does not test for that.',
     ],
     ...(a.match.searched.length
       ? [
@@ -90,7 +90,7 @@ function driftLimit(durationSec: number): Limit {
   const off = durationSec * 0.001;
   return [
     'Speed and clock drift',
-    `A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over ${fmtLength(durationSec)} is already ${off < 0.1 ? 'under 0.1' : fmtNum(off, 1)}\u00a0s. No speed correction was tried, so each ± covers the grid record’s resolution only.`,
+    `A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over ${fmtLength(durationSec)} is already ${off < 0.1 ? 'under 0.1' : fmtNum(off, 1)}\u00a0s. No speed correction was tried, so the ± figures allow only for the grid record’s step size, not for speed errors.`,
   ];
 }
 
@@ -132,10 +132,15 @@ export function Limits({
   );
 }
 
-function processingRecord(d: CaseDetail): string {
+/** The steps as run. A time check that had no record to search says so rather than "timed". */
+function processingRecord(d: CaseDetail, a: AnalyzeResult): string {
   const done = VISIBLE_STEPS.map(({ step, done: word }) => {
     const s = d.steps.find((x) => x.step === step);
     if (!s || s.status !== 'succeeded') return null;
+    if (step === 'match' && a.match.status !== 'matched' && a.match.status !== 'inconclusive')
+      return a.match.reason === 'no_reference_for_grid'
+        ? `timing skipped (no ${a.grid.nominalHz ?? 'mains'}\u00a0Hz grid record held)`
+        : 'timing skipped';
     const took = s.durationMs !== null && s.durationMs >= 50 ? ` in ${fmtMs(s.durationMs)}` : '';
     return `${word.toLowerCase()}${took}`;
   }).filter(Boolean);
@@ -171,34 +176,39 @@ export function Appendix({
         <dl className="method">
           <dt>Tracing</dt>
           <dd>
-            A short-time spectrum in {fmtNum(a.params.frameSec, 0)}&nbsp;s frames every{' '}
+            A short-time spectrum in {fmtNum(a.params.frameSec, 0)}&nbsp;s windows every{' '}
             {fmtNum(a.params.hopSec, 0)} s around harmonics{' '}
             {a.enf.harmonicsUsed.join(', ') || a.params.harmonics.join(', ')} of {a.grid.nominalHz}{' '}
-            Hz. A frame counts when its hum is {fmtDb(t.frameSnrDb)} above the noise beside it.
+            Hz. A reading counts when its hum is {fmtDb(t.frameSnrDb)} above the noise beside it.
             {a.quality.frameErrorHz !== null &&
-              ` Frame error, one standard deviation: ${fmtMilliHz(a.quality.frameErrorHz)}.`}{' '}
-            Because each one-second reading comes from a frame {fmtNum(a.params.frameSec, 0)} s
+              ` Estimated error of one reading (from the hum’s strength, not measured), one standard deviation: ${fmtMilliHz(a.quality.frameErrorHz)}.`}{' '}
+            Because each one-second reading comes from a window {fmtNum(a.params.frameSec, 0)} s
             long, neighbouring readings share most of their audio and are not independent.
             Correlations between such curves run higher than independent samples would give, so r
-            and z are used to rank placements, not as probabilities.
+            and z rank start times; they are not probabilities.
           </dd>
           {s && (
             <>
               <dt>Time search</dt>
               <dd>
-                {searchedFull(d, a)} {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)},{' '}
-                {fmtInt(offsetsTried(a))} alignments, at the record&rsquo;s{' '}
-                {s.periodSec ? `${fmtNum(s.periodSec, 0)}\u00a0s` : ''} resolution. Each placement
-                scores r, the correlation of the two curves, and z, how far that r stands out from
-                all the others tried. The record is averaged over the same{' '}
+                {searchedFull(d, a)} {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}:{' '}
+                {fmtInt(offsetsTried(a))} start times
+                {s.periodSec
+                  ? `, one every ${fmtNum(s.periodSec, 0)}\u00a0s, the record’s step size`
+                  : ''}
+                . Each start time gets two numbers: r, the plain correlation of the two curves, and
+                z, which ranks it. z comes from a second correlation, taken after slow drifts longer
+                than a minute are removed, and says how far that score stands above all the other
+                start times tried. The record is averaged over the same{' '}
                 {fmtNum(a.params.frameSec, 0)} s as each reading before it is compared.
               </dd>
             </>
           )}
-          <dt id="method-bars">Bars</dt>
+          <dt id="method-bars">Thresholds</dt>
           <dd>
-            Each reading and the bar it had to pass are listed under the findings, from the values
-            this analysis used. <a href="/method#bars">Method</a> explains how each bar is set.
+            Each reading and the threshold it had to clear are listed under the findings, with the
+            values this analysis used. <a href="/method#bars">Method</a> explains how each threshold
+            is set.
           </dd>
           <dt>Practice</dt>
           <dd>
@@ -211,7 +221,7 @@ export function Appendix({
             Witness is not accredited against either.
           </dd>
           <dt>Processing</dt>
-          <dd>{processingRecord(d)}</dd>
+          <dd>{processingRecord(d, a)}</dd>
           <dt>Files</dt>
           <dd>
             {evidence && (
@@ -230,8 +240,8 @@ export function Appendix({
         {plates.length > 0 && (
           <details className="disclose no-print">
             <summary>
-              Raw engine output: {plural(plates.length, 'plot')} as drawn by the analyser, unstyled,
-              x axis in seconds
+              Raw engine output: {plural(plates.length, 'plot')} as the analyser drew them,
+              unstyled, x axis in seconds
             </summary>
             <div className="plates">
               {plates.map((p) => (

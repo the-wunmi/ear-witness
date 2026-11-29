@@ -113,7 +113,7 @@ describe.skipIf(!haveEngine)(`end to end with the real engine (${REAL_ENF})`, ()
     expect(d.media!.format).toMatch(/mp4/);
   });
 
-  it('reports "No ENF detected" for pure noise', async () => {
+  it('reports "No mains hum detected" for pure noise', async () => {
     const d = await runUpload(
       synthHumWav(path.join(dir, 'noise.wav'), {
         durationSec: 60,
@@ -128,7 +128,7 @@ describe.skipIf(!haveEngine)(`end to end with the real engine (${REAL_ENF})`, ()
     expect(d.analysis!.match.status).toBe('not_applicable');
     expect(d.analysis!.match.reason).toBe('grid_unknown');
     expect(d.steps.find((s) => s.step === 'match')!.status).toBe('skipped');
-    expect(d.headline).toMatch(/No ENF detected/);
+    expect(d.headline).toMatch(/No mains hum detected/);
     expect(d.verdict!.findings.find((f) => f.topic === 'time')!.statement).not.toMatch(
       /not requested/,
     );

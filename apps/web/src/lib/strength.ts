@@ -29,7 +29,7 @@ export function thresholdsOf(a: AnalyzeResult | null | undefined): EngineThresho
 
 /** One measured quantity beside the value the engine requires before it reports the finding. */
 export interface Reading {
-  /** What was measured, in words: "Stands out (z)". */
+  /** What was measured, in words: "Stands out (score z)". */
   label: string;
   value: string;
   needs: string;
@@ -74,7 +74,7 @@ export function gridMeasure(g: GridResult, t: EngineThresholds): Measure | null 
   return {
     readings: [
       {
-        label: 'Hum above noise, combined',
+        label: 'Hum above background noise, combined',
         value: fmtDb(winner),
         needs: fmtDb(t.gridMinCombinedSnrDb),
         margin: over(winner - t.gridMinCombinedSnrDb, 1, '\u00a0dB'),
@@ -97,7 +97,7 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
   if (d.zScore !== null) {
     const bar = d.phaseJumpRad !== null ? t.phaseZ : t.freqZ;
     readings.push({
-      label: 'Stands out (z)',
+      label: 'Stands out (score z)',
       value: fmtZ(d.zScore),
       needs: fmtNum(bar, 0),
       margin: over(d.zScore - bar, 1),
@@ -106,7 +106,7 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
   }
   if (d.phaseJumpRad !== null) {
     readings.push({
-      label: 'Phase jump',
+      label: 'Jump out of step',
       value: fmtDegrees(d.phaseJumpRad),
       needs: fmtDegrees(t.phaseMinRad),
       margin: degreesOver(d.phaseJumpRad, t.phaseMinRad),
@@ -138,21 +138,21 @@ function degreesOver(rad: number, bar: number): string {
   return `${diff > 0 ? '+' : ''}${fmtNum(diff, 0)}°`;
 }
 
-/** The largest phase step when no break was reported, against the bars it fell short of. */
+/** The largest jump out of step when no break was reported, against the thresholds it fell short of. */
 export function stepMeasure(
   step: { phaseJumpRad: number; zScore: number },
   t: EngineThresholds,
 ): Measure {
   const readings: Reading[] = [
     {
-      label: 'Largest phase step, stands out (z)',
+      label: 'Largest jump out of step, score (z)',
       value: fmtZ(step.zScore),
       needs: fmtNum(t.phaseZ, 0),
       margin: over(step.zScore - t.phaseZ, 1),
       ratio: step.zScore / t.phaseZ,
     },
     {
-      label: 'Largest phase step, size',
+      label: 'Largest jump out of step, size',
       value: fmtDegrees(step.phaseJumpRad),
       needs: fmtDegrees(t.phaseMinRad),
       margin: degreesOver(step.phaseJumpRad, t.phaseMinRad),
@@ -171,14 +171,14 @@ export function weakestCut(cuts: Discontinuity[], t: EngineThresholds): Measure 
 export function timeMeasure(c: MatchCandidate, t: EngineThresholds): Measure {
   const readings: Reading[] = [
     {
-      label: 'Stands out (z)',
+      label: 'Stands out (score z)',
       value: fmtZ(c.zScore),
       needs: fmtNum(t.matchZ, 0),
       margin: over(c.zScore - t.matchZ, 1),
       ratio: c.zScore / t.matchZ,
     },
     {
-      label: 'Match (r)',
+      label: 'Tracks the grid (r)',
       value: fmtR(c.correlation),
       needs: fmtR(t.matchCorrelation, 2),
       margin: over(c.correlation - t.matchCorrelation, 3),
@@ -188,7 +188,7 @@ export function timeMeasure(c: MatchCandidate, t: EngineThresholds): Measure {
   return { readings, ratio: Math.min(...readings.map((r) => r.ratio)) };
 }
 
-/** The bars in Method, built from the same constants the report used. */
+/** The thresholds in Method, built from the same constants the report used. */
 export function methodRows(
   t: EngineThresholds,
   frameSec?: number,
@@ -196,27 +196,32 @@ export function methodRows(
   return [
     {
       finding: 'Which grid?',
-      rule: `The stronger harmonic family must reach ${fmtDb(t.gridMinCombinedSnrDb)} combined and lead the other family by ${fmtDb(t.gridMinMarginDb)}. Combined is the power mean of a family’s two strongest harmonics, each a peak’s height over the noise beside it, from one spectrum of the whole recording.`,
+      rule: `One family of hum, 50 Hz and its multiples or 60 Hz and its multiples, must reach ${fmtDb(t.gridMinCombinedSnrDb)} above background noise, combined, and beat the other family by ${fmtDb(t.gridMinMarginDb)}. If you set the grid by hand, this test is skipped.`,
     },
     {
       finding: 'Does the hum break?',
-      rule: `A phase jump is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. A smaller step is not reported. ${confidenceRule(t)}`,
+      rule: `A jump out of step is reported when it scores at least z ${fmtNum(t.phaseZ, 0)} and is at least ${fmtDegrees(t.phaseMinRad)}. A frequency step needs at least z ${fmtNum(t.freqZ, 0)} and a step of ${fmtHz(t.freqMinStepHz)}, or more when the hum is noisy. Each must also pass a combined test, which in practice means clearing both thresholds with some room. A fade-out is reported when the hum stays too faint to read for 8 s or more.`,
     },
     {
       finding: 'What is missing? When was it recorded?',
-      rule: `A placement counts as a match at z ${fmtNum(t.matchZ, 0)} and r ${fmtR(t.matchCorrelation, 2)} over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes. A gap is measured only between two pieces that each match. Only the claimed window, or else every day held when the case runs, is searched, so a time is always a candidate.`,
+      rule: `A start time counts as a match when it scores at least z ${fmtNum(t.matchZ, 0)} and tracks the grid record at r ${fmtR(t.matchCorrelation, 2)} or more, over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes of clear hum. A gap is measured only between two parts that each match. Only the claimed window, or else every day of record held when the case runs, is searched, so a time is always the best fit among the days searched.`,
     },
     {
-      finding: 'Hum in a frame',
-      rule: `A one-second reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}frame stands ${fmtDb(t.frameSnrDb)} above the noise beside it. This per-frame test differs from the whole-recording grid test above.`,
+      finding: 'A one-second reading',
+      rule: `A reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}window stands ${fmtDb(t.frameSnrDb)} above the noise beside it. This differs from the whole-recording grid test above.`,
     },
   ];
 }
 
-/** What the engine’s confidence for a break is, as part of the break bar. */
-function confidenceRule(t: EngineThresholds): string {
-  return `Each must also reach a confidence of ${fmtNum(t.editMinConfidence, 1)}: a score from 0 to 1 that rises as z clears its bar and as the size of the jump clears its bar (the product of two smooth ramps; a phase jump and a frequency step at the same moment combine as 1 − (1 − a)(1 − b)). In practice it asks for z a few points over its bar and a jump a little over its bar.`;
+/** The technical detail behind the thresholds, for readers who want the formulas. */
+export function technicalNotes(t: EngineThresholds): string[] {
+  return [
+    'Grid: a family’s combined level is the power mean of its two strongest harmonics, each a peak’s height over the noise beside it, from one spectrum of the whole recording.',
+    'Breaks: z is counted in robust standard deviations, taken from the median, so one large step does not stretch the scale. The frequency-step size threshold rises with the estimated error of one reading on noisy recordings.',
+    `Combined test: a break must score ${fmtNum(t.editMinConfidence, 1)} on a scale of 0 to 1 that rises as z clears its threshold and as the size of the jump clears its threshold. It is the product of two smooth ramps; a jump out of step and a frequency step at the same moment combine as 1 − (1 − a)(1 − b).`,
+    'Time: r is the plain correlation of the recording and the grid record. z comes from a second correlation, taken after slow drifts longer than a minute are removed, and counts how many standard deviations that score stands above the mean over every start time tried. The two can rank start times differently.',
+  ];
 }
 
 export const NO_ERROR_RATE =
-  'The bars are the engine’s own and have not been validated against casework. Clearing a bar says the engine would report the finding, not how likely it is to be wrong: no error rate is claimed.';
+  'Ear Witness sets its own thresholds. They have not been tested against real casework, so no error rate is claimed: clearing a threshold means Ear Witness reports the finding, not that the finding is unlikely to be wrong.';
