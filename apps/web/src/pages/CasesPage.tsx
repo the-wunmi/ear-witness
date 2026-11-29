@@ -146,8 +146,7 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
           <td className="register__cell">
             {start ? (
               <>
-                <span className="nowrap">{start}</span>{' '}
-                <span className="muted">(candidate)</span>
+                <span className="nowrap">{start}</span> <span className="muted">(candidate)</span>
               </>
             ) : (
               <span className="muted">cannot tell</span>

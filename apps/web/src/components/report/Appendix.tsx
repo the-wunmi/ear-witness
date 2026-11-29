@@ -152,10 +152,11 @@ export function Appendix({
               <dt>Time search</dt>
               <dd>
                 Searched {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}, {fmtInt(offsetsTried(a))}{' '}
-                alignments, at the record&rsquo;s {s.periodSec ? `${fmtNum(s.periodSec, 0)}\u00a0s` : ''}{' '}
-                resolution. Each placement scores r, the correlation of the two curves, and z, how
-                far that r stands out from all the others tried. The record is averaged over the
-                same {fmtNum(a.params.frameSec, 0)} s as each reading before it is compared.
+                alignments, at the record&rsquo;s{' '}
+                {s.periodSec ? `${fmtNum(s.periodSec, 0)}\u00a0s` : ''} resolution. Each placement
+                scores r, the correlation of the two curves, and z, how far that r stands out from
+                all the others tried. The record is averaged over the same{' '}
+                {fmtNum(a.params.frameSec, 0)} s as each reading before it is compared.
               </dd>
             </>
           )}

@@ -98,7 +98,9 @@ export function Provenance({
   const held = searched ? refs.data?.sources.find((s) => s.source === searched.source) : undefined;
   const fetched = d.steps.find((x) => x.step === 'fetch')?.finishedAt ?? null;
   const via =
-    m?.fetchedVia === 'apify' ? 'Downloaded by a media extractor from a post at' : 'Downloaded from';
+    m?.fetchedVia === 'apify'
+      ? 'Downloaded by a media extractor from a post at'
+      : 'Downloaded from';
   return (
     <dl className="exhibit" id="provenance" aria-label="Provenance">
       <dt>File</dt>

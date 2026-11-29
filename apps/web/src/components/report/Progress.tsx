@@ -95,8 +95,8 @@ export function StepStrip({ d }: { d: CaseDetail }) {
   if (d.status === 'queued')
     return (
       <p className="steps steps--line">
-        <span className="steps__now">In the queue.</span> Analysis starts when an analyser is
-        free. {clock}
+        <span className="steps__now">In the queue.</span> Analysis starts when an analyser is free.{' '}
+        {clock}
       </p>
     );
   return (
@@ -185,7 +185,11 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
       id === 'grid' ? 'place' : id === 'cut' ? 'unedited' : id === 'when' ? 'time' : null;
     if (!part) return undefined;
     const asked =
-      part === 'place' ? !!d.claim?.place : part === 'unedited' ? !!d.claim?.unedited : !!d.claim?.time;
+      part === 'place'
+        ? !!d.claim?.place
+        : part === 'unedited'
+          ? !!d.claim?.unedited
+          : !!d.claim?.time;
     return asked ? { pending: part } : { notClaimed: part };
   };
   return (

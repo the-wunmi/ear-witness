@@ -7,10 +7,7 @@ import { Verdict } from './parts';
 import { QUESTIONS } from './ReportFrame';
 
 export type RowClaim =
-  | ClaimPart
-  | { notClaimed: ClaimPart['part'] }
-  | { pending: ClaimPart['part'] }
-  | null;
+  ClaimPart | { notClaimed: ClaimPart['part'] } | { pending: ClaimPart['part'] } | null;
 
 export interface Row {
   id: string;
@@ -152,8 +149,8 @@ export function Readings({ rows }: { rows: Row[] }) {
       <p className="footnote">
         <b>z</b> counts how far a value stands out from the ordinary, in robust standard deviations.{' '}
         <b>r</b> is the correlation of the recording with the grid record, 1.000 when they move
-        identically. A finding&rsquo;s strength is its weakest reading. <a href="/method#bars">How
-        the bars are set</a>
+        identically. A finding&rsquo;s strength is its weakest reading.{' '}
+        <a href="/method#bars">How the bars are set</a>
       </p>
     </details>
   );

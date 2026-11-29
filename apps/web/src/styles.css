@@ -2304,13 +2304,17 @@ details.disclose[open] > summary {
 
   @bottom-left {
     content: 'Ear Witness. Automated analysis, not reviewed by an examiner.';
-    font: 8pt 'Libre Franklin Variable', sans-serif;
+    font:
+      8pt 'Libre Franklin Variable',
+      sans-serif;
     color: #5c636a;
   }
 
   @bottom-right {
     content: 'Page ' counter(page) ' of ' counter(pages);
-    font: 8pt 'Libre Franklin Variable', sans-serif;
+    font:
+      8pt 'Libre Franklin Variable',
+      sans-serif;
     color: #5c636a;
   }
 }

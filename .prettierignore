@@ -11,3 +11,4 @@ data
 packages/contracts/engine.schema.json
 **/fixtures/sample
 packages/grid-refs/tests/fixtures
+design

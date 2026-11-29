@@ -17,3 +17,6 @@ __pycache__/
 .ruff_cache/
 .DS_Store
 *.log
+
+# design scratch output
+design/.data-*/

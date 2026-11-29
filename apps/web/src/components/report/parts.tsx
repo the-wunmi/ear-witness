@@ -71,19 +71,8 @@ const ORDINAL = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
  * Fig. 2: every harmonic of both families on one shared axis, so a 50 Hz bar and a 60 Hz bar can
  * be compared by eye. Combined levels sit on the same axis, with the bar a grid is called from.
  */
-export function HarmonicFigure({
-  g,
-  t,
-  id,
-}: {
-  g: GridResult;
-  t: EngineThresholds;
-  id: string;
-}) {
-  const values = g.candidates.flatMap((c) => [
-    c.combinedSnrDb,
-    ...c.harmonics.map((h) => h.snrDb),
-  ]);
+export function HarmonicFigure({ g, t, id }: { g: GridResult; t: EngineThresholds; id: string }) {
+  const values = g.candidates.flatMap((c) => [c.combinedSnrDb, ...c.harmonics.map((h) => h.snrDb)]);
   const ticks = niceTicks(0, Math.max(t.gridMinCombinedSnrDb * 1.5, ...values), 5);
   const top = ticks[ticks.length - 1] ?? 20;
   const at = (v: number) => Math.max(0, Math.min(1, v / top));

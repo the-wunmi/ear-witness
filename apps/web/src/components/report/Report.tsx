@@ -190,8 +190,7 @@ function findingRows(
     c && 'verdict' in c ? { part, verdict: c.verdict, reason } : c;
 
   const spliced = !!timing && timing.joints.length > 0;
-  if (!matchDone)
-    rows.push(pendingRow('missing', 'What is missing?', unedited));
+  if (!matchDone) rows.push(pendingRow('missing', 'What is missing?', unedited));
   else if (spliced && timing) {
     const missing = timing.joints.filter((j) => j.kind === 'missing');
     const res = timing.resolutionSec;
@@ -199,7 +198,9 @@ function findingRows(
     rows.push({
       id: 'missing',
       q: 'What is missing?',
-      value: missing.length ? `${fmtLength(total)} ± ${2 * res * missing.length} s` : 'Nothing missing',
+      value: missing.length
+        ? `${fmtLength(total)} ± ${2 * res * missing.length} s`
+        : 'Nothing missing',
       sub: missing.length
         ? missing.length === 1
           ? `of real time, between pieces ${missing[0]!.from} and ${missing[0]!.to}`
@@ -327,7 +328,10 @@ function verdictOf(
 
   sentences.push(
     placeBad
-      ? { text: `The hum is ${hz}\u00a0Hz, which is not consistent with the claimed place.`, alarm: true }
+      ? {
+          text: `The hum is ${hz}\u00a0Hz, which is not consistent with the claimed place.`,
+          alarm: true,
+        }
       : { text: `The hum is ${hz}\u00a0Hz.`, alarm: false },
   );
 
@@ -369,8 +373,8 @@ function figOneCaption(a: AnalyzeResult): ReactNode {
   const faint = readings < a.enf.timesSec.length;
   return (
     <>
-      <b>Fig. 1.</b> The {a.grid.nominalHz}&nbsp;Hz hum&rsquo;s frequency, one reading a second
-      from overlapping {fmtInt(a.params.frameSec)}&nbsp;s windows ({plural(readings, 'reading')}).{' '}
+      <b>Fig. 1.</b> The {a.grid.nominalHz}&nbsp;Hz hum&rsquo;s frequency, one reading a second from
+      overlapping {fmtInt(a.params.frameSec)}&nbsp;s windows ({plural(readings, 'reading')}).{' '}
       {first && cuts.length === 1
         ? `The red line marks the break ${fmtIn(first.timeSec)}. `
         : cuts.length > 1
@@ -555,10 +559,9 @@ export function Report({ d }: { d: CaseDetail }) {
           </h3>
           <div className="prose">
             <p>
-              The hum is consistent with a {hz}&nbsp;Hz grid and not with a{' '}
-              {hz === 50 ? 60 : 50}&nbsp;Hz one. A grid spans many countries, and {hz}&nbsp;Hz
-              equipment or playback would leave the same hum, so this names a frequency, not a
-              place.
+              The hum is consistent with a {hz}&nbsp;Hz grid and not with a {hz === 50 ? 60 : 50}
+              &nbsp;Hz one. A grid spans many countries, and {hz}&nbsp;Hz equipment or playback
+              would leave the same hum, so this names a frequency, not a place.
             </p>
           </div>
           <HarmonicFigure g={a.grid} t={t} id="fig-2" />
@@ -572,9 +575,11 @@ export function Report({ d }: { d: CaseDetail }) {
             <>
               <div className="prose">
                 <p>
-                  Mains hum keeps a steady phase from one second to the next. Where audio is
-                  joined, or a recorder pauses and resumes, the phase jumps;{' '}
-                  {cuts.length === 1 ? 'that happens once here.' : `that happens ${cuts.length} times here.`}{' '}
+                  Mains hum keeps a steady phase from one second to the next. Where audio is joined,
+                  or a recorder pauses and resumes, the phase jumps;{' '}
+                  {cuts.length === 1
+                    ? 'that happens once here.'
+                    : `that happens ${cuts.length} times here.`}{' '}
                   The hum alone cannot say which.
                 </p>
               </div>
@@ -629,9 +634,9 @@ export function Report({ d }: { d: CaseDetail }) {
           ) : (
             <div className="prose">
               <p>
-                Mains hum keeps a steady phase from one second to the next, and nowhere here does
-                it jump far enough to report. A cut that lands in phase can still be missed, so
-                this is weaker evidence than a break.
+                Mains hum keeps a steady phase from one second to the next, and nowhere here does it
+                jump far enough to report. A cut that lands in phase can still be missed, so this is
+                weaker evidence than a break.
               </p>
             </div>
           )}
@@ -734,7 +739,9 @@ export function Report({ d }: { d: CaseDetail }) {
                   hz === 60 &&
                   'Open per-second grid records exist mainly for 50 Hz grids, so 60 Hz recordings get the grid and break checks only.'}
                 {searched &&
-                  keepUnits(` Searched ${searchedSpan(searched)}, ${fmtInt(offsetsTried(a))} alignments.`)}
+                  keepUnits(
+                    ` Searched ${searchedSpan(searched)}, ${fmtInt(offsetsTried(a))} alignments.`,
+                  )}
               </p>
             )}
           </div>
@@ -872,8 +879,7 @@ function ClockSection({
   fig: number;
   caption: ReactNode;
 }) {
-  const mean =
-    series.data && stretches.length ? meanDifference(a, stretches, series.data) : null;
+  const mean = series.data && stretches.length ? meanDifference(a, stretches, series.data) : null;
   return (
     <figure className="figure" id={`fig-${fig}`}>
       {series.data ? (

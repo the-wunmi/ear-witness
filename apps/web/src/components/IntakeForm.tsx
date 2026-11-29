@@ -52,11 +52,19 @@ type TimeError = { field: 'from' | 'to'; text: string } | null;
 function timeError(from: string, to: string): TimeError {
   const bad = (v: string) => v.trim() !== '' && !utcInputToIso(v);
   if (bad(from))
-    return { field: 'from', text: 'Write it as year-month-day hour:minute, for example 2026-10-15 12:00.' };
+    return {
+      field: 'from',
+      text: 'Write it as year-month-day hour:minute, for example 2026-10-15 12:00.',
+    };
   if (bad(to))
-    return { field: 'to', text: 'Write it as year-month-day hour:minute, for example 2026-10-15 16:00.' };
-  if (from.trim() && !to.trim()) return { field: 'to', text: 'Give both ends of the claimed time, or neither.' };
-  if (!from.trim() && to.trim()) return { field: 'from', text: 'Give both ends of the claimed time, or neither.' };
+    return {
+      field: 'to',
+      text: 'Write it as year-month-day hour:minute, for example 2026-10-15 16:00.',
+    };
+  if (from.trim() && !to.trim())
+    return { field: 'to', text: 'Give both ends of the claimed time, or neither.' };
+  if (!from.trim() && to.trim())
+    return { field: 'from', text: 'Give both ends of the claimed time, or neither.' };
   if (from.trim() && to.trim() && !windowPreview(from, to))
     return { field: 'to', text: 'The claimed time must end after it starts.' };
   return null;
@@ -442,9 +450,8 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               ) : preview ? (
                 outside ? (
                   <>
-                    Read as {preview}.{' '}
-                    <b>No grid record is held for that window</b>, so the time will come back as
-                    cannot tell.
+                    Read as {preview}. <b>No grid record is held for that window</b>, so the time
+                    will come back as cannot tell.
                   </>
                 ) : (
                   `Read as ${preview}. Only this window is searched for a time match.`

@@ -249,7 +249,10 @@ export function HumFigure({ a, cuts, cursor, onCursor, frameSnrDb }: Props) {
     <>
       {ys.length.toLocaleString('en-GB')} readings, {fmtHz(Math.min(...ys), 3)} to{' '}
       {fmtHz(Math.max(...ys), 3)}
-      {st ? `; median ${fmtDb(st.medianSnrDb)} above noise, counting from ${fmtDb(frameSnrDb)}` : ''}.
+      {st
+        ? `; median ${fmtDb(st.medianSnrDb)} above noise, counting from ${fmtDb(frameSnrDb)}`
+        : ''}
+      .
     </>
   );
   return (

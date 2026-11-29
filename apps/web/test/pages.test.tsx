@@ -141,11 +141,11 @@ describe('a spliced, timed report', () => {
       'What is missing?',
       'When was it recorded?',
     ]);
-    expect(within(table).getAllByRole('columnheader').map((c) => c.textContent)).toEqual([
-      'Question',
-      'Finding',
-      'Claim',
-    ]);
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((c) => c.textContent),
+    ).toEqual(['Question', 'Finding', 'Claim']);
     expect(rows[1]).toHaveTextContent(`Yes, 5:00${NB}in`);
     expect(rows[1]).toHaveTextContent('Strength: above its bar');
     expect(rows[1]).not.toHaveTextContent('z 34.5');
@@ -190,9 +190,7 @@ describe('a spliced, timed report', () => {
   it('draws the pieces on the grid record clock with the missing stretch named', async () => {
     const calls = stubApi();
     renderAt(`/cases/${spliced().slug}`, spliced());
-    expect(
-      await screen.findByText(`2${NB}min 00${NB}s not in the recording`),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(`2${NB}min 00${NB}s not in the recording`)).toBeInTheDocument();
     expect(screen.getByText('13:25:00 to 13:27:00')).toBeInTheDocument();
     expect(calls.some((c) => c.startsWith('GET /api/references/gb_neso/series'))).toBe(true);
   });

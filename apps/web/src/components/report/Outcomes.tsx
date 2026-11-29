@@ -249,9 +249,11 @@ export function FailedReport({ d }: { d: CaseDetail }) {
           <dl className="method">
             <dt>Steps</dt>
             <dd>
-              {[...reached.map((r) => `${r} ✓`), `${failedWord} failed`, 'later steps not run'].join(
-                ', ',
-              )}
+              {[
+                ...reached.map((r) => `${r} ✓`),
+                `${failedWord} failed`,
+                'later steps not run',
+              ].join(', ')}
               .
             </dd>
             <dt>Error</dt>

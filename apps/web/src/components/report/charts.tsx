@@ -208,7 +208,12 @@ export function Cursor({
       )}
       <rect className="cursor-label" x={bx} y={by} width={w} height={h} />
       {lines.map((l, i) => (
-        <text key={l} x={bx + 7} y={by + 17 + i * 15} className={i === 0 ? 'label-strong' : undefined}>
+        <text
+          key={l}
+          x={bx + 7}
+          y={by + 17 + i * 15}
+          className={i === 0 ? 'label-strong' : undefined}
+        >
           {l}
         </text>
       ))}
