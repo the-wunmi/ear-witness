@@ -61,7 +61,6 @@ interpreter managed by uv.
  │                                  │ reads                     │ writes                               │
  │  DATA_DIR/ (persistent disk)     └────────── DATA_DIR/refs/<source>/… ◄────┘                        │
  │    ear-witness.db (SQLite WAL)   DATA_DIR/cases/<slug>/…   DATA_DIR/tmp/                             │
- │  service "refsync" (optional sprite-env service: loop running `gridrefs sync` hourly)              │
  └────────────────────────────────────────────────────────────────────────────────────────────────────┘
           │ HTTPS, no Authorization header (gateway injects credentials)
           ▼
@@ -262,7 +261,7 @@ enf version
 
 - stdout carries exactly one JSON document: `AnalyzeResult`, `MatchCommandResult`, `SelftestResult`, or `{"version": "..."}` for `version`. stderr carries logs only.
 - Exit code 0 means success. Exit code 2 means bad input (unreadable or non-WAV file, sample rate below 400 Hz, clip shorter than 2 s, which gives code `too_short`). Exit code 1 means an internal error. On a non-zero exit, stdout is an `EngineError`.
-- `analyze` writes `<out>/analysis.json` (identical to stdout) and PNGs `spectrogram.png` and `enf_curve.png`. With `--refs` it also runs matching in-process, so `match` is filled and `match_overlay.png` may be written. Without `--refs`, `match = {status:"not_applicable", reason:"not_requested", nominalHz, searched:[], candidates:[], overlay:null}`.
+- `analyze` writes `<out>/analysis.json` (identical to stdout) and PNGs `spectrogram.png` and `enf_curve.png`. With `--refs` it also runs matching in-process, so `match` is filled and `match_overlay.png` may be written. Without `--refs`, `match = {status:"not_applicable", reason:"not_requested", nominalHz, searched:[], candidates:[], overlay:null, segments:[]}`.
 - `match` writes `<out>/match.json` and `match_overlay.png` when there is a candidate.
 - The output is deterministic: identical input gives identical numbers, with a fixed RNG seed for the significance estimate.
 - The caller enforces timeouts: `ENGINE_TIMEOUT_SEC`, default 600.
@@ -274,6 +273,7 @@ is accepted, and harmonics above Nyquist minus a margin are dropped).
 - ENF: STFT with `frameSec` windows (default 8 s, Hann, zero-padded to ≥ 0.01 Hz bin spacing), `hopSec` hop (default 1 s), band ±1 Hz around each usable harmonic. Find the peak per frame per harmonic with quadratic (parabolic on log-magnitude) interpolation, divide by k, and combine harmonics weighted by per-frame SNR. Frames below an SNR threshold get `null`. `detected` requires `validFrameRatio ≥ 0.5` and median SNR above a threshold. Report `stats`, and `quality.frameErrorHz` from a CRLB-style or residual-based estimate.
 - Edits: robust z-score (median/MAD) on the first difference of the valid trace. Flag `frequency_jump` where |z| > threshold and the step exceeds the estimated noise. Flag `phase_jump` from phase continuity of the dominant harmonic between overlapping frames, after removing the expected phase advance. Flag `gap` for runs of null frames ≥ 3 s inside an otherwise good trace. Merge events within 2 s of each other. Enforce a minimum segment length. `status` is `not_assessed` when ENF is not detected.
 - Match: resample the reference to the ENF hop. For each source whose `nominalHz` equals the grid, slide the mean-removed clip curve over the reference (FFT-based normalized cross-correlation that handles NaN gaps via masked sums), and compute RMSE at the peaks. Return the top 10 candidates, separated by at least 5 minutes. `zScore` is (corr − mean)/std over all offsets. `confidence` combines the zScore and the margin over the runner-up. `status: matched` when the best zScore ≥ 5 and the correlation ≥ 0.8 with at least 120 s of valid overlap; otherwise `inconclusive` (`reason: weak_peak`). Clips with fewer than 60 valid ENF samples give `not_applicable` / `clip_too_short`.
+- Segment match: when edits are suspected, each stretch between splices of at least 120 s (up to 8, longest first) is matched on its own, excluding frames whose window straddles a boundary. `match.segments[]` gives each stretch's status, its best candidate (aligned with the stretch's first frame centre) and `shiftSec`: the matched time minus where continuous playback from the previous matched stretch would put it (positive = material removed, negative = repeated). The verdict reports jumps of 2 s or more and treats them as independent confirmation of the edit.
 - `selftest` synthesizes fixtures in memory (wandering 50 Hz ENF with harmonics and noise, a 60 Hz variant, pure noise, and a spliced variant) and checks grid, trace accuracy, splice detection and no-ENF.
 
 Tests (pytest) use synthetic fixtures generated in-test, with accuracy assertions: ENF RMSE < 0.005 Hz
@@ -393,7 +393,7 @@ React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runti
 ## 14. Deployment (deploy/)
 
 - `deploy/setup.sh`: idempotent, run inside a fresh Sprite from the repo checkout. It installs uv if missing, runs `uv sync --frozen` for both Python packages, `corepack enable`/pnpm, `pnpm install --frozen-lockfile`, `pnpm build`, and migrations, then `gridrefs install-sample` and an initial `gridrefs sync`.
-- `deploy/services.sh`: `sprite-env services create app --cmd … --http-port 8080` (the API serves web) and `sprite-env services create refsync --cmd deploy/refsync-loop.sh`.
+- `deploy/services.sh`: one service, `sprite-env services create ear-witness --cmd /bin/bash --args deploy/run-app.sh --http-port 8080` (the API serves web). The reference sync runs inside it as the scheduled durable `refs.sync` job rather than a second loop service: services do not keep a Sprite awake, the job holds the `refsync` task while it runs, and a single writer keeps the archive, its index and the sync status in the database consistent.
 - README "Deploy to a Sprite" gives exact commands: `sprite create ear-witness`, `sprite exec` or console, cloning, running setup, creating services, `sprite url update --auth public`, and connecting connectors in the Sprites dashboard (Apify, Ollama Cloud, Box, Pushover) plus the env to enable them.
 
 ## 15. Acceptance criteria
