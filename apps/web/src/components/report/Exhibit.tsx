@@ -73,15 +73,12 @@ export function FileLine({ d }: { d: CaseDetail }) {
   );
 }
 
-/** "100%", or "over 99% (1 of 713 too faint)": never rounds a faint second away. */
+/** "712 of 713 one-second readings usable": counts, so no faint second is rounded away. */
 function readable(a: AnalyzeResult): string {
   const total = a.enf.timesSec.length;
   const faint = a.enf.freqHz.filter((v) => v === null).length;
-  if (!total || !faint) return '100%';
-  const share = (total - faint) / total;
-  return share > 0.99
-    ? `over 99% (${faint} of ${fmtInt(total)} too faint)`
-    : `${Math.floor(share * 100)}%`;
+  if (!faint) return `all ${fmtInt(total)} one-second readings usable`;
+  return `${fmtInt(total - faint)} of ${fmtInt(total)} one-second readings usable`;
 }
 
 /** Format names as ffprobe gives them, without the repeats ("flac / flac" is "flac"). */
@@ -164,8 +161,8 @@ export function Provenance({
             <span className="mono">{m?.sha256 ?? d.received?.sha256}</span>
             <span className="exhibit__note">
               Of the bytes as received. The analysed audio is decoded from these bytes and resampled
-              to mono{m ? ` at ${fmtInt(m.analysisSampleRate)} Hz` : ''}, with no lossy step in
-              between.
+              to mono{m ? ` at ${fmtInt(m.analysisSampleRate)} Hz` : ''}. Ear Witness adds no lossy
+              compression of its own.
             </span>
           </dd>
         </>
@@ -187,7 +184,7 @@ export function Provenance({
             )}
             {st &&
               keepUnits(
-                `; median reading ${fmtDb(st.medianSnrDb)} above background noise (a reading counts from ${fmtDb(t.frameSnrDb)}); ${readable(a)} of seconds readable`,
+                `; typical reading ${fmtDb(st.medianSnrDb)} above background noise (readings under ${fmtDb(t.frameSnrDb)} are skipped); ${readable(a)}`,
               )}
             .
           </dd>
@@ -217,10 +214,10 @@ export function Provenance({
         <>
           <dt>Engine</dt>
           <dd>
-            Ear Witness hum engine {a.engineVersion}. Hann window of {fmtNum(a.params.frameSec, 0)}{' '}
-            s every {fmtNum(a.params.hopSec, 0)} s, zero-padded to bins of at most 0.01 Hz; each
-            peak placed between bins on a log-parabola; harmonics combined at the fundamental. Grid
-            frequency:{' '}
+            Ear Witness hum engine {a.engineVersion}. For specialists: Hann window of{' '}
+            {fmtNum(a.params.frameSec, 0)} s every {fmtNum(a.params.hopSec, 0)} s, zero-padded to
+            bins of at most 0.01 Hz; each peak placed between bins on a log-parabola; harmonics
+            combined at the fundamental. Grid frequency:{' '}
             {a.params.gridRequested === 'auto'
               ? 'detected from the hum'
               : `set by hand to ${a.params.gridRequested} Hz`}

@@ -173,8 +173,8 @@ describe.skipIf(!ready)('demo case over HTTP (built server, real engine, real re
     const v = d.verdict!;
     expect(v.source).toBe('template');
     expect(v.headline).toContain('50 Hz hum');
-    expect(v.headline).toContain('1 break at 7:00; about 2:00 missing');
-    expect(v.summary).toContain('on these matches about 2:00 is missing');
+    expect(v.headline).toContain('Break at 7:00; about 2 min missing if the time match holds.');
+    expect(v.summary).toContain('so about 2 min is missing, if these matches are right');
     expect(v.findings.find((f) => f.topic === 'edits')!.confidence).toBe('high');
     expect(v.caveats.some((c) => c.includes('not proof'))).toBe(true);
 

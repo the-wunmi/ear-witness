@@ -13,7 +13,7 @@ export interface TocEntry {
 export const QUESTIONS: ReadonlyArray<TocEntry> = [
   { id: 'grid', label: 'Which grid?' },
   { id: 'cut', label: 'Does the hum break?' },
-  { id: 'missing', label: 'What is missing?' },
+  { id: 'missing', label: 'Is any time missing?' },
   { id: 'when', label: 'When was it recorded?' },
 ];
 
@@ -145,7 +145,9 @@ export function ReportFrame({
         </button>
         {card ? (
           <a href={card.url} download={`ear-witness-${d.slug}-evidence.json`}>
-            {where === 'top' ? 'Evidence card (JSON)' : 'Download evidence card (JSON)'}
+            {where === 'top'
+              ? 'Report data (JSON)'
+              : 'Download the report data (JSON, for software)'}
           </a>
         ) : null}
         <button type="button" className="linkbtn" onClick={() => window.print()}>
@@ -175,7 +177,7 @@ export function ReportFrame({
         </p>
         <header className="report__head">
           <p className="report__submitted">
-            Submitted as <q>{d.title}</q>
+            Title given (not checked): <q>{d.title}</q>
           </p>
           <h1 className="headline" tabIndex={-1}>
             {headline}

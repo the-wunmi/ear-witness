@@ -189,7 +189,7 @@ export class CasesService {
         if (part.file.truncated) {
           throw new AppError(
             'payload_too_large',
-            `File exceeds the ${Math.round(this.config.maxUploadBytes / 1e6)} MB limit`,
+            `The file is larger than the ${Math.round(this.config.maxUploadBytes / 1e6)} MB limit`,
             413,
           );
         }

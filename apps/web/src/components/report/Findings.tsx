@@ -91,7 +91,7 @@ export function Findings({
                 )}
                 {!r.pending && no !== undefined && (
                   <a className="findings__jump" href={`${base}#${section}`}>
-                    Details, §{no}
+                    See section {no}
                     <span className="sr-only">, {r.q}</span>
                   </a>
                 )}
@@ -132,7 +132,7 @@ export function Readings({ rows }: { rows: Row[] }) {
                 Threshold
               </th>
               <th scope="col" className="num">
-                Cleared by
+                Margin
               </th>
             </tr>
           </thead>
@@ -148,7 +148,10 @@ export function Readings({ rows }: { rows: Row[] }) {
                   <td>{x.label}</td>
                   <td className="num">{keepUnits(x.value)}</td>
                   <td className="num">{keepUnits(x.needs)}</td>
-                  <td className="num">{keepUnits(x.margin)}</td>
+                  <td className="num">
+                    {keepUnits(x.margin)}
+                    {x.margin.startsWith('−') ? ' (below)' : ''}
+                  </td>
                 </tr>
               )),
             )}
@@ -156,13 +159,9 @@ export function Readings({ rows }: { rows: Row[] }) {
         </table>
       </div>
       <p className="footnote">
-        <b>z</b> is a score for how unusual a value is compared with the rest: 0 is ordinary, and
-        higher means it stands further apart. <b>r</b> says how closely the recording tracks the
-        grid record, from 0 to 1, where 1 means they move identically. &ldquo;Cleared by&rdquo; is
-        the measured value minus its threshold, in the reading&rsquo;s own unit, so figures in
-        different units do not compare. A &plusmn; on a time or gap allows only for the grid
-        record&rsquo;s step size, not for a recorder running fast or slow.{' '}
-        <a href="/method#bars">How the thresholds are set</a>
+        <b>z</b>: how far a value stands out from the rest (0 is ordinary). <b>r</b>: how closely
+        the hum follows the grid record (1 is identical). <b>Margin</b>: measured value minus
+        threshold. <a href="/method#bars">How the thresholds are set</a>
       </p>
     </details>
   );

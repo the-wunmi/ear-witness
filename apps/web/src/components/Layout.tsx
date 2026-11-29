@@ -76,7 +76,7 @@ export function Layout() {
           Ear Witness{config.data ? ` ${config.data.version}` : ''}.{' '}
           {refs.data &&
             (held.length
-              ? `Grid records: ${held
+              ? `Grid records held now: ${held
                   .map((x) => {
                     const pub = GRID_PUBLISHERS[x.source];
                     return `${x.area}, ${spanHeld(x)} (${pub?.short ?? x.title}${pub ? `, ${pub.licence}` : ''})`;

@@ -97,30 +97,36 @@ describe('a spliced, timed report', () => {
     stubApi();
     renderAt(`/cases/${spliced().slug}`, spliced());
     const h1 = screen.getByRole('heading', { level: 1 });
-    expect(h1).toHaveTextContent('The hum breaks 5:00 into the recording.');
+    expect(h1).toHaveTextContent('The power-line hum in this recording jumps at 5:00.');
     expect(h1).not.toHaveTextContent('missing');
     expect(h1.querySelector('.alarm')).not.toBeNull();
     expect(document.querySelector('.report__submitted')).toHaveTextContent(
-      'Submitted as Interview recording, said to be unedited',
+      'Title given (not checked): Interview recording, said to be unedited',
     );
     expect(document.querySelector('.deck')).toHaveTextContent(
-      `Its best match in the Great Britain grid record starts at 13:20:00 UTC on 15 Oct 2026, the only day searched. On that match, the recording is missing 2${NB}min at the break.`,
+      'Recordings made near mains power pick up a faint hum from the electricity grid. A jump like this is what a cut, a pause or a dropout leaves, and the hum cannot tell which.',
+    );
+    expect(document.querySelector('.deck')).toHaveTextContent(
+      `Compared with the Great Britain grid record, the hum fits best with a start at about 13:20 UTC on 15 Oct 2026, the only day searched. That is a best fit, not proof of the time. If it is right, 2${NB}min are missing at 5:00.`,
     );
     expect(document.title).toBe(
       `Interview recording, said to be unedited, report ${spliced().slug.slice(0, 8)} – Ear Witness`,
     );
     expect(document.querySelector('.deck')).not.toHaveTextContent('unedited');
     const ledger = document.querySelector('.ledger')!;
-    expect(ledger).toHaveTextContent('Claimed: recorded in Great Britain, one unedited recording');
+    expect(ledger).toHaveTextContent(
+      'Claim: recorded in Great Britain, as one continuous, unedited take',
+    );
     expect(ledger).toHaveTextContent('Place: fits');
-    expect(ledger).toHaveTextContent('Unedited: does not fit');
+    expect(ledger).toHaveTextContent('One take: does not fit');
     const table = screen.getByRole('table', { name: 'Findings' });
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows[0]).toHaveTextContent('Place: fits. Fits the claim, but does not prove it.');
-    expect(rows[1]).toHaveTextContent('Unedited: does not fit.');
+    expect(rows[0]).toHaveTextContent('Place: fits. That does not prove it:');
+    expect(rows[0]).toHaveTextContent('The hum also matches the Great Britain grid record');
+    expect(rows[1]).toHaveTextContent('One take: does not fit.');
     expect(rows[1]).toHaveClass('is-alarm');
     expect(rows[0]).not.toHaveClass('is-alarm');
-    expect(rows[2]).not.toHaveTextContent('Unedited');
+    expect(rows[2]).not.toHaveTextContent('One take');
     expect(rows[2]).toHaveTextContent('If that match is right');
     expect(rows[3]).not.toHaveTextContent('not claimed');
     expect(screen.getByRole('region', { name: 'Method and provenance' })).toHaveTextContent(
@@ -139,7 +145,7 @@ describe('a spliced, timed report', () => {
     expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
       'Which grid?',
       'Does the hum break?',
-      'What is missing?',
+      'Is any time missing?',
       'When was it recorded?',
     ]);
     expect(
@@ -151,10 +157,13 @@ describe('a spliced, timed report', () => {
     expect(table).not.toHaveTextContent(/Strength|its bar/);
     expect(rows[1]).not.toHaveTextContent('z 34.5');
     expect(rows[2]).toHaveTextContent(/Flagged: 2\s+min\s+±\s+2\s+s/);
-    expect(rows[3]).toHaveTextContent(/13:20:00 UTC\s+±\s+1\s+s/);
-    expect(rows[3]).toHaveTextContent('best match, 15 Oct 2026, the only day searched');
+    expect(rows[3]).toHaveTextContent('About 13:20 UTC');
+    expect(rows[3]).not.toHaveTextContent('±');
+    expect(rows[3]).toHaveTextContent('best fit, 15 Oct 2026, the only day searched');
+    expect(rows[3]).toHaveTextContent('not proof of when it was recorded');
+    expect(rows[2]).toHaveTextContent('if the 15 Oct 2026 match is right');
     expect(
-      within(rows[1]!).getByRole('link', { name: 'Details, §2, Does the hum break?' }),
+      within(rows[1]!).getByRole('link', { name: 'See section 2, Does the hum break?' }),
     ).toBeInTheDocument();
     expect(table).not.toHaveTextContent(/threshold|needs/);
   });
@@ -165,15 +174,18 @@ describe('a spliced, timed report', () => {
     const readings = screen.getByRole('region', { name: 'Readings' });
     const cut = within(readings)
       .getAllByRole('row')
-      .find((r) => r.textContent?.includes('Stands out (score z)34.5'))!;
+      .find((r) => r.textContent?.includes('Score (z)34.5'))!;
     expect(cut).toHaveTextContent('10');
     expect(cut).toHaveTextContent('+24.5');
     const limits = screen.getByRole('region', { name: 'Limits' });
     expect(limits).toHaveTextContent(
-      'Only 15 Oct 2026 of the Great Britain grid record was searched',
+      'Ear Witness held only 15 Oct 2026 of the Great Britain record, so only that day was searched.',
     );
-    expect(limits).toHaveTextContent('held when this case ran');
+    expect(limits).toHaveTextContent('When this case ran');
     expect(limits).toHaveTextContent('Another day could fit as well or better');
+    expect(limits).toHaveTextContent(
+      'Every ± on this page covers only the grid record’s 1-second steps',
+    );
     expect(limits).toHaveTextContent('no error rate is claimed');
     expect(limits).toHaveTextContent('Speed and clock drift');
   });
@@ -227,8 +239,9 @@ describe('a spliced, timed report', () => {
     expect(method).toHaveTextContent('uploader is not identified');
     expect(method).toHaveTextContent('Method explains how each threshold is set');
     expect(
-      screen.getByText(/A break is not proof that anything was cut or hidden/),
+      screen.getByText(/Ear Witness cannot tell an edit from a pause, a dropout or a glitch/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/A break does not mean anything was hidden/)).toBeInTheDocument();
     expect(screen.getByText(/Other sources of hum/)).toBeInTheDocument();
     expect(screen.getByText(/Speed and clock drift$/).nextElementSibling).toHaveTextContent(
       /0\.1% over \d+\s*min is already/,
@@ -261,17 +274,20 @@ describe('claims and outcomes', () => {
     });
     renderAt(`/cases/${c.slug}`, c);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'The hum is at 60 Hz; Ukraine’s grid runs at 50 Hz.',
+      'The power-line hum is at 60 Hz, but Ukraine’s grid runs at 50 Hz.',
     );
     expect(document.querySelector('.deck')).toHaveTextContent(
-      'no open second-by-second record exists for 60 Hz grids',
+      'That points away from Ukraine, but does not rule it out',
+    );
+    expect(document.querySelector('.deck')).toHaveTextContent(
+      'Ear Witness has no public second-by-second record for any 60 Hz grid',
     );
     const rows = within(screen.getByRole('table', { name: 'Findings' })).getAllByRole('row');
     expect(rows).toHaveLength(3);
     expect(rows[1]).toHaveTextContent('Place: does not fit.');
-    expect(rows[1]).toHaveTextContent('playback through 60 Hz equipment');
+    expect(rows[1]).toHaveTextContent('playing the audio through 60 Hz equipment');
     expect(rows[2]).toHaveTextContent('No break found');
-    expect(rows[2]).toHaveTextContent('is within its normal drift');
+    expect(rows[2]).toHaveTextContent('is too small to count as a break');
     expect(rows[2]).not.toHaveTextContent('not claimed');
     expect(screen.queryByRole('heading', { name: /What is missing/ })).toBeNull();
     expect(screen.queryByRole('heading', { name: /When was it recorded/ })).toBeNull();
@@ -285,10 +301,11 @@ describe('claims and outcomes', () => {
     const c = caseFixture({ gridHz: null, enfDetected: false, analysis: analysisFixture(false) });
     renderAt(`/cases/${c.slug}`, c);
     expect(
-      screen.getByRole('heading', { level: 1, name: 'No mains hum detected.' }),
+      screen.getByRole('heading', { level: 1, name: 'No measurable power-line hum.' }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/Many genuine recordings have no hum/)).toBeInTheDocument();
     expect(
-      screen.getByText(/no hum is not a sign that the recording was altered/),
+      screen.getByText(/Missing hum on its own is not a sign that anything was altered/),
     ).toBeInTheDocument();
     expect(screen.getByText(/filtered out on purpose/)).toBeInTheDocument();
     expect(screen.queryByText(/fakery/)).toBeNull();
@@ -392,10 +409,10 @@ describe('claims and outcomes', () => {
     expect(table).not.toHaveTextContent(/Waiting|Still being measured/);
     expect(table).toHaveTextContent('Place: not yet assessed.');
     expect(within(table).getByRole('row', { name: /Does the hum break\?/ })).toHaveTextContent(
-      'Unedited: not yet assessed.',
+      'One take: not yet assessed.',
     );
-    expect(within(table).getByRole('row', { name: /What is missing\?/ })).not.toHaveTextContent(
-      'Unedited',
+    expect(within(table).getByRole('row', { name: /Is any time missing\?/ })).not.toHaveTextContent(
+      'One take',
     );
     expect(screen.queryByRole('heading', { name: 'Which grid?' })).toBeNull();
     expect(screen.queryByText(/Under each finding/)).toBeNull();
@@ -471,10 +488,12 @@ describe('home', () => {
     stubApi();
     const user = userEvent.setup();
     renderAt('/');
-    fireEvent.change(screen.getByLabelText('From (UTC)'), {
+    fireEvent.change(screen.getByLabelText('Recorded after (UTC)'), {
       target: { value: '2026-10-15 12:00' },
     });
-    fireEvent.change(screen.getByLabelText('To (UTC)'), { target: { value: '2026-10-15 16:00' } });
+    fireEvent.change(screen.getByLabelText('Recorded before (UTC)'), {
+      target: { value: '2026-10-15 16:00' },
+    });
     expect(screen.getByText(/Read as 15 Oct 2026, 12:00 UTC to 16:00 UTC/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Claimed place'), 'UA');
     expect(screen.getByLabelText('Claimed place')).toHaveValue('UA');
@@ -485,24 +504,28 @@ describe('home', () => {
     const user = userEvent.setup();
     renderAt('/');
     await user.type(screen.getByLabelText('Recording'), 'https://example.com/a.mp3');
-    fireEvent.change(screen.getByLabelText('From (UTC)'), {
+    fireEvent.change(screen.getByLabelText('Recorded after (UTC)'), {
       target: { value: '2026-10-15 12:00' },
     });
-    fireEvent.change(screen.getByLabelText('To (UTC)'), { target: { value: '15/10/2026 2pm' } });
+    fireEvent.change(screen.getByLabelText('Recorded before (UTC)'), {
+      target: { value: '15/10/2026 2pm' },
+    });
     await user.click(screen.getByRole('button', { name: 'Check the recording' }));
-    const to = screen.getByLabelText('To (UTC)');
+    const to = screen.getByLabelText('Recorded before (UTC)');
     expect(to).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText('From (UTC)')).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByLabelText('Recorded after (UTC)')).not.toHaveAttribute('aria-invalid');
     await waitFor(() => expect(to).toHaveFocus());
-    expect(to).toHaveAccessibleDescription(/Check the To time/);
-    expect(screen.getByLabelText('From (UTC)')).not.toHaveAccessibleDescription(/Check the/);
+    expect(to).toHaveAccessibleDescription(/Check the ‘Recorded before’ time/);
+    expect(screen.getByLabelText('Recorded after (UTC)')).not.toHaveAccessibleDescription(
+      /Check the/,
+    );
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('accepts the twelve digits a phone number pad allows, and shows them written out', () => {
     stubApi();
     renderAt('/');
-    const from = screen.getByLabelText('From (UTC)');
+    const from = screen.getByLabelText('Recorded after (UTC)');
     fireEvent.change(from, { target: { value: '202610151320' } });
     fireEvent.blur(from);
     expect(from).toHaveValue('2026-10-15 13:20');
@@ -522,7 +545,7 @@ describe('home', () => {
     renderAt('/');
     await user.type(screen.getByLabelText('Recording'), 'https://example.com/a.mp3');
     await user.selectOptions(screen.getByLabelText('Claimed place'), 'UA');
-    await user.click(screen.getByLabelText('Presented as one unedited recording'));
+    await user.click(screen.getByLabelText('Said to be one continuous, unedited recording'));
     await user.click(screen.getByRole('button', { name: 'Check the recording' }));
     await waitFor(() => expect(body).toMatchObject({ claimPlace: 'UA', claimUnedited: true }));
   });
@@ -584,8 +607,9 @@ describe('cases', () => {
     const c = rows.find((r) => r.textContent?.includes('Interview'))!;
     expect(within(rows[0]!).getAllByRole('columnheader')[0]).toHaveTextContent('Report');
     expect(k).toHaveTextContent('Place: does not fit');
+    expect(k).toHaveTextContent(`Not possible (60${NB}Hz)`);
     expect(c).toHaveTextContent(
-      `3 breaks; about 4${NB}min missing in 2 gaps; 1 part out of place in time`,
+      `3 breaks; about 4${NB}min missing in 2 gaps, if the time matches hold; 1 part out of place in time`,
     );
     expect(c).toHaveTextContent('Not claimed');
     expect(c).not.toHaveTextContent('does not fit');

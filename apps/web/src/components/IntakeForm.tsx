@@ -40,11 +40,13 @@ function isoToInput(iso: string | undefined): string {
   return iso ? iso.slice(0, 16).replace('T', ' ') : '';
 }
 
-/** "1 hour", "90 minutes". */
+/** "hour", "2 hours", "90 minutes": the length after "the first". */
 function spoken(sec: number): string {
-  if (sec % 3600 === 0) return sec === 3600 ? '1 hour' : `${sec / 3600} hours`;
+  if (sec % 3600 === 0) return sec === 3600 ? 'hour' : `${sec / 3600} hours`;
   return sec % 60 === 0 ? `${sec / 60} minutes` : fmtDuration(sec);
 }
+
+const FIELD_NAME = { from: 'Recorded after', to: 'Recorded before' } as const;
 
 type TimeError = { field: 'from' | 'to'; text: string } | null;
 
@@ -61,12 +63,13 @@ function timeError(from: string, to: string): TimeError {
       field: 'to',
       text: 'Write it as year-month-day hour:minute, for example 2026-10-15 16:00.',
     };
-  if (from.trim() && !to.trim())
-    return { field: 'to', text: 'Give both ends of the claimed time, or neither.' };
-  if (!from.trim() && to.trim())
-    return { field: 'from', text: 'Give both ends of the claimed time, or neither.' };
+  if (from.trim() && !to.trim()) return { field: 'to', text: 'Fill in both times, or neither.' };
+  if (!from.trim() && to.trim()) return { field: 'from', text: 'Fill in both times, or neither.' };
   if (from.trim() && to.trim() && !windowPreview(from, to))
-    return { field: 'to', text: 'The claimed time must end after it starts.' };
+    return {
+      field: 'to',
+      text: `${FIELD_NAME.to} must be later than ${FIELD_NAME.from.toLowerCase()}.`,
+    };
   return null;
 }
 
@@ -84,7 +87,7 @@ function TimeFieldError({
     <span id={id} className="hint hint__error" aria-live="polite">
       {error?.field === field && (
         <>
-          <b>Check the {field === 'from' ? 'From' : 'To'} time.</b> {error.text}
+          <b>Check the &lsquo;{FIELD_NAME[field]}&rsquo; time.</b> {error.text}
         </>
       )}
     </span>
@@ -110,6 +113,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     from: `${id}-from`,
     to: `${id}-to`,
     when: `${id}-when`,
+    held: `${id}-held`,
     fromError: `${id}-from-error`,
     toError: `${id}-to-error`,
     grid: `${id}-grid`,
@@ -251,7 +255,9 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const preview = windowPreview(from, to);
   const pct = progress === null ? null : Math.round(progress * 100);
   const announced = pct === null ? null : Math.floor(pct / 10) * 10;
-  const limit = config ? `Up to ${spoken(config.limits.maxDurationSec)} of audio is analysed.` : '';
+  const limit = config
+    ? `Only the first ${spoken(config.limits.maxDurationSec)} of a longer recording is analysed.`
+    : '';
   const claimOpen = !!(retry?.place || retry?.unedited || retry?.from);
 
   const held = (refs.data?.sources ?? []).filter(
@@ -259,11 +265,11 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   );
   const coverage = refs.data
     ? held.length
-      ? `Ear Witness can time recordings made on these grids and dates: ${held.map((x) => `${x.area}, ${spanHeld(x)}`).join('; ')}. Without a window, all of these are searched. Grid operators publish ${
+      ? `Ear Witness can time recordings from: ${held.map((x) => `${x.area} grid, ${spanHeld(x)}`).join('; ')}. With no window, every day held for the recording’s grid is searched. Recordings from other grids, such as mainland Europe, cannot be timed. Grid operators publish their records ${
           held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
             ? GRID_PUBLISHERS[held[0]!.source]!.lag
             : 'weeks after each month ends'
-        }, so very recent recordings cannot be timed yet.`
+        }, so recent recordings cannot be timed yet.`
       : 'Ear Witness holds no grid record yet, so no time can be checked.'
     : '';
   const outside = (() => {
@@ -385,7 +391,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
       </div>
 
       <details className="claim" open={claimOpen || undefined} ref={claimRef}>
-        <summary>Add what the recording is said to be: where, when, whether unedited</summary>
+        <summary>Add a claim to check (place, time, one take)</summary>
         <fieldset disabled={busy}>
           <legend className="sr-only">What the recording is claimed to be</legend>
           <p className="hint">Ear Witness checks each part you fill in against the hum.</p>
@@ -434,11 +440,11 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 checked={unedited}
                 onChange={(e) => setUnedited(e.target.checked)}
               />
-              Presented as one unedited recording
+              Said to be one continuous, unedited recording
             </label>
             <div>
               <label htmlFor={ids.from} className="label">
-                From (UTC)
+                Recorded after (UTC)
               </label>
               <input
                 id={ids.from}
@@ -446,7 +452,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 inputMode="numeric"
                 autoComplete="off"
                 placeholder="YYYY-MM-DD HH:MM"
-                aria-describedby={`${ids.when} ${ids.fromError}`}
+                aria-describedby={`${ids.when} ${ids.held} ${ids.fromError}`}
                 aria-invalid={fieldInvalid('from')}
                 value={from}
                 onChange={(e) => {
@@ -463,7 +469,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
             </div>
             <div>
               <label htmlFor={ids.to} className="label">
-                To (UTC)
+                Recorded before (UTC)
               </label>
               <input
                 id={ids.to}
@@ -471,7 +477,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 inputMode="numeric"
                 autoComplete="off"
                 placeholder="YYYY-MM-DD HH:MM"
-                aria-describedby={`${ids.when} ${ids.toError}`}
+                aria-describedby={`${ids.when} ${ids.held} ${ids.toError}`}
                 aria-invalid={fieldInvalid('to')}
                 value={to}
                 onChange={(e) => {
@@ -490,17 +496,21 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               {preview ? (
                 outside ? (
                   <>
-                    Read as {preview}. <b>Ear Witness holds no grid record for that window</b>, so
-                    the time will come back as cannot tell.
+                    Read as {preview}. <b>Ear Witness has no grid record for that window</b>, so it
+                    cannot time the recording.
                   </>
                 ) : (
-                  `Read as ${preview}. Only this window is searched, and the whole recording has to fit inside it.`
+                  `Read as ${preview}. Only this window is searched, so the whole recording must fall inside it.`
                 )
               ) : (
-                'Enter both times in UTC, not your local time, for example 2026-10-15 13:20. Only this window is searched, and the whole recording has to fit inside it.'
-              )}{' '}
-              {coverage}
+                'Use UTC, not local time, for example 2026-10-15 13:20. UTC is the same as GMT, London winter time. Only this window is searched, so the whole recording must fall inside it.'
+              )}
             </p>
+            {coverage && (
+              <p className="hint span" id={ids.held}>
+                {coverage}
+              </p>
+            )}
             {config?.connectors.pushover && (
               <label className="check span">
                 <input
@@ -508,7 +518,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                   checked={notify}
                   onChange={(e) => setNotify(e.target.checked)}
                 />
-                Notify whoever runs this Ear Witness when the report is ready
+                Tell the site&rsquo;s operator when the report is ready
               </label>
             )}
           </div>

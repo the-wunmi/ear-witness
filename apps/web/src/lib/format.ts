@@ -101,6 +101,22 @@ export function fmtTime(iso: string, seconds = true): string {
   return `${d.toISOString().slice(11, seconds ? 19 : 16)} UTC`;
 }
 
+/** "13:20 UTC": rounded to the nearest minute, for a best-fit time read at a glance. */
+export function fmtMinute(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  return `${new Date(Math.round(ms / 60_000) * 60_000).toISOString().slice(11, 16)} UTC`;
+}
+
+/** "about a third of a cycle": a jump out of step in words, so 133° means something. */
+export function cycleWords(rad: number): string {
+  const f = Math.abs(rad) / (2 * Math.PI);
+  if (f < 0.15) return 'a small part of a cycle';
+  if (f < 0.29) return 'about a quarter of a cycle';
+  if (f < 0.42) return 'about a third of a cycle';
+  return 'about half a cycle';
+}
+
 /** "13:20:00", without the zone, for axis labels and table cells under a UTC caption. */
 export function fmtTimeBare(iso: string | number, seconds = true): string {
   const d = typeof iso === 'number' ? new Date(Math.round(iso / 1000) * 1000) : rounded(iso);

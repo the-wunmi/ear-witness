@@ -13,10 +13,10 @@ export function MethodPage() {
         Method and sources
       </h1>
       <p className="doc__lede">
-        Recordings made near mains power pick up a faint hum from the grid. Its frequency wanders by
-        a few hundredths of a hertz over minutes, in almost the same way everywhere on one grid, and
-        grid operators publish that record. Ear Witness traces the hum and compares it with what
-        they publish.
+        Recordings made near mains power pick up a faint hum from the electricity grid. Its
+        frequency drifts by a few hundredths of a hertz, in step everywhere on the same grid. Some
+        grid operators publish that drift second by second. Ear Witness traces the hum and compares
+        it with what they publish.
       </p>
 
       <section className="section" aria-labelledby="can-h">
@@ -34,12 +34,12 @@ export function MethodPage() {
             <tr>
               <td data-label="Can">
                 Whether the hum is 50 or 60&nbsp;Hz, and so whether it fits the grid of a claimed
-                country.
+                country. Countries whose networks mix both frequencies are not in the place list.
               </td>
               <td data-label="Cannot">
                 Where on that grid it was made. One grid can span a continent, and equipment or
-                playback can carry the other frequency, so a mismatch is a question to ask, not
-                proof.
+                playback can carry the other frequency, so a mismatch counts against a claimed place
+                but does not rule it out.
               </td>
             </tr>
             <tr>
@@ -53,13 +53,19 @@ export function MethodPage() {
             </tr>
             <tr>
               <td data-label="Can">
-                A likely start time, if the hum is clear for at least two minutes and Ear Witness
-                holds that grid&rsquo;s record for the day. It is the best fit among the days
-                searched.
+                A best-fit start time, if the hum is clear for at least two minutes and Ear Witness
+                holds that grid&rsquo;s record for the day.
               </td>
               <td data-label="Cannot">
-                Anything, when there is no hum. Outdoor, battery-powered and heavily processed
-                recordings often have none, and that alone is not a sign of tampering.
+                The exact time. It is only the best fit among the days searched, and the true day
+                may not have been searched.
+              </td>
+            </tr>
+            <tr>
+              <td data-label="Can">Nothing, when there is no hum.</td>
+              <td data-label="Cannot">
+                Tampering, from missing hum alone. Outdoor, battery-powered and heavily processed
+                recordings often have none.
               </td>
             </tr>
           </tbody>
@@ -104,8 +110,8 @@ export function MethodPage() {
               <tr>
                 <td data-label="Grid">60&nbsp;Hz grids</td>
                 <td data-label="Published by" colSpan={4}>
-                  No open second-by-second record exists, so 60&nbsp;Hz recordings get the grid and
-                  break checks only.
+                  Ear Witness has no public second-by-second record for any 60&nbsp;Hz grid, so
+                  60&nbsp;Hz recordings get the grid and break checks only.
                 </td>
               </tr>
             </tbody>
@@ -148,18 +154,26 @@ export function MethodPage() {
             well, so start times are ranked by z, not r.
           </dd>
           <dt>dB above background noise</dt>
-          <dd>How far a hum peak rises above the noise at the frequencies beside it.</dd>
+          <dd>
+            How far a hum peak rises above the noise at the frequencies beside it. Every 10&nbsp;dB
+            is ten times the power.
+          </dd>
+          <dt>Degrees (&deg;)</dt>
+          <dd>
+            How far the hum jumps out of step at a break, in degrees of its cycle: 360&deg; is one
+            full cycle, so 133&deg; is about a third of one.
+          </dd>
           <dt>&plusmn;</dt>
           <dd>
             The grid record&rsquo;s step size: 1&nbsp;s for each matched part, and twice that for a
             gap between two. It does not allow for a recorder running fast or slow.
           </dd>
-          <dt>Cleared by</dt>
+          <dt>Margin</dt>
           <dd>
             A reading&rsquo;s measured value minus its threshold, in the reading&rsquo;s own unit:
-            +9.8 dB, +24.5 in z, +0.197 in r. It says how far Ear Witness&rsquo;s own threshold was
-            cleared, not how likely a finding is to be right. Figures in different units do not
-            compare.
+            +9.8 dB, +24.5 in z, +0.197 in r. A negative margin means the threshold was not reached.
+            It says how far Ear Witness&rsquo;s own threshold was cleared, not how likely a finding
+            is to be right.
           </dd>
         </dl>
       </section>

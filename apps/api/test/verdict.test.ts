@@ -109,7 +109,7 @@ describe('templateVerdict', () => {
   it('explains a missing hum as a first-class result', () => {
     const v = templateVerdict({ analysis: noEnfFixture(), analysedPrefixSec: null });
     expect(Verdict.safeParse(v).success).toBe(true);
-    expect(v.headline).toMatch(/No mains hum detected/);
+    expect(v.headline).toMatch(/No measurable power-line hum/);
     expect(v.summary).toMatch(/says nothing about whether the recording is genuine/);
     expect(v.caveats.slice(0, 3)).toEqual([...FIXED_CAVEATS]);
     expect(v.source).toBe('template');
@@ -118,12 +118,14 @@ describe('templateVerdict', () => {
   it('describes a matched recording with all four findings', () => {
     const v = templateVerdict({ analysis: matched(), analysedPrefixSec: 3600 });
     expect(Verdict.safeParse(v).success).toBe(true);
-    expect(v.headline).toContain('50 Hz hum; no break found');
-    expect(v.headline).toContain('days searched: 31');
+    expect(v.headline).toContain('50 Hz hum. No break found.');
+    expect(v.headline).toContain('(31 days searched)');
+    expect(v.headline).toContain('Best fit: started about 12:00 UTC on 5 Oct 2026');
+    expect(v.headline.length).toBeLessThanOrEqual(160);
     // The candidate is aligned with the first frame centre (4 s in), so the recording starts 4 s earlier.
-    expect(v.headline).toContain('2026-10-05 11:59:56 UTC');
+    expect(v.summary).toContain('2026-10-05 11:59:56 UTC');
     expect(v.findings.map((f) => f.topic)).toEqual(['grid', 'edits', 'time', 'quality']);
-    expect(v.caveats.some((c) => c.includes('1:00:00'))).toBe(true);
+    expect(v.caveats.some((c) => c.includes('only the first hour was analysed'))).toBe(true);
   });
 
   it('reports a cut measured by matching each piece against the reference', () => {
@@ -178,15 +180,16 @@ describe('templateVerdict', () => {
     expect(deriveConfidence(a).edits).toBe('high');
     const v = templateVerdict({ analysis: a, analysedPrefixSec: null });
     expect(Verdict.safeParse(v).success).toBe(true);
-    expect(v.headline).toContain('1 break at 7:00; about 2:00 missing');
-    expect(v.summary).toContain('on these matches about 2:00 is missing');
+    expect(v.headline).toContain('Break at 7:00; about 2 min missing if the time match holds.');
+    expect(v.summary).toContain('so about 2 min is missing, if these matches are right');
     expect(v.findings.find((f) => f.topic === 'edits')!.statement).toContain(
-      'jump out of step at 7:00 (score 0.40)',
+      'jump out of step at 7:00 (86°; stands out at z 5.0, where 10 is needed)',
     );
-    expect(v.findings.find((f) => f.topic === 'edits')!.statement).toContain('not probabilities');
+    expect(v.findings.find((f) => f.topic === 'edits')!.statement).not.toContain('0 to 1');
     expect(v.findings.find((f) => f.topic === 'time')!.statement).toContain(
-      '7:00–12:00 matches 2026-10-05 12:09:01 UTC',
+      '7:00 to 12:00 matches from 2026-10-05 12:09:01 UTC',
     );
+    expect(v.findings.find((f) => f.topic === 'time')!.statement).not.toContain('gb_neso');
   });
 });
 
@@ -211,6 +214,16 @@ describe('reconcileDraft', () => {
     expect(v!.caveats.slice(0, 3)).toEqual([...FIXED_CAVEATS]);
     expect(v!.caveats).toContain('Extra caveat.');
     expect(v).toMatchObject({ source: 'llm', model: 'm1' });
+  });
+
+  it('keeps the summary and every finding statement from the fixed rules', () => {
+    const ctx = { analysis: analysisFixture(), analysedPrefixSec: null };
+    const v = reconcileDraft(draft(), ctx, 'm1')!;
+    const fixed = templateVerdict(ctx);
+    expect(v.headline).toBe('Clear 50 Hz hum, no splices found');
+    expect(v.summary).toBe(fixed.summary);
+    expect(v.findings.map((f) => f.statement)).toEqual(fixed.findings.map((f) => f.statement));
+    expect(v.findings.map((f) => f.statement)).not.toContain('Certainly unedited.');
   });
 
   it('rejects drafts that contradict the grid or invent a match', () => {

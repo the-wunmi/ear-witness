@@ -29,7 +29,7 @@ export function thresholdsOf(a: AnalyzeResult | null | undefined): EngineThresho
 
 /** One measured quantity beside the value the engine requires before it reports the finding. */
 export interface Reading {
-  /** What was measured, in words: "Stands out (score z)". */
+  /** What was measured, in words: "Score (z)". */
   label: string;
   value: string;
   needs: string;
@@ -74,7 +74,7 @@ export function gridMeasure(g: GridResult, t: EngineThresholds): Measure | null 
   return {
     readings: [
       {
-        label: 'Hum above background noise, combined',
+        label: 'Hum above background noise, with multiples combined',
         value: fmtDb(winner),
         needs: fmtDb(t.gridMinCombinedSnrDb),
         margin: over(winner - t.gridMinCombinedSnrDb, 1, '\u00a0dB'),
@@ -97,7 +97,7 @@ export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
   if (d.zScore !== null) {
     const bar = d.phaseJumpRad !== null ? t.phaseZ : t.freqZ;
     readings.push({
-      label: 'Stands out (score z)',
+      label: 'Score (z)',
       value: fmtZ(d.zScore),
       needs: fmtNum(bar, 0),
       margin: over(d.zScore - bar, 1),
@@ -145,14 +145,14 @@ export function stepMeasure(
 ): Measure {
   const readings: Reading[] = [
     {
-      label: 'Largest jump out of step, score (z)',
+      label: 'Largest jump, score (z)',
       value: fmtZ(step.zScore),
       needs: fmtNum(t.phaseZ, 0),
       margin: over(step.zScore - t.phaseZ, 1),
       ratio: step.zScore / t.phaseZ,
     },
     {
-      label: 'Largest jump out of step, size',
+      label: 'Largest jump out of step',
       value: fmtDegrees(step.phaseJumpRad),
       needs: fmtDegrees(t.phaseMinRad),
       margin: degreesOver(step.phaseJumpRad, t.phaseMinRad),
@@ -171,14 +171,14 @@ export function weakestCut(cuts: Discontinuity[], t: EngineThresholds): Measure 
 export function timeMeasure(c: MatchCandidate, t: EngineThresholds): Measure {
   const readings: Reading[] = [
     {
-      label: 'Stands out (score z)',
+      label: 'Score (z)',
       value: fmtZ(c.zScore),
       needs: fmtNum(t.matchZ, 0),
       margin: over(c.zScore - t.matchZ, 1),
       ratio: c.zScore / t.matchZ,
     },
     {
-      label: 'Tracks the grid (r)',
+      label: 'Fit with the grid record (r)',
       value: fmtR(c.correlation),
       needs: fmtR(t.matchCorrelation, 2),
       margin: over(c.correlation - t.matchCorrelation, 3),
@@ -196,19 +196,19 @@ export function methodRows(
   return [
     {
       finding: 'Which grid?',
-      rule: `One family of hum, 50 Hz and its multiples or 60 Hz and its multiples, must reach ${fmtDb(t.gridMinCombinedSnrDb)} above background noise, combined, and beat the other family by ${fmtDb(t.gridMinMarginDb)}. If you set the grid by hand, this test is skipped.`,
+      rule: `The hum at one frequency, with its multiples combined, must reach ${fmtDb(t.gridMinCombinedSnrDb)} above background noise and be at least ${fmtDb(t.gridMinMarginDb)} stronger than the hum at the other frequency. Setting the grid by hand skips this test.`,
     },
     {
       finding: 'Does the hum break?',
-      rule: `A jump out of step is reported when it scores at least z ${fmtNum(t.phaseZ, 0)} and is at least ${fmtDegrees(t.phaseMinRad)}. A frequency step needs at least z ${fmtNum(t.freqZ, 0)} and a step of ${fmtHz(t.freqMinStepHz)}, or more when the hum is noisy. Each must also pass a combined test, which in practice means clearing both thresholds with some room. A fade-out is reported when the hum stays too faint to read for 8 s or more.`,
+      rule: `A jump out of step is reported when it scores at least z ${fmtNum(t.phaseZ, 0)} and is at least ${fmtDegrees(t.phaseMinRad)} (360° is one full cycle of the hum). A frequency step needs at least z ${fmtNum(t.freqZ, 0)} and a step of ${fmtHz(t.freqMinStepHz)}, or more when the hum is noisy. Each must also pass a test of both numbers together (see Technical detail), so a break that only just clears both thresholds may still not be reported. A fade-out is reported when the hum stays too faint to read for 8 s or more.`,
     },
     {
-      finding: 'What is missing? When was it recorded?',
-      rule: `A start time counts as a match when it scores at least z ${fmtNum(t.matchZ, 0)} and tracks the grid record at r ${fmtR(t.matchCorrelation, 2)} or more, over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes of clear hum. A gap is measured only between two parts that each match. Only the claimed window, or else every day of record held when the case runs, is searched, so a time is always the best fit among the days searched.`,
+      finding: 'Is any time missing? When was it recorded?',
+      rule: `A start time counts as a match when it scores at least z ${fmtNum(t.matchZ, 0)} and tracks the grid record at r ${fmtR(t.matchCorrelation, 2)} or more, over at least ${fmtNum(t.matchMinOverlapSec / 60, 0)} minutes of clear hum. A gap is measured only between two parts that each match. Only the claimed window, or else every day of record held when the case runs, is searched, so a time is always the best fit among the days searched, and the true day may not be among them.`,
     },
     {
       finding: 'A one-second reading',
-      rule: `A reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}window stands ${fmtDb(t.frameSnrDb)} above the noise beside it. This differs from the whole-recording grid test above.`,
+      rule: `A reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}window stands at least ${fmtDb(t.frameSnrDb)} above the noise beside it. This is separate from the whole-recording grid test above.`,
     },
   ];
 }
@@ -224,4 +224,4 @@ export function technicalNotes(t: EngineThresholds): string[] {
 }
 
 export const NO_ERROR_RATE =
-  'Ear Witness sets its own thresholds. They have not been tested against real casework, so no error rate is claimed: clearing a threshold means Ear Witness reports the finding, not that the finding is unlikely to be wrong.';
+  'Ear Witness sets its own thresholds. They have not been tested against real casework, so no error rate is claimed. Clearing a threshold means the finding gets reported. It does not mean the finding is right.';

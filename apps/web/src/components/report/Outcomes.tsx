@@ -64,8 +64,10 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
       headline={`${reason.h1}.`}
       deck={keepUnits(
         why === 'no_hum'
-          ? `Neither 50 Hz nor 60 Hz hum reaches the ${fmtDb(t.gridMinCombinedSnrDb)} above background noise needed to measure it, so the grid, cuts and time cannot be checked. On its own, no hum is not a sign that the recording was altered.`
-          : 'Nothing about the grid, cuts or time can be read from this recording.',
+          ? 'Ear Witness found no power-line hum loud enough to measure, so it cannot check the grid, look for breaks in the hum or time the recording. Many genuine recordings have no hum.'
+          : a.grid.nominalHz !== null
+            ? `Breaks in the hum and the time cannot be checked. There is enough hum to suggest a ${a.grid.nominalHz} Hz grid, with low confidence.`
+            : 'The grid, breaks in the hum and the time cannot be checked from this recording.',
       )}
       ledger={<ClaimLedger d={d} />}
     >
@@ -107,10 +109,10 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         </h2>
         <div className="prose">
           <p>
-            Send the original file if you can find it. A copy that was re-encoded, compressed for
-            messaging or cleaned up for broadcast may have lost hum the original still has. A longer
-            recording helps too: mains frequency drifts slowly, so a few minutes give far more to
-            follow than a few seconds.
+            If you have the original file, upload that instead. A copy that was re-encoded,
+            compressed for messaging or cleaned up for broadcast may have lost hum the original
+            still has. A longer recording also helps: mains frequency drifts slowly, so a few
+            minutes give far more to follow than a few seconds.
           </p>
         </div>
       </section>
@@ -122,8 +124,8 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         <dl className="method">
           <dt>Search</dt>
           <dd>
-            Harmonics {a.params.harmonics.join(', ')} of 50 Hz and of 60 Hz, each peak measured
-            against the noise beside it, then combined for each frequency.
+            Multiples (harmonics) {a.params.harmonics.join(', ')} of 50 Hz and of 60 Hz, each peak
+            measured against the noise beside it, then combined for each frequency.
           </dd>
           <dt>Files</dt>
           <dd>

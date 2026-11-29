@@ -77,13 +77,13 @@ export class FfmpegService {
     try {
       json = JSON.parse(res.stdout);
     } catch {
-      throw new AppError('unsupported_media', 'ffprobe returned unreadable output', 415);
+      throw new AppError('unsupported_media', 'The file could not be read as audio or video', 415);
     }
     const parsed = ProbeOutput.safeParse(json);
     if (!parsed.success)
-      throw new AppError('unsupported_media', 'ffprobe output not understood', 415);
+      throw new AppError('unsupported_media', 'The file could not be read as audio or video', 415);
     const audio = parsed.data.streams.find((s) => s.codec_type === 'audio');
-    if (!audio) throw new AppError('no_audio', 'The file has no audio stream', 422);
+    if (!audio) throw new AppError('no_audio', 'The file has no audio track', 422);
     const duration = Number(parsed.data.format?.duration ?? audio.duration);
     const sampleRate = Number(audio.sample_rate);
     const formatName = parsed.data.format?.format_name;
@@ -137,7 +137,7 @@ export class FfmpegService {
     if (res.code !== 0) {
       throw new AppError(
         'extract_failed',
-        `Audio extraction failed: ${lastLine(res.stderr) || `exit ${res.code}`}`,
+        `The audio could not be decoded: ${lastLine(res.stderr) || `exit ${res.code}`}`,
         422,
       );
     }

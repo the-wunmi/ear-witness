@@ -118,7 +118,7 @@ describe('bars', () => {
     const cut = splicedAnalysis().edits.discontinuities[0]!;
     const m = cutMeasure(cut, t);
     expect(m.readings.map((r) => [r.label, r.value, r.needs])).toEqual([
-      ['Stands out (score z)', '34.5', '10'],
+      ['Score (z)', '34.5', '10'],
       ['Jump out of step', expect.stringMatching(/^\d+°$/), '29°'],
     ]);
     expect(m.ratio).toBeCloseTo(3.45, 2);
@@ -129,8 +129,8 @@ describe('bars', () => {
     const c = splicedAnalysis().match.candidates[0]!;
     const m = timeMeasure({ ...c, zScore: 8.9, correlation: 0.997 }, t);
     expect(m.readings.map((r) => `${r.label} ${r.value} / ${r.needs} ${r.margin}`)).toEqual([
-      'Stands out (score z) 8.9 / 5 +3.9',
-      'Tracks the grid (r) 0.997 / 0.80 +0.197',
+      'Score (z) 8.9 / 5 +3.9',
+      'Fit with the grid record (r) 0.997 / 0.80 +0.197',
     ]);
     const g = gridMeasure(analysisFixture().grid, t)!;
     expect(g.readings[0]!.margin).toMatch(/^\+\d+\.\d\u00a0dB$/);

@@ -42,20 +42,24 @@ function ClaimWords({ parts, sep }: { parts: ClaimPart[]; sep: string }) {
 }
 
 /**
- * "Break at 7:00; about 2 min missing". The gap rests on a match in the grid record, so it is
- * "about", and the footnote says it is a best fit like the start time.
+ * "Break at 7:00; about 2 min missing, if the time match holds". The gap rests on a match in the
+ * grid record, so it carries that condition wherever it is quoted.
  */
 export function cutCell(c: CaseSummary): string {
   const b = c.brief;
-  if (!b || b.editsStatus === 'not_assessed') return 'Cannot tell';
+  if (!b || b.editsStatus === 'not_assessed')
+    return c.enfDetected === false ? 'No hum' : 'Cannot tell';
   if (!b.cutsSec.length) return 'No break found';
   const t = shiftTotals(b.shiftsSec);
   const parts = [
     b.cutsSec.length === 1 ? `Break at ${fmtClock(b.cutsSec[0]!)}` : `${b.cutsSec.length} breaks`,
   ];
-  if (t.missingJoints === 1) parts.push(`about ${fmtLength(t.missingSec)} missing`);
+  if (t.missingJoints === 1)
+    parts.push(`about ${fmtLength(t.missingSec)} missing, if the time match holds`);
   else if (t.missingJoints > 1)
-    parts.push(`about ${fmtLength(t.missingSec)} missing in ${t.missingJoints} gaps`);
+    parts.push(
+      `about ${fmtLength(t.missingSec)} missing in ${t.missingJoints} gaps, if the time matches hold`,
+    );
   if (t.backJoints) parts.push(`${plural(t.backJoints, 'part', 'parts')} out of place in time`);
   return keepUnits(parts.join('; '));
 }
@@ -76,6 +80,14 @@ function startCell(c: CaseSummary): string | null {
   return at ? `${fmtDate(at)}, ${fmtTime(at)}` : null;
 }
 
+/** Why there is no start time: timing could not run at all, or ran and found no clear match. */
+function noStartCell(c: CaseSummary): string {
+  if (c.enfDetected === false) return 'No hum';
+  if (c.brief?.matchReason === 'no_reference_for_grid')
+    return c.gridHz ? `Not possible (${c.gridHz}\u00a0Hz)` : 'Not possible';
+  return 'Cannot tell';
+}
+
 /**
  * What a case found, in one line and the same words everywhere it is listed: claim verdicts
  * first, red only on the part that does not fit, then grid, breaks and best-fit start.
@@ -89,7 +101,7 @@ export function CaseLine({ c }: { c: CaseSummary }) {
   const start = startCell(c);
   const rest: ReactNode[] =
     c.enfDetected === false
-      ? ['No mains hum detected']
+      ? ['No measurable hum']
       : [
           c.gridHz ? `${c.gridHz}\u00a0Hz grid` : null,
           cutCell(c),
@@ -153,7 +165,7 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
           </td>
           <td className="register__cell">
             {c.enfDetected === false ? (
-              <span className="muted">No hum detected</span>
+              <span className="muted">No hum</span>
             ) : c.gridHz ? (
               `${c.gridHz}\u00a0Hz`
             ) : (
@@ -164,14 +176,14 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
             {c.brief && c.brief.editsStatus !== 'not_assessed' ? (
               cutCell(c)
             ) : (
-              <span className="muted">Cannot tell</span>
+              <span className="muted">{cutCell(c)}</span>
             )}
           </td>
           <td className="register__cell">
             {start ? (
               <span className="nowrap">{start}</span>
             ) : (
-              <span className="muted">Cannot tell</span>
+              <span className="muted">{noStartCell(c)}</span>
             )}
           </td>
         </>

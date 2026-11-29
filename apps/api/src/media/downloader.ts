@@ -179,7 +179,11 @@ function headerValue(v: string | string[] | undefined): string | null {
 }
 
 const tooLarge = (max: number) =>
-  new AppError('payload_too_large', `File exceeds the ${Math.round(max / 1e6)} MB limit`, 413);
+  new AppError(
+    'payload_too_large',
+    `The file is larger than the ${Math.round(max / 1e6)} MB limit`,
+    413,
+  );
 
 const abortError = (opts: DownloadOptions) =>
   opts.signal?.aborted

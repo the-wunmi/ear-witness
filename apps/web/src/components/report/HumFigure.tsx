@@ -8,7 +8,7 @@ import {
   nearestIndex,
   niceTicks,
 } from '../../lib/chart';
-import { fmtClock, fmtDb, fmtDegrees, fmtHz, fmtMilliHz, fmtNum } from '../../lib/format';
+import { fmtClock, fmtDb, fmtHz, fmtNum } from '../../lib/format';
 import { Cursor, Ruling, Scrubber, XAxis, YAxis } from './charts';
 
 export interface CutMark {
@@ -247,9 +247,7 @@ export function HumFigure({ a, cuts, cursor, onCursor, onSeek, frameSnrDb }: Pro
 }
 
 export function cutLabel(timeSec: number, phaseRad: number | null, stepHz: number | null): string {
-  if (phaseRad !== null)
-    return `break at ${fmtClock(timeSec)}, jumps ${fmtDegrees(phaseRad)} out of step`;
-  if (stepHz !== null) return `break at ${fmtClock(timeSec)}, steps ${fmtMilliHz(stepHz, 0, true)}`;
+  if (phaseRad !== null || stepHz !== null) return `break at ${fmtClock(timeSec)}`;
   return `hum fades out at ${fmtClock(timeSec)}`;
 }
 

@@ -57,7 +57,7 @@ describe('checkClaim', () => {
     const [place] = checkClaim({ place: 'UA', unedited: false, time: null }, 60, true, clean60);
     expect(place).toMatchObject({ part: 'place', verdict: 'contradicts' });
     expect(place!.reason).toBe(
-      'Ukraine runs at 50 Hz; this recording carries 60 Hz hum. A 60 Hz appliance near the microphone, or playback through 60 Hz equipment, would also do this.',
+      'Ukraine runs at 50 Hz; this recording carries 60 Hz hum. That points away from Ukraine but does not rule it out: 60 Hz equipment near the microphone, or playback through it, leaves the same hum.',
     );
   });
 
@@ -95,7 +95,7 @@ describe('checkClaim', () => {
   it('keeps the other causes of a break beside a contradicted unedited claim', () => {
     const [unedited] = checkClaim({ place: null, unedited: true, time: null }, 50, true, spliced);
     expect(unedited!.reason).toBe(
-      'The hum breaks at 7:00. That usually means an edit, a pause, or a dropout in the recording or the line. Phone and internet calls can cause it too.',
+      'The hum breaks at 7:00. An edit, a pause in recording or a dropout would each do this, and so can a phone or internet call. The hum cannot say which.',
     );
   });
 

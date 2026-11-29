@@ -50,10 +50,25 @@ export function isRetryable(err: unknown): boolean {
  * The text a failure may show on the public case page. Only client-side AppErrors (status below
  * 500) carry a message written for users; anything else may hold paths, hosts or stderr.
  */
+/** Each step in the words the report uses for it, for messages a reader may see. */
+const STEP_WORDS: Record<StepName, string> = {
+  fetch: 'receiving the file',
+  extract: 'decoding the audio',
+  analyze: 'tracing the hum',
+  match: 'timing against grid records',
+  verdict: 'writing the summary',
+  render: 'writing the report files',
+  archive: 'archiving the report',
+  notify: 'sending the notification',
+};
+
 export function publicError(err: unknown, step: StepName): { message: string; ref: string | null } {
   if (err instanceof AppError && err.statusCode < 500) return { message: err.message, ref: null };
   const ref = randomBytes(4).toString('hex');
-  return { message: `Internal error during ${step}. Reference ${ref}.`, ref };
+  return {
+    message: `Ear Witness hit an internal error while ${STEP_WORDS[step]}. Reference ${ref}.`,
+    ref,
+  };
 }
 
 /** Runs a case through fetch → extract → analyze → match → verdict → render → archive → notify. */
@@ -198,7 +213,7 @@ export class PipelineService implements OnModuleInit {
       const m = this.repo.findMedia(c.id);
       if (!m) throw new AppError('upload_missing', 'The uploaded file is missing', 500);
       await stat(this.repo.artifactPath(m.storedPath));
-      return { status: 'succeeded', detail: `Uploaded ${mb(m.sizeBytes)}` };
+      return { status: 'succeeded', detail: `Received an upload of ${mb(m.sizeBytes)}` };
     }
     if (!c.sourceUrl) throw new AppError('bad_case', 'Case has no source URL', 500);
     const inputDir = path.join(this.repo.caseDir(c.id), 'input');
@@ -226,7 +241,7 @@ export class PipelineService implements OnModuleInit {
       via = 'apify';
       result = await download(mediaUrl, { ...opts, requireMedia: false });
       if (result.kind !== 'downloaded')
-        throw new AppError('apify_no_media', 'Apify returned no media', 422);
+        throw new AppError('apify_no_media', 'No audio or video was found at that page', 422);
     }
     const finalPath = path.join(
       inputDir,
@@ -246,7 +261,7 @@ export class PipelineService implements OnModuleInit {
     });
     return {
       status: 'succeeded',
-      detail: `Downloaded ${mb(result.sizeBytes)} ${via === 'apify' ? 'via Apify' : 'directly'}`,
+      detail: `Downloaded ${mb(result.sizeBytes)} ${via === 'apify' ? 'through a media extractor' : 'from the link'}`,
     };
   }
 
@@ -269,11 +284,11 @@ export class PipelineService implements OnModuleInit {
       analysisSampleRate: this.config.extractSampleRate,
     });
     const trunc = res.truncated
-      ? ` (first ${this.config.maxDurationSec} s of ${Math.round(probe.durationSec)} s)`
+      ? ` (the first ${this.config.maxDurationSec} s of ${Math.round(probe.durationSec)} s)`
       : '';
     return {
       status: 'succeeded',
-      detail: `${probe.format ?? 'audio'}, ${res.durationSec.toFixed(1)} s → mono ${this.config.extractSampleRate} Hz WAV${trunc}`,
+      detail: `Decoded ${res.durationSec.toFixed(1)} s of ${probe.format ? [...new Set(probe.format.split(' / '))].join(' / ') : 'audio'} to mono at ${this.config.extractSampleRate} Hz${trunc}`,
     };
   }
 
@@ -290,12 +305,13 @@ export class PipelineService implements OnModuleInit {
     this.repo.saveAnalysis(c.id, result);
     await this.registerEngineArtifacts(c.id, outDir, result.artifacts);
     this.repo.update(c.id, { gridHz: result.grid.nominalHz, enfDetected: result.enf.detected });
-    const grid = result.grid.nominalHz
-      ? `${result.grid.nominalHz} Hz grid (${Math.round(result.grid.confidence * 100)}%)`
-      : 'grid undetermined';
+    const n = result.edits.discontinuities.length;
+    const grid = result.grid.nominalHz ? `${result.grid.nominalHz} Hz hum found` : 'No grid named';
     const enf = result.enf.detected
-      ? `ENF traced, ${result.edits.discontinuities.length} discontinuit${result.edits.discontinuities.length === 1 ? 'y' : 'ies'}`
-      : `no ENF (${result.enf.noEnfReason ?? 'unknown'})`;
+      ? n
+        ? `${n} break${n === 1 ? '' : 's'}`
+        : 'no breaks'
+      : `no hum trace (${(result.enf.noEnfReason ?? 'unknown').replace(/_/g, ' ')})`;
     return { status: 'succeeded', detail: `${grid}; ${enf}` };
   }
 
@@ -310,7 +326,10 @@ export class PipelineService implements OnModuleInit {
       });
       return {
         status: 'skipped',
-        detail: reason === 'no_enf' ? 'No ENF trace to match' : 'Grid undetermined',
+        detail:
+          reason === 'no_enf'
+            ? 'Not timed: no hum trace to compare'
+            : 'Not timed: no grid frequency named',
       };
     }
     const outDir = path.join(this.repo.caseDir(c.id), 'engine');
@@ -330,10 +349,14 @@ export class PipelineService implements OnModuleInit {
     this.repo.deleteArtifact(c.id, 'match_overlay');
     await this.registerEngineArtifacts(c.id, outDir, res.artifacts);
     const best = res.match.candidates[0];
+    const startIso = best ? utcAtOffset(best.startUtc, clipAlignSec(analysis), 0) : null;
+    const searched = res.match.searched.map((s) => s.area).join(' and ');
     const detail =
-      res.match.status === 'matched' && best
-        ? `Matched ${best.area}, recording from ${utcAtOffset(best.startUtc, clipAlignSec(analysis), 0)} (r=${best.correlation.toFixed(2)})`
-        : `${res.match.status}${res.match.reason ? ` (${res.match.reason})` : ''}; ${res.match.searched.length} reference source(s) searched`;
+      res.match.status === 'matched' && best && startIso
+        ? `Timed against the ${best.area} record: best fit starts ${startIso.slice(11, 19)} UTC, ${startIso.slice(0, 10)}`
+        : searched
+          ? `No clear match in the ${searched} record${res.match.reason ? ` (${res.match.reason.replace(/_/g, ' ')})` : ''}`
+          : `Not timed${res.match.reason ? ` (${res.match.reason.replace(/_/g, ' ')})` : ''}`;
     return { status: 'succeeded', detail };
   }
 
@@ -375,12 +398,12 @@ export class PipelineService implements OnModuleInit {
     );
     return {
       status: 'succeeded',
-      detail: `Evidence card written (${detail.artifacts.length + 1} artifacts)`,
+      detail: `Report data written (${detail.artifacts.length + 1} files)`,
     };
   }
 
   private async archive(c: CaseRow): Promise<StepOutcome> {
-    if (!this.box.enabled) return { status: 'skipped', detail: 'Box connector not enabled' };
+    if (!this.box.enabled) return { status: 'skipped', detail: 'Not archived (archiving is off)' };
     const detail = this.repo.detail(c.id);
     const files = (detail?.artifacts ?? []).flatMap((a) => {
       const row = this.repo.findArtifact(c.id, a.id);
@@ -392,20 +415,20 @@ export class PipelineService implements OnModuleInit {
     const res = await this.box.archive(c.id, files);
     return {
       status: 'succeeded',
-      detail: `Archived ${res.uploaded} file(s) to Box folder ${res.folderId}`,
+      detail: `Archived ${res.uploaded} file${res.uploaded === 1 ? '' : 's'} to Box folder ${res.folderId}`,
     };
   }
 
   private async notify(c: CaseRow): Promise<StepOutcome> {
-    if (!c.notify) return { status: 'skipped', detail: 'Notification not requested' };
+    if (!c.notify) return { status: 'skipped', detail: 'No notification requested' };
     if (!this.pushover.enabled)
-      return { status: 'skipped', detail: 'Pushover connector not enabled' };
+      return { status: 'skipped', detail: 'Not notified (notifications are off)' };
     await this.pushover.send(
       `Ear Witness: ${c.title}`,
-      c.headline ?? 'Analysis complete',
+      c.headline ?? 'The report is ready',
       `${this.config.publicBaseUrl}/cases/${c.id}`,
     );
-    return { status: 'succeeded', detail: 'Pushover notification sent' };
+    return { status: 'succeeded', detail: 'Notification sent' };
   }
 
   private requireAnalysis(slug: string): AnalyzeResult {

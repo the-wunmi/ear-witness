@@ -63,9 +63,9 @@ export function HomePage() {
       <div className="home__top">
         <section className="home__intake" aria-label="New case">
           <h1 className="home__lede" tabIndex={-1}>
-            Recordings made near mains power pick up a faint hum from the grid. Ear Witness reads it
-            to check which grid frequency a recording fits, whether it was cut, and sometimes when
-            it was made.
+            Recordings made near mains power pick up a faint hum from the electricity grid. Ear
+            Witness measures that hum to show which power grids a recording fits, where the hum
+            jumps (as it does at a cut or a pause), and sometimes when it was made.
           </h1>
           <IntakeForm config={config.data} />
         </section>

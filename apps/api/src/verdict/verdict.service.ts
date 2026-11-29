@@ -34,25 +34,33 @@ export class VerdictService {
   /** LLM wording when configured and consistent; deterministic template otherwise. */
   async build(ctx: VerdictContext): Promise<{ verdict: Verdict; note: string }> {
     const fallback = templateVerdict(ctx);
-    if (!this.llm.provider)
-      return { verdict: fallback, note: 'Template verdict (no language model configured)' };
+    if (!this.llm.provider) return { verdict: fallback, note: 'Summary written from fixed rules' };
     try {
       const reply = await this.llm.completeJson(SYSTEM_PROMPT, JSON.stringify(facts(ctx)));
       const draft = VerdictDraft.safeParse(parseJson(reply.text));
       if (!draft.success) {
-        return { verdict: fallback, note: 'Template verdict (model reply failed validation)' };
+        return {
+          verdict: fallback,
+          note: 'Summary written from fixed rules (the language model reply failed its checks)',
+        };
       }
       const verdict = reconcileDraft(draft.data, ctx, reply.model);
       if (!verdict) {
         return {
           verdict: fallback,
-          note: 'Template verdict (model reply contradicted the measurements)',
+          note: 'Summary written from fixed rules (the language model reply contradicted the measurements)',
         };
       }
-      return { verdict, note: `Worded by ${reply.model}; confidences fixed by the measurements` };
+      return {
+        verdict,
+        note: `Headline worded by ${reply.model}; summary, findings and confidence levels from fixed rules`,
+      };
     } catch (err) {
       this.logger.warn(`LLM verdict failed, using template: ${errorMessage(err)}`);
-      return { verdict: fallback, note: 'Template verdict (language model unavailable)' };
+      return {
+        verdict: fallback,
+        note: 'Summary written from fixed rules (the language model was unavailable)',
+      };
     }
   }
 }

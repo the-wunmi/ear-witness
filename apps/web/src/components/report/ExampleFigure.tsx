@@ -1,5 +1,5 @@
 import example from '../../lib/example.json';
-import { fmtClock, fmtDegrees } from '../../lib/format';
+import { fmtClock } from '../../lib/format';
 import { cutLabel, HumPlot } from './HumFigure';
 
 /**
@@ -19,7 +19,7 @@ export function ExampleFigure() {
           { timeSec: cut.timeSec, label: cutLabel(cut.timeSec, cut.phaseJumpRad ?? null, null) },
         ],
       }}
-      label={`Hum frequency through a 12-minute test recording; the hum breaks at ${fmtClock(cut.timeSec)}, where it jumps ${fmtDegrees(cut.phaseJumpRad ?? 0)} out of step.`}
+      label={`Hum frequency through a 12-minute test recording; the hum jumps out of step at ${fmtClock(cut.timeSec)}.`}
     />
   );
 }

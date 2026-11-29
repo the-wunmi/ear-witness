@@ -1,4 +1,10 @@
-import type { AnalyzeResult, CaseDetail, ReferenceSeries } from '@ear-witness/contracts';
+import type {
+  AnalyzeResult,
+  CaseDetail,
+  ReferenceSeries,
+  ReferencesResponse,
+} from '@ear-witness/contracts';
+import { useReferences } from '../../api/queries';
 import { plateCaption, VISIBLE_STEPS } from '../../lib/copy';
 import {
   fmtDb,
@@ -21,30 +27,51 @@ type Limit = [string, string];
  * time was found, the drift limit only when a ± is shown, the record limit only when a record was
  * searched.
  */
-function limitsOf(d: CaseDetail, a: AnalyzeResult, timing: Timing | null) {
+/** Whether Ear Witness now holds days of a searched record that the search did not cover. */
+function holdsMoreNow(a: AnalyzeResult, refs: ReferencesResponse | undefined): boolean {
+  return a.match.searched.some((x) => {
+    const held = refs?.sources.find((r) => r.source === x.source);
+    if (!held?.coverageStartUtc || !held.coverageEndUtc) return false;
+    return (
+      Date.parse(held.coverageStartUtc) < Date.parse(x.startUtc) ||
+      Date.parse(held.coverageEndUtc) > Date.parse(x.endUtc)
+    );
+  });
+}
+
+function limitsOf(
+  d: CaseDetail,
+  a: AnalyzeResult,
+  timing: Timing | null,
+  refs: ReferencesResponse | undefined,
+) {
   const cuts = a.edits.discontinuities.length;
   const scope = searchedFull(d, a);
   const here: Limit[] = [];
   if (timing && scope)
     here.push([
       'Other days',
-      `${scope} The time is a best fit. Another day could fit as well or better.`,
+      `${scope} ${
+        !d.claim?.time && holdsMoreNow(a, refs)
+          ? 'It holds more days now. Start a new case with the same recording to search them. Until then, another day could fit as well or better.'
+          : `The time is a best fit. Another ${d.claim?.time ? 'time' : 'day'} could fit as well or better.`
+      }`,
     ]);
   here.push(
     cuts
       ? [
-          'Why the hum breaks',
-          'A break is not proof that anything was cut or hidden. §2 says what causes one.',
+          'Telling causes apart',
+          'Ear Witness cannot tell an edit from a pause, a dropout or a glitch on a call. Listen around each break before drawing a conclusion.',
         ]
       : [
           'Small cuts',
-          'A cut can be missed if it keeps the hum in step, or falls where the hum is too faint to read, so finding no break proves less than finding one.',
+          'A cut can still be missed if it keeps the hum in step or falls in a stretch too faint to read.',
         ],
   );
   const general: Limit[] = [
     [
       'Where on the grid',
-      'One grid can cover many countries. The hum can rule out a country whose grid runs at the other frequency, but it cannot say where on its own grid a recording was made.',
+      'One grid can cover many countries. Hum at the other frequency counts against a claimed country but does not rule it out. Nor can the hum say where on its own grid a recording was made.',
     ],
     [
       'The people',
@@ -55,8 +82,8 @@ function limitsOf(d: CaseDetail, a: AnalyzeResult, timing: Timing | null) {
       'Generators, inverters, backup power units and equipment built for the other frequency make hum too. A hum that does not fit a claimed place may come from such a source rather than the grid.',
     ],
     [
-      'Compression and resampling',
-      'Lossy codecs, noise suppression and resampling can weaken or smear the hum. Clear hum survives them; faint hum may not, and a re-encoded copy can lose hum the original had.',
+      'Compressed copies',
+      'Saving as MP3 or similar formats, sending through messaging apps, and noise reduction can weaken or blur the hum. Clear hum survives; faint hum may not, so a copy can lose hum the original had.',
     ],
     [
       'The thresholds',
@@ -90,7 +117,7 @@ function driftLimit(durationSec: number): Limit {
   const off = durationSec * 0.001;
   return [
     'Speed and clock drift',
-    `A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over ${fmtLength(durationSec)} is already ${off < 0.1 ? 'under 0.1' : fmtNum(off, 1)}\u00a0s. No speed correction was tried, so the ± figures allow only for the grid record’s step size, not for speed errors.`,
+    `Every ± on this page covers only the grid record’s 1-second steps. A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over ${fmtLength(durationSec)} is already ${off < 0.1 ? 'under 0.1' : fmtNum(off, 1)}\u00a0s. No speed correction was tried, so any such error would add to the ±.`,
   ];
 }
 
@@ -116,7 +143,8 @@ export function Limits({
   a: AnalyzeResult;
   timing: Timing | null;
 }) {
-  const { here, general, unchecked } = limitsOf(d, a, timing);
+  const refs = useReferences();
+  const { here, general, unchecked } = limitsOf(d, a, timing, refs.data);
   return (
     <section id="limits" className="division" aria-labelledby="limits-h">
       <h2 id="limits-h" className="division__h">
@@ -179,20 +207,22 @@ export function Appendix({
             A short-time spectrum in {fmtNum(a.params.frameSec, 0)}&nbsp;s windows every{' '}
             {fmtNum(a.params.hopSec, 0)} s around harmonics{' '}
             {a.enf.harmonicsUsed.join(', ') || a.params.harmonics.join(', ')} of {a.grid.nominalHz}{' '}
-            Hz. A reading counts when its hum is {fmtDb(t.frameSnrDb)} above the noise beside it.
+            Hz. A reading counts when its hum is at least {fmtDb(t.frameSnrDb)} above the noise
+            beside it.
             {a.quality.frameErrorHz !== null &&
               ` Estimated error of one reading (from the hum’s strength, not measured), one standard deviation: ${fmtMilliHz(a.quality.frameErrorHz)}.`}{' '}
             Because each one-second reading comes from a window {fmtNum(a.params.frameSec, 0)} s
             long, neighbouring readings share most of their audio and are not independent.
-            Correlations between such curves run higher than independent samples would give, so r
-            and z rank start times; they are not probabilities.
+            {(a.match.status === 'matched' || a.match.status === 'inconclusive') &&
+              ' Correlations between such curves run higher than independent samples would give, so r and z rank start times; they are not probabilities.'}
           </dd>
           {s && (
             <>
               <dt>Time search</dt>
               <dd>
-                {searchedFull(d, a)} {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}:{' '}
-                {fmtInt(offsetsTried(a))} start times
+                {s.area} grid record, {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}
+                {d.claim?.time ? ' (the claimed window)' : ''}: {fmtInt(offsetsTried(a))} start
+                times
                 {s.periodSec
                   ? `, one every ${fmtNum(s.periodSec, 0)}\u00a0s, the record’s step size`
                   : ''}
@@ -227,7 +257,7 @@ export function Appendix({
             {evidence && (
               <>
                 <a href={evidence.url} download={`ear-witness-${d.slug}-evidence.json`}>
-                  Evidence card (JSON)
+                  Report data (JSON)
                 </a>
                 ,{' '}
               </>

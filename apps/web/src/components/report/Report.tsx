@@ -4,6 +4,7 @@ import {
   claimEntered,
   type ClaimPart,
   claimPlace,
+  type ClaimPlaceInfo,
   type Discontinuity,
   type EngineThresholds,
   shortPlaceName,
@@ -12,6 +13,7 @@ import { useState, type ReactNode } from 'react';
 import { useReferenceSeries } from '../../api/queries';
 import { MATCH_REASON } from '../../lib/copy';
 import {
+  cycleWords,
   fmtClock,
   fmtDate,
   fmtDb,
@@ -20,6 +22,7 @@ import {
   fmtInt,
   fmtLength,
   fmtMilliHz,
+  fmtMinute,
   fmtNum,
   fmtR,
   fmtTime,
@@ -42,6 +45,7 @@ import {
 } from '../../lib/report';
 import {
   cutMeasure,
+  gridMargin,
   gridMeasure,
   stepMeasure,
   thresholdsOf,
@@ -97,15 +101,25 @@ function beyond(d: Discontinuity, t: EngineThresholds): string {
     : 'more than its normal drift from one second to the next would explain';
 }
 
+/** "Score (z; 10 needed)" when every break has the same bar, else plain "Score (z)". */
+function zHeader(cuts: Discontinuity[], t: EngineThresholds): string {
+  const bars = new Set(
+    cuts
+      .filter((c) => c.zScore !== null)
+      .map((c) => (c.phaseJumpRad !== null ? t.phaseZ : t.freqZ)),
+  );
+  return bars.size === 1 ? `Score (z; ${fmtNum([...bars][0]!, 0)} needed)` : 'Score (z)';
+}
+
 /** What the hum does at the breaks, in one plain sentence. */
 export function cutBasis(cuts: Discontinuity[], t: EngineThresholds): string {
   if (cuts.length === 1) {
     const d = cuts[0]!;
     if (d.phaseJumpRad !== null)
-      return `The hum suddenly jumps out of step (${fmtDegrees(d.phaseJumpRad)}), ${beyond(d, t)}.`;
+      return `The hum suddenly jumps out of step by ${cycleWords(d.phaseJumpRad)} (${fmtDegrees(d.phaseJumpRad)}), ${beyond(d, t)}.`;
     if (d.magnitudeHz !== null)
       return `The hum’s frequency suddenly steps ${fmtMilliHz(d.magnitudeHz, 1, true)}, ${beyond(d, t)}.`;
-    return `The hum is too faint to follow for ${fmtLength(d.gapSec ?? 0)}. A cut inside that stretch would not show.`;
+    return `The hum is too faint to follow for ${fmtLength(d.gapSec ?? 0)}. A cut inside that stretch would not show, but a fade on its own is not a sign of editing.`;
   }
   const phase = cuts.filter((c) => c.phaseJumpRad !== null);
   const freq = cuts.filter((c) => c.phaseJumpRad === null && c.magnitudeHz !== null);
@@ -168,21 +182,30 @@ function placeName(code: string | null | undefined): { name: string; hz: number 
   return { name: shortPlaceName(p), hz: p.hz };
 }
 
+/** What a timed match in a grid record adds to a place that fits the frequency, if anything. */
+function placeAndRecord(place: ClaimPlaceInfo | null, area: string | null): string {
+  if (!place || !area) return '';
+  if (place.area === area)
+    return ` The hum also matches the ${area} grid record (section 4). Hum from another grid would not normally match it, but this is still a best fit, not proof.`;
+  return ` The hum’s best time match is in the ${area} grid record, which does not cover ${shortPlaceName(place)} (section 4).`;
+}
+
 /**
  * The claim column once the verdict line has said the fact: only what the reader needs to weigh
  * the verdict, so the finding beside it is not restated.
  */
-function placeClaim(c: RowClaim, hz: number): RowClaim {
+function placeClaim(c: RowClaim, hz: number, d: CaseDetail, area: string | null): RowClaim {
   if (!c || !('verdict' in c)) return c;
+  const place = claimPlace(d.claim?.place);
   if (c.verdict === 'contradicts')
     return {
       ...c,
-      reason: `A ${hz} Hz appliance near the microphone, or playback through ${hz} Hz equipment, would also leave this hum.`,
+      reason: `The hum could instead come from a ${hz} Hz appliance near the microphone, or from playing the audio through ${hz} Hz equipment.`,
     };
   if (c.verdict === 'consistent')
     return {
       ...c,
-      reason: `Fits the claim, but does not prove it. Any country on a ${hz} Hz grid, or ${hz} Hz equipment nearby, would give the same hum.`,
+      reason: `That does not prove it: any country on a ${hz} Hz grid, or ${hz} Hz equipment nearby, gives the same hum.${placeAndRecord(place, area)}`,
     };
   return c;
 }
@@ -193,14 +216,14 @@ function uneditedClaim(c: RowClaim, cuts: Discontinuity[]): RowClaim {
     return {
       ...c,
       reason: fadesOnly(cuts)
-        ? 'The hum cannot be followed across the fade, so that stretch cannot be checked for a cut.'
-        : `A recording made in one go does not usually break like ${cuts.length === 1 ? 'this' : 'these'}; §2 says what does.`,
+        ? 'Ear Witness counts a fade as a break, because a cut inside it would not show. The fade itself is not a sign of editing.'
+        : `A recording made in one take does not usually break like ${cuts.length === 1 ? 'this' : 'these'}. An edit, a pause or a dropout can (section 2).`,
     };
   if (c.verdict === 'consistent')
     return {
       ...c,
       reason:
-        'A cut can still be missed if it keeps the hum in step, or falls where the hum is too faint to read.',
+        'A cut can still be missed if it keeps the hum in step or falls in a stretch too faint to read.',
     };
   return c;
 }
@@ -238,18 +261,21 @@ function findingRows(
     {
       id: 'grid',
       q: 'Which grid?',
-      value: byHand ? `${hz} Hz (set by you)` : `${hz} Hz`,
+      value: byHand ? `${hz} Hz (set by hand)` : `${hz} Hz`,
       measure: gridMeasure(a.grid, t),
       basis: gridBasis(a.grid, t),
-      claim: placeClaim(place, hz),
+      claim: placeClaim(place, hz, d, matchDone && timing ? timing.first.cand.area : null),
       alarm: against(place),
     },
     cuts.length
       ? {
           id: 'cut',
           q: 'Does the hum break?',
-          value:
-            cuts.length === 1
+          value: fadesOnly(cuts)
+            ? cuts.length === 1
+              ? `Not readable for ${fmtLength(cuts[0]!.gapSec ?? 0)}, at ${fmtClock(cuts[0]!.timeSec)}`
+              : `Not readable in ${plural(cuts.length, 'stretch', 'stretches')}`
+            : cuts.length === 1
               ? `Yes, at ${fmtClock(cuts[0]!.timeSec)}`
               : `Yes, ${plural(cuts.length, 'time')}`,
           sub: cuts.length > 1 ? `first at ${fmtClock(cuts[0]!.timeSec)}` : undefined,
@@ -264,7 +290,7 @@ function findingRows(
           value: 'No break found',
           measure: largest ? stepMeasure(largest, t) : null,
           basis: largest
-            ? `The hum stays in step. Its largest jump, ${fmtDegrees(largest.phaseJumpRad)} at ${fmtClock(largest.timeSec)}, is within its normal drift.`
+            ? `The hum stays in step. Its largest jump, at ${fmtClock(largest.timeSec)}, is too small to count as a break.`
             : 'The hum stays in step all the way through.',
           claim: uneditedClaim(unedited, cuts),
           alarm: against(unedited),
@@ -273,7 +299,7 @@ function findingRows(
 
   if (cuts.length) {
     const spliced = !!timing && timing.joints.length > 0;
-    if (!matchDone) rows.push(pendingRow('missing', 'What is missing?'));
+    if (!matchDone) rows.push(pendingRow('missing', 'Is any time missing?'));
     else if (spliced && timing) {
       const missing = timing.joints.filter((j) => j.kind === 'missing');
       const res = timing.resolutionSec;
@@ -281,14 +307,14 @@ function findingRows(
       const day = fmtDate(timing.recordingStartUtc);
       rows.push({
         id: 'missing',
-        q: 'What is missing?',
+        q: 'Is any time missing?',
         value: missing.length
           ? withPm(fmtLength(total), 2 * res * missing.length)
           : 'Nothing missing',
         sub: missing.length
           ? missing.length === 1
-            ? `missing at the ${fmtClock(missing[0]!.atSec)} break, on the ${day} match`
-            : `missing in ${missing.length} gaps of ${eachGap(missing)}, on the ${day} match`
+            ? `missing at ${fmtClock(missing[0]!.atSec)}, if the ${day} match is right`
+            : `missing in ${missing.length} gaps of ${eachGap(missing)}, if the ${day} match is right`
           : undefined,
         measure: timing.weakest?.measure ?? null,
         basis: missing.length
@@ -315,8 +341,8 @@ function findingRows(
           measure: timing.weakest?.measure ?? null,
           basis:
             timing.repeatedJoints > 0
-              ? 'On these matches, a later part falls on clock time an earlier part already covers: audio repeated, or joined in from another recording made at the same time. The hum cannot say which.'
-              : 'On these matches, later parts fall earlier in the grid record than the parts before them, as when audio is put out of order.',
+              ? 'On these matches, a later part falls on clock time an earlier part already covers. Audio may be repeated or joined in from another recording, or one of the part matches may be wrong. The hum cannot say which.'
+              : 'On these matches, later parts fall earlier in the grid record than the parts before them, as when audio is put out of order, or one of the part matches is wrong.',
           claim: uneditedFollow(
             unedited,
             'A recording made in one go would not do this, unless one of these matches is wrong.',
@@ -327,7 +353,7 @@ function findingRows(
     } else {
       rows.push({
         id: 'missing',
-        q: 'What is missing?',
+        q: 'Is any time missing?',
         quiet: true,
         value: 'Cannot tell',
         basis: timing
@@ -347,12 +373,12 @@ function findingRows(
     rows.push({
       id: 'when',
       q: 'When was it recorded?',
-      value: withPm(fmtTime(timing.recordingStartUtc), timing.resolutionSec),
+      value: `About ${fmtMinute(timing.recordingStartUtc)}`,
       sub: back
-        ? `where part 1 starts, ${fmtDate(timing.recordingStartUtc)}; each part has its own time (§3)`
-        : `best match, ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}`,
+        ? `where part 1 starts, best fit, ${fmtDate(timing.recordingStartUtc)}; each part has its own time (section 3)`
+        : `best fit, ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}`,
       measure: timeMeasure(best, t),
-      basis: `Ear Witness tried ${fmtInt(offsetsTried(a))} possible start times in the ${best.area} grid record. This one matched ${timing.pieces.length ? 'the first part of the recording' : 'the recording'} best.`,
+      basis: `Ear Witness tried ${fmtInt(offsetsTried(a))} start times in the ${best.area} grid record. This one fitted ${timing.pieces.length ? 'the first part of the recording' : 'the recording'} best. It is a best fit among the times tried, not proof of when it was recorded.`,
       claim: time,
       alarm: against(time),
     });
@@ -377,14 +403,19 @@ function sectionsOf(rows: Row[]) {
 
 /** Where each frequency is the usual mains supply, for the verdict's one line on the grid. */
 const USED_IN: Record<number, string> = {
-  50: 'the mains frequency across most of Europe, Africa, Asia and Australia',
-  60: 'the mains frequency across most of the Americas',
+  50: 'the mains frequency in most of Europe, Africa, Asia and Oceania',
+  60: 'the mains frequency in most of the Americas',
 };
+
+/** Said once at the top of every report, so a reader arriving from a shared link knows the hum. */
+const WHAT_HUM_IS =
+  'Recordings made near mains power pick up a faint hum from the electricity grid.';
 
 /**
  * The report's verdict: the sentence that matters most becomes the headline, alarms first, and
- * the rest follow it as the deck. Only what the hum shows on its own goes in the headline; a gap
- * rests on a match in the grid record, so it is stated with that condition in the deck.
+ * the deck says what the hum is, what the headline does and does not mean, then the rest. Only
+ * what the hum shows on its own goes in the headline; a gap rests on a match in the grid record,
+ * so it is stated with that condition in the deck.
  */
 function verdictOf(
   d: CaseDetail,
@@ -401,64 +432,81 @@ function verdictOf(
   const missing = timing?.joints.filter((j) => j.kind === 'missing') ?? [];
   const back = timing?.joints.filter((j) => j.kind === 'repeated' || j.kind === 'reordered') ?? [];
   const total = timing?.missingSec ?? 0;
-  const sentences: Array<{ text: ReactNode; alarm: boolean }> = [];
+  /** gloss: what the sentence means, said straight after it when it leads. */
+  const sentences: Array<{ text: ReactNode; alarm: boolean; gloss?: string; inDeck?: string }> = [];
 
-  if (!cuts.length) sentences.push({ text: 'No break in the hum was found.', alarm: false });
+  if (!cuts.length)
+    sentences.push({
+      text: 'No break was found in the power-line hum.',
+      alarm: false,
+      inDeck: 'No break was found in the hum.',
+    });
   else if (fadesOnly(cuts))
     sentences.push({
       text: keepUnits(
         cuts.length === 1
-          ? `The hum fades out for ${fmtLength(cuts[0]!.gapSec ?? 0)}, ${fmtClock(cuts[0]!.timeSec)} into the recording.`
-          : `The hum fades out ${cuts.length} times, first ${fmtClock(cuts[0]!.timeSec)} into the recording.`,
+          ? `The power-line hum fades too far to follow for ${fmtLength(cuts[0]!.gapSec ?? 0)} at ${fmtClock(cuts[0]!.timeSec)}.`
+          : `The power-line hum fades too far to follow ${cuts.length} times, first at ${fmtClock(cuts[0]!.timeSec)}.`,
       ),
       alarm: false,
+      gloss: 'A cut inside a fade would not show, but a fade on its own is not a sign of editing.',
     });
   else
     sentences.push({
       text: keepUnits(
         cuts.length === 1
-          ? `The hum breaks ${fmtClock(cuts[0]!.timeSec)} into the recording.`
-          : `The hum breaks ${cuts.length} times, first ${fmtClock(cuts[0]!.timeSec)} into the recording.`,
+          ? `The power-line hum in this recording jumps at ${fmtClock(cuts[0]!.timeSec)}.`
+          : `The power-line hum in this recording jumps ${cuts.length} times, first at ${fmtClock(cuts[0]!.timeSec)}.`,
       ),
       alarm: true,
+      gloss: `A jump like ${cuts.length === 1 ? 'this' : 'these'} is what a cut, a pause or a dropout leaves, and the hum cannot tell which.`,
     });
 
   sentences.push(
     a.grid.requested !== 'auto'
       ? {
-          text: `The hum was traced at ${hz}\u00a0Hz, as you set it; Ear Witness did not test 50 against 60\u00a0Hz.`,
+          text: `The grid was set by hand to ${hz}\u00a0Hz, so Ear Witness did not test 50 against 60\u00a0Hz.`,
           alarm: false,
         }
       : placeBad && claimed
         ? {
-            text: `The hum is at ${hz}\u00a0Hz; ${claimed.name}’s grid runs at ${claimed.hz}\u00a0Hz.`,
+            text: `The power-line hum is at ${hz}\u00a0Hz, but ${claimed.name}’s grid runs at ${claimed.hz}\u00a0Hz.`,
             alarm: true,
+            gloss: `That points away from ${claimed.name}, but does not rule it out: ${hz}\u00a0Hz equipment nearby, or playback through it, leaves the same hum.`,
           }
-        : { text: `The hum is at ${hz}\u00a0Hz, ${USED_IN[hz]}.`, alarm: false },
+        : { text: `The hum runs at ${hz}\u00a0Hz, ${USED_IN[hz]}.`, alarm: false },
   );
 
   let when = 'Timing against the grid record is still running.';
   if (matchDone) {
     const lost =
       missing.length === 1
-        ? `the recording is missing ${fmtLength(total)} at the break`
+        ? `${fmtLength(total)} ${total === 1 ? 'is' : 'are'} missing at ${fmtClock(missing[0]!.atSec)}`
         : missing.length > 1
-          ? `the recording is missing ${fmtLength(total)} across ${missing.length} gaps`
+          ? `${fmtLength(total)} are missing across ${missing.length} gaps`
           : '';
+    const start = timing ? fmtMinute(timing.recordingStartUtc) : '';
     if (timing && back.length)
-      when = `Its parts match the ${timing.first.cand.area} grid record on ${fmtDate(timing.recordingStartUtc)}, the first from ${fmtTime(timing.recordingStartUtc)}. On those matches, some parts overlap in time${lost ? `, and ${lost}` : ''}.`;
+      when = `Matched part by part against the ${timing.first.cand.area} grid record, the first part fits best from about ${start} on ${fmtDate(timing.recordingStartUtc)}. If those matches are right, some parts overlap in time${lost ? `, and ${lost}` : ''}.`;
     else if (timing)
-      when = `Its best match in the ${timing.first.cand.area} grid record starts at ${fmtTime(timing.recordingStartUtc)} on ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}.${
-        lost ? ` On that match, ${lost}.` : ''
+      when = `Compared with the ${timing.first.cand.area} grid record, the hum fits best with a start at about ${start} on ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}. That is a best fit, not proof of the time.${
+        lost ? ` If it is right, ${lost}.` : ''
       }`;
     else if (a.match.reason === 'no_reference_for_grid' && hz === 60)
-      when = 'It cannot be timed: no open second-by-second record exists for 60\u00a0Hz grids.';
-    else when = `It cannot be timed. ${MATCH_REASON[a.match.reason ?? 'weak_peak']}`;
+      when =
+        'Ear Witness has no public second-by-second record for any 60\u00a0Hz grid, so it cannot time the recording.';
+    else when = `The recording could not be timed. ${MATCH_REASON[a.match.reason ?? 'weak_peak']}`;
   }
   sentences.push({ text: keepUnits(when), alarm: false });
 
   const lead = sentences.find((x) => x.alarm) ?? sentences[0]!;
-  const rest = sentences.filter((x) => x !== lead);
+  const rest: Array<{ text: ReactNode; alarm: boolean }> = [
+    { text: WHAT_HUM_IS, alarm: false },
+    ...(lead.gloss ? [{ text: keepUnits(lead.gloss), alarm: false }] : []),
+    ...sentences
+      .filter((x) => x !== lead)
+      .map((x) => ({ text: x.inDeck ?? x.text, alarm: x.alarm })),
+  ];
   return {
     headline: lead.alarm ? <span className="alarm">{lead.text}</span> : lead.text,
     deck: rest.map((x, i) => (
@@ -489,9 +537,9 @@ function figOneCaption(a: AnalyzeResult, frameSnrDb: number): ReactNode {
           : ''}
       {faint ? 'Ticks under the axis mark seconds where the hum was too faint to read. ' : ''}
       {keepUnits(
-        `(${plural(ys.length, 'reading')}, each from a window of ${fmtInt(a.params.frameSec)} s${
+        `(${plural(ys.length, 'reading')}, each from ${fmtInt(a.params.frameSec)} s of audio${
           st
-            ? `; median ${fmtDb(st.medianSnrDb)} above background noise; a reading counts from ${fmtDb(frameSnrDb)}`
+            ? `; typical hum ${fmtDb(st.medianSnrDb)} above background noise; readings under ${fmtDb(frameSnrDb)} are skipped`
             : ''
         }.)`,
       )}
@@ -619,9 +667,13 @@ export function Report({ d }: { d: CaseDetail }) {
     mean !== null && sigma ? (
       <>
         {' '}
-        On average the two lines differ by {fmtMilliHz(mean)} (thousandths of a hertz),{' '}
-        {Math.abs(mean - sigma) <= sigma * 0.5 ? 'about' : 'against'} the {fmtMilliHz(sigma)} error
-        expected of a single reading.
+        The two lines differ by {fmtMilliHz(mean)} (thousandths of a hertz) on average,{' '}
+        {Math.abs(mean - sigma) <= sigma * 0.5
+          ? 'in line with'
+          : mean > sigma
+            ? 'well above'
+            : 'well below'}{' '}
+        the {fmtMilliHz(sigma)} error estimated for one reading from the hum&rsquo;s strength.
       </>
     ) : null;
 
@@ -685,12 +737,14 @@ export function Report({ d }: { d: CaseDetail }) {
           <div className="prose">
             {a.grid.requested !== 'auto' ? (
               <p>
-                You set the grid to {hz}&nbsp;Hz, so Ear Witness traced the hum there and did not
-                test 50 against 60&nbsp;Hz. Fig. 2 shows how strong the hum is at each.
+                The grid was set by hand to {hz}&nbsp;Hz, so Ear Witness traced the hum there and
+                did not test 50 against 60&nbsp;Hz. Fig. 2 shows how strong the hum is at each.
               </p>
             ) : (
               <p>
-                The hum is at {hz}&nbsp;Hz, not {hz === 50 ? 60 : 50}&nbsp;Hz.
+                {keepUnits(
+                  `At ${hz} Hz the hum rises ${fmtDb(gridMargin(a.grid).winner)} above the background noise. At ${hz === 50 ? 60 : 50} Hz it reaches ${fmtDb(gridMargin(a.grid).loser)}${gridMargin(a.grid).loser < t.gridMinCombinedSnrDb ? ', too little to count' : ''}.`,
+                )}
                 {!d.claim?.place &&
                   ` One grid can cover many countries, and ${hz}\u00a0Hz equipment or playback would leave the same hum, so this gives a frequency, not a place.`}
               </p>
@@ -708,24 +762,23 @@ export function Report({ d }: { d: CaseDetail }) {
               <div className="prose">
                 {fadesOnly(cuts) ? (
                   <p>
-                    Mains hum is a steady wave that stays in step from one second to the next, so a
-                    cut usually shows as a jump. Here the hum fades too far to read{' '}
-                    {cuts.length === 1 ? `at ${fmtClock(cuts[0]!.timeSec)}` : 'in places'}. Across a
-                    fade it cannot be followed, so a cut there would not show. A fade is not itself
-                    a sign of editing: loud speech or music, an appliance switching off, or a moved
-                    microphone can all cause one.
+                    Mains hum is a wave whose frequency drifts only slowly, so a cut usually shows
+                    as a jump. Here the hum fades too far to read{' '}
+                    {cuts.length === 1 ? `at ${fmtClock(cuts[0]!.timeSec)}` : 'in places'}, and
+                    across a fade a cut would not show. A fade on its own is not a sign of editing:
+                    loud speech or music, an appliance switching off, or a moved microphone can all
+                    cause one.
                   </p>
                 ) : (
                   <p>
-                    Mains hum is a steady wave that stays in step from one second to the next. When
-                    audio is joined, or a recorder pauses and restarts, the wave jumps out of step.
-                    That happens{' '}
+                    Mains hum is a wave whose frequency drifts only slowly, so in a recording made
+                    in one go it stays in step from one second to the next. A join or a restart
+                    usually knocks it out of step. Here that happens{' '}
                     {cuts.length === 1
-                      ? `once here, at ${fmtClock(cuts[0]!.timeSec)}.`
-                      : `${cuts.length} times here.`}{' '}
-                    An edit, a pause or a dropout all leave this kind of break, and phone or
-                    internet calls can too. The hum cannot tell them apart, and a break does not
-                    mean anything was hidden.
+                      ? `once, at ${fmtClock(cuts[0]!.timeSec)}.`
+                      : `${cuts.length} times.`}{' '}
+                    Edits, pauses, dropouts and phone or internet calls can all cause it, and the
+                    hum cannot tell which. A break does not mean anything was hidden.
                   </p>
                 )}
               </div>
@@ -739,7 +792,7 @@ export function Report({ d }: { d: CaseDetail }) {
                         Size
                       </th>
                       <th scope="col" className="num">
-                        How clearly it stands out (z)
+                        {zHeader(cuts, t)}
                       </th>
                       <th scope="col">Listen</th>
                     </tr>
@@ -761,7 +814,7 @@ export function Report({ d }: { d: CaseDetail }) {
                         <td data-label="Size" className="num">
                           {cutSize(c)}
                         </td>
-                        <td data-label="Stands out (z)" className="num">
+                        <td data-label="Score (z)" className="num">
                           {c.zScore === null ? 'not scored' : fmtZ(c.zScore)}
                         </td>
                         <td data-label="Listen">
@@ -780,10 +833,10 @@ export function Report({ d }: { d: CaseDetail }) {
           ) : (
             <div className="prose">
               <p>
-                Mains hum is a steady wave that stays in step from one second to the next. Here it
-                stays in step all the way through. That fits a recording made in one go, but a cut
-                can go unnoticed if it keeps the hum in step or falls where the hum is too faint to
-                read, so this proves less than a break would.
+                Mains hum is a wave whose frequency drifts only slowly, so in a recording made in
+                one go it stays in step from one second to the next. Here it stays in step all the
+                way through. That fits a recording made in one go, but does not prove it (see
+                Limits).
               </p>
             </div>
           )}
@@ -792,7 +845,7 @@ export function Report({ d }: { d: CaseDetail }) {
         {numbers.has('missing') && (
           <section id="missing" className="sub" aria-labelledby="missing-h">
             <h3 id="missing-h" className="sub__h">
-              <span className="sub__no">{numbers.get('missing')}</span>What is missing?
+              <span className="sub__no">{numbers.get('missing')}</span>Is any time missing?
             </h3>
             {!matchDone ? (
               <div className="prose">
@@ -807,7 +860,7 @@ export function Report({ d }: { d: CaseDetail }) {
                       : `Ear Witness matched each of the ${pieces.length} parts between the breaks to the ${timing.first.cand.area} grid record separately.`}{' '}
                     {missingJoints.length === 1 && pieces.length === 2
                       ? keepUnits(
-                          `The second part matches ${fmtLength(missingJoints[0]!.shiftSec)} later than it would if the recording ran straight on, so on these matches the recording is missing ${fmtLength(missingJoints[0]!.shiftSec)}.`,
+                          `If the recording ran straight on, part 2 would line up with the grid record at ${fmtTime(new Date(Date.parse(pieces[1]!.startUtc) - missingJoints[0]!.shiftSec * 1000).toISOString())}. It lines up at ${fmtTime(pieces[1]!.startUtc)}, so ${fmtLength(Math.round(missingJoints[0]!.shiftSec))} ${Math.round(missingJoints[0]!.shiftSec) === 1 ? 'is' : 'are'} unaccounted for, if both matches are right.`,
                         )
                       : missingJoints.length
                         ? keepUnits(
@@ -818,10 +871,7 @@ export function Report({ d }: { d: CaseDetail }) {
                       (timing.repeatedJoints > 0
                         ? `At ${plural(backJoints.length, 'join')} the next part jumps back onto clock time an earlier part already covers.`
                         : `At ${plural(backJoints.length, 'join')} the next part matches earlier than the one before it.`)}{' '}
-                    The hum cannot say whether missing time was cut, paused or never recorded.{' '}
-                    {keepUnits(
-                      `The ± allows only for the grid record’s ${timing.resolutionSec}-second steps; a recorder running fast or slow would add to it.`,
-                    )}
+                    The hum cannot say whether missing time was cut, paused or never recorded.
                   </p>
                 </div>
                 <PiecesTable pieces={pieces} joints={timing.joints} res={timing.resolutionSec} />
@@ -836,11 +886,11 @@ export function Report({ d }: { d: CaseDetail }) {
                     <>
                       {pieces.length === 2 ? 'Both parts' : `All ${pieces.length} parts`} matched to
                       the {timing.first.cand.area} grid record (dark line), with the recording in
-                      blue beneath
+                      blue beneath.
                       {missingJoints.length > 0
-                        ? '; grey is clock time that, on these matches, the recording does not cover'
+                        ? ' Grey marks clock time the recording does not cover, if these matches are right.'
                         : ''}
-                      .{agreement}
+                      {agreement}
                     </>
                   }
                 />
@@ -869,32 +919,31 @@ export function Report({ d }: { d: CaseDetail }) {
                 <p>
                   {backJoints.length
                     ? keepUnits(
-                        `Part 1 matches the ${timing.first.cand.area} grid record from ${fmtTime(timing.recordingStartUtc)} on ${fmtDate(timing.recordingStartUtc)}. Overlapping parts have no single start, so §3 times each part.`,
+                        `Part 1 fits the ${timing.first.cand.area} grid record best from ${fmtTime(timing.recordingStartUtc)} on ${fmtDate(timing.recordingStartUtc)}. Overlapping parts have no single start, so section 3 times each part.`,
                       )
                     : keepUnits(
-                        `The best match is a start at ${fmtTime(timing.recordingStartUtc)} on ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}. The ± ${timing.resolutionSec} s is the grid record’s step size only; it does not allow for a recorder running fast or slow.`,
+                        `The best fit is a start at ${fmtTime(timing.recordingStartUtc)} ± ${timing.resolutionSec} s (record step only) on ${fmtDate(timing.recordingStartUtc)}, ${searchedBrief(d, a)}.`,
                       )}{' '}
                   {keepUnits(
                     pieces.length
-                      ? `Out of ${fmtInt(offsetsTried(a))} start times tried, part 1 stands out with a score of z ${fmtZ(pieces[0]!.cand.zScore)}${
+                      ? `Ear Witness tried ${fmtInt(offsetsTried(a))} start times. Part 1 stands out from the rest with a score (z) of ${fmtZ(pieces[0]!.cand.zScore)}${
                           pieces.length === 2
-                            ? ` and part 2 with z ${fmtZ(pieces[1]!.cand.zScore)}`
-                            : `, the others with z ${range(
+                            ? `, and part 2 with ${fmtZ(pieces[1]!.cand.zScore)}`
+                            : `, the others with ${range(
                                 pieces.slice(1).map((p) => p.cand.zScore),
                                 fmtZ,
                               )}`
                         }; ${fmtNum(t.matchZ, 0)} is needed to count.`
-                      : `Out of ${fmtInt(offsetsTried(a))} start times tried, it stands out with a score of z ${fmtZ(timing.first.cand.zScore)}; ${fmtNum(t.matchZ, 0)} is needed to count.`,
+                      : `Ear Witness tried ${fmtInt(offsetsTried(a))} start times. This one stands out from the rest with a score (z) of ${fmtZ(timing.first.cand.zScore)}; ${fmtNum(t.matchZ, 0)} is needed to count.`,
                   )}{' '}
-                  With so many tries, one always comes out on top, so this is a best fit, not proof,
-                  and no odds of a chance match are given.
+                  With that many tries, one always comes out on top. So this is the best fit, not
+                  proof, and Ear Witness puts no odds on it.
                 </p>
               ) : (
                 <p>
-                  {MATCH_REASON[a.match.reason ?? 'weak_peak']}{' '}
-                  {a.match.reason === 'no_reference_for_grid' &&
-                    hz === 60 &&
-                    'No open second-by-second record exists for 60\u00a0Hz grids, so 60\u00a0Hz recordings get the grid and break checks only.'}
+                  {a.match.reason === 'no_reference_for_grid' && hz === 60
+                    ? 'Ear Witness has no public second-by-second record for any 60\u00a0Hz grid, so 60\u00a0Hz recordings get the grid and break checks only.'
+                    : MATCH_REASON[a.match.reason ?? 'weak_peak']}
                   {searched &&
                     keepUnits(
                       ` Searched ${searchedSpan(searched)}: ${fmtInt(offsetsTried(a))} possible start times.`,
@@ -965,12 +1014,12 @@ function PiecesTable({ pieces, joints, res }: { pieces: Piece[]; joints: Joint[]
               <th scope="col">Into the recording</th>
               <th scope="col">In the grid record</th>
               <th scope="col" className="num">
-                Tracks the grid (r)
+                Fit (r)
               </th>
               <th scope="col" className="num">
-                Stands out (z)
+                Score (z)
               </th>
-              <th scope="col">Join with the part before</th>
+              <th scope="col">Before this part</th>
             </tr>
           </thead>
           <tbody>
@@ -990,19 +1039,19 @@ function PiecesTable({ pieces, joints, res }: { pieces: Piece[]; joints: Joint[]
                   <td data-label="In the grid record" className="nowrap num-text">
                     {fmtTime(p.startUtc).replace(' UTC', '')} to {fmtTime(end).replace(' UTC', '')}
                   </td>
-                  <td data-label="Tracks the grid (r)" className="num">
+                  <td data-label="Fit (r)" className="num">
                     {fmtR(p.cand.correlation)}
                   </td>
-                  <td data-label="Stands out (z)" className="num">
+                  <td data-label="Score (z)" className="num">
                     {fmtZ(p.cand.zScore)}
                   </td>
-                  <td data-label="Join before" className="num-text">
+                  <td data-label="Before this part" className="num-text">
                     {i === 0 ? (
-                      <span className="muted">first part</span>
+                      <span className="muted">start of the recording</span>
                     ) : !j ? (
                       <span className="muted">cannot tell</span>
                     ) : j.kind === 'continuous' ? (
-                      'continuous'
+                      'runs straight on'
                     ) : (
                       <span className="alarm">
                         {keepUnits(
@@ -1068,37 +1117,31 @@ function Candidates({ a, spliced }: { a: AnalyzeResult; spliced: boolean }) {
   const s = a.match.searched[0];
   const start = (c: (typeof shown)[number]) =>
     new Date(Date.parse(c.startUtc) - (c.alignSec ?? a.enf.timesSec[0] ?? 0) * 1000).toISOString();
-  const top = a.match.candidates[0];
-  const rival = top
-    ? a.match.candidates.slice(1).find((c) => c.correlation > top.correlation)
-    : undefined;
   return (
     <div className="candidates">
       <p className="table-caption">
         {s ? `${s.area} grid record, ${searchedSpan(s)}. ` : ''}Start times for the whole recording,
-        ranked by how clearly each stands out; each is the recording&rsquo;s first instant, UTC.
+        in UTC, ranked by score.
       </p>
       <div className="scroller" role="region" aria-label="Start times considered" tabIndex={0}>
         <table className="table table--dense candidates__table">
           <thead>
             <tr>
               <th scope="col" className="num" aria-sort="descending">
-                Stands out (z)
+                Score (z)
               </th>
               <th scope="col" className="num">
                 Lead over the next (z)
               </th>
               <th scope="col">Start</th>
               <th scope="col" className="num">
-                Tracks the grid (r)
+                Fit (r)
               </th>
-              <th scope="col">Note</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((c, k) => {
               const next = a.match.candidates[k + 1];
-              const higher = top && k > 0 && c.correlation > top.correlation;
               return (
                 <tr key={c.rank}>
                   <td className="num">{fmtZ(c.zScore)}</td>
@@ -1107,9 +1150,6 @@ function Candidates({ a, spliced }: { a: AnalyzeResult; spliced: boolean }) {
                     {fmtDate(start(c))}, {fmtTime(start(c))}
                   </td>
                   <td className="num">{fmtR(c.correlation)}</td>
-                  <td className="muted">
-                    {higher ? 'tracks more closely than the top match' : ''}
-                  </td>
                 </tr>
               );
             })}
@@ -1117,15 +1157,10 @@ function Candidates({ a, spliced }: { a: AnalyzeResult; spliced: boolean }) {
         </table>
       </div>
       <p className="footnote">
-        Ranked by how clearly each start time stands out (z), not by how closely it tracks (r). A
-        smooth stretch of hum tracks many nearby start times almost equally well, so r alone does
-        not pick one out.
-        {rival && top
-          ? ` The start at ${fmtTime(start(rival))} tracks more closely (r ${fmtR(rival.correlation)}) but stands out less (z ${fmtZ(rival.zScore)}), so it ranks lower. ${
-              spliced
-                ? 'Neither sets the time above, which comes from matching each part separately.'
-                : ''
-            }`
+        Ranked by score (z), not by fit (r): a smooth stretch of hum fits many nearby times about
+        equally well.
+        {spliced
+          ? ' The time given above comes from matching each part separately, not from this table.'
           : ''}
       </p>
       {a.match.candidates.length > 3 && (

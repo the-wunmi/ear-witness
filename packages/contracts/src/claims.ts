@@ -298,9 +298,9 @@ export function shortPlaceName(p: ClaimPlaceInfo): string {
   return /\(([^)]+)\)/.exec(p.name)?.[1] ?? p.name;
 }
 
-/** The usual causes of a break, said once wherever a claim of no editing meets one. */
+/** The usual causes of a break, said once wherever a claim of one continuous take meets one. */
 const BREAK_CAUSES =
-  'That usually means an edit, a pause, or a dropout in the recording or the line. Phone and internet calls can cause it too.';
+  'An edit, a pause in recording or a dropout would each do this, and so can a phone or internet call. The hum cannot say which.';
 
 /**
  * Checks each part of a claim the user entered against the findings. Parts that were not
@@ -325,7 +325,7 @@ export function checkClaim(
       parts.push({
         part: 'place',
         verdict: 'cant_tell',
-        reason: `There is no hum to compare with ${name}’s ${place.hz} Hz grid.`,
+        reason: `No grid frequency could be named from the hum, so it cannot be compared with ${name}’s ${place.hz} Hz grid.`,
       });
     } else if (gridSetByHand) {
       parts.push({
@@ -337,13 +337,13 @@ export function checkClaim(
       parts.push({
         part: 'place',
         verdict: 'contradicts',
-        reason: `${name} runs at ${place.hz} Hz; this recording carries ${gridHz} Hz hum. A ${gridHz} Hz appliance near the microphone, or playback through ${gridHz} Hz equipment, would also do this.`,
+        reason: `${name} runs at ${place.hz} Hz; this recording carries ${gridHz} Hz hum. That points away from ${name} but does not rule it out: ${gridHz} Hz equipment near the microphone, or playback through it, leaves the same hum.`,
       });
     } else {
       parts.push({
         part: 'place',
         verdict: 'consistent',
-        reason: `${name} runs at ${place.hz} Hz, as does this hum. That fits the claim but does not prove it: any country on a ${place.hz} Hz grid, or ${place.hz} Hz equipment nearby, gives the same hum.`,
+        reason: `${name} runs at ${place.hz} Hz, as does this hum. That does not prove the place: any country on a ${place.hz} Hz grid, or ${place.hz} Hz equipment nearby, gives the same hum.`,
       });
     }
   }
@@ -352,7 +352,7 @@ export function checkClaim(
       parts.push({
         part: 'unedited',
         verdict: 'cant_tell',
-        reason: 'Without a hum trace there is nothing to check for cuts.',
+        reason: 'Without a hum trace there is nothing to check for breaks.',
       });
     } else if (brief.editsStatus === 'suspected_edits') {
       const at = brief.cutsSec.map(clock);
@@ -369,7 +369,7 @@ export function checkClaim(
         part: 'unedited',
         verdict: 'consistent',
         reason:
-          'No break in the hum was found. A cut can still be missed if it keeps the hum in step, or falls where the hum is too faint to read.',
+          'No break in the hum was found. A cut can still be missed if it keeps the hum in step or falls in a stretch too faint to read.',
       });
     }
   }
@@ -384,7 +384,7 @@ export function checkClaim(
       parts.push({
         part: 'time',
         verdict: 'consistent',
-        reason: `Inside the claimed window, the hum matches the ${brief.matchArea ? `${brief.matchArea} ` : ''}grid record from ${utcShort(brief.recordingStartUtc)}. Times outside the window were not searched, so a match elsewhere is not ruled out.`,
+        reason: `Inside the claimed window, the hum best matches the ${brief.matchArea ? `${brief.matchArea} ` : ''}grid record from ${utcShort(brief.recordingStartUtc)}. That is a best fit, not proof. Times outside the window were not searched, so a match elsewhere is not ruled out.`,
       });
     } else if (brief.matchReason === 'no_reference_for_grid') {
       parts.push({
@@ -405,7 +405,7 @@ export function checkClaim(
       parts.push({
         part: 'time',
         verdict: 'cant_tell',
-        reason: `Between ${windowText(claim.time.from, claim.time.to)}, nothing in the grid record matched well enough. That does not show it was recorded at another time: faint, short or processed hum often fails to match.`,
+        reason: `Between ${windowText(claim.time.from, claim.time.to)}, nothing in the grid record matched well enough. That does not show it was recorded at another time: the recording may come from another grid, and faint, short or processed hum often fails to match.`,
       });
     }
   }

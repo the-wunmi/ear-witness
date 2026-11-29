@@ -19,7 +19,7 @@ export const VERDICT_WORD: Record<ClaimVerdict, string> = {
 
 export const PART_LABEL: Record<ClaimPart['part'], string> = {
   place: 'Place',
-  unedited: 'Unedited',
+  unedited: 'One take',
   time: 'Time',
 };
 
@@ -27,7 +27,7 @@ export const NOT_CLAIMED = 'not claimed';
 export const NOT_YET = 'not yet assessed';
 export const NOT_ASSESSED = 'not assessed';
 
-/** "Unedited: does not fit". */
+/** "One take: does not fit". */
 export function verdictPhrase(part: ClaimPart['part'], word: string): string {
   return `${PART_LABEL[part]}: ${word}`;
 }
@@ -43,20 +43,20 @@ export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done:
 
 export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
   no_hum: {
-    h1: 'No mains hum detected',
-    body: 'Recordings made outdoors, on battery power or with heavy compression often carry none. Hum can also be filtered out on purpose, and Ear Witness does not test for that.',
+    h1: 'No measurable power-line hum',
+    body: 'Recordings made outdoors, on battery power, or saved with heavy compression often have no hum. Ear Witness cannot tell whether hum was filtered out on purpose. Missing hum on its own is not a sign that anything was altered.',
   },
   low_snr: {
-    h1: 'The hum is too faint to follow',
-    body: 'There is some hum at mains frequency, but it can be read in too few seconds to follow. Faint hum is common, and on its own it is not a sign that the recording was altered.',
+    h1: 'The power-line hum is too faint to follow',
+    body: 'There is some hum at mains frequency, but too few seconds are clear enough to follow it. Faint hum is common, and on its own it is not a sign that the recording was altered.',
   },
   too_short: {
-    h1: 'Too short to trace the hum',
+    h1: 'Too short to trace the power-line hum',
     body: 'Mains frequency drifts slowly, so following it needs more audio than this recording holds. A useful trace needs at least a minute, and timing needs at least two minutes of clear hum.',
   },
   not_mains_like: {
     h1: 'Hum found, but not one Ear Witness can follow',
-    body: 'There is a tone near mains frequency, but it does not move the way grid frequency does: it is too steady, too unsteady, or too far from 50 or 60 Hz. It may come from an appliance, a test tone or processing.',
+    body: 'There is a tone near mains frequency, but it does not move the way grid frequency does: it is too steady, too unsteady, or too far from 50 or 60 Hz. It may come from an appliance, a test tone or processing. On its own, this is not a sign that the recording was altered.',
   },
   silent_or_clipped: {
     h1: 'Silent or clipped audio',
@@ -66,19 +66,20 @@ export const NO_ENF: Record<NoEnfReason, { h1: string; body: string }> = {
 
 /** not_mains_like when both frequencies carry hum and neither is clearly stronger. */
 export const NO_ENF_BOTH =
-  'There is hum near both 50 and 60 Hz, and neither is clearly stronger, so the grid cannot be told.';
+  'There is hum near both 50 and 60 Hz, and neither is clearly stronger, so the grid cannot be named. Hum at both frequencies can come from playback, re-recording or equipment built for the other grid.';
 
 export const MATCH_REASON: Record<MatchReason, string> = {
   not_requested: 'Timing was not run for this case.',
   no_enf: 'There is no hum trace to compare with a grid record.',
-  grid_unknown: 'The grid frequency could not be told, so there is no record to compare with.',
+  grid_unknown: 'The grid frequency could not be named, so there is no record to compare with.',
   clip_too_short:
     'Less than a minute of clear hum could be read. Timing needs at least two minutes.',
-  no_reference_for_grid: 'Ear Witness holds no grid record for this frequency.',
+  no_reference_for_grid:
+    'Ear Witness has no public second-by-second record for this grid frequency.',
   no_reference_in_range:
     'No time could be searched. Either Ear Witness holds no grid record for that time, or the window given is shorter than the recording.',
   weak_peak:
-    'Ear Witness searched the grid record, but no start time matched well enough to count. Faint, short or processed hum often fails to match.',
+    'No start time in the record searched matched well enough to count. That does not mean the hum is false: the recording may come from another grid or another day, and faint, short or processed hum often fails to match.',
 };
 
 /** Why a case failed, keyed by the pipeline's error code; never shows the raw code. */
@@ -164,8 +165,8 @@ export function plateCaption(kind: string, tracked: boolean, detected: boolean):
     if (!tracked)
       return 'Spectrum of the whole recording from 40 to 260 Hz with the 50 Hz and 60 Hz harmonics marked.';
     return detected
-      ? 'Traced frequency with a band of one standard deviation and break markers, above how far the hum stands over the noise in each frame.'
-      : 'How far the hum stands over the noise in each frame, against the threshold for a reading; no frequency was traced.';
+      ? 'Traced frequency with its estimated error band and break markers, above how far the hum stands over the noise in each reading.'
+      : 'How far the hum stands over the noise in each reading, against the level a reading needs; no frequency was traced.';
   }
   return 'The whole recording against its best single match in the grid record, on a UTC axis.';
 }

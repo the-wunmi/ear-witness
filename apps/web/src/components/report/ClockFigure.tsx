@@ -320,14 +320,14 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor }: Props) {
               <tspan x={m.left}>recording minus grid record, mHz</tspan>
               {rms !== null && (
                 <tspan x={m.left} dy={15}>
-                  {`shading: typical spread, ${fmtMilliHz(rms)}`}
+                  shading: typical size of the difference
                 </tspan>
               )}
             </text>
           ) : (
             <text className="axis-title" x={m.left} y={residTop - 8}>
               recording minus grid record, mHz (thousandths of a hertz)
-              {rms !== null ? `; shading shows the typical spread, ${fmtMilliHz(rms)}` : ''}
+              {rms !== null ? '; shading marks the typical size of the difference' : ''}
             </text>
           )}
           {pieces.map((p) => (

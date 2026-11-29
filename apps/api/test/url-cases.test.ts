@@ -84,7 +84,7 @@ describe('URL cases', () => {
     const d = await (await makeApp({})).run(`${base}/clip.wav`);
     expect(d.status).toBe('completed');
     expect(d.media).toMatchObject({ fetchedVia: 'direct', originalFilename: 'clip.wav' });
-    expect(d.steps[0]!.detail).toMatch(/directly/);
+    expect(d.steps[0]!.detail).toMatch(/from the link/);
     expect(d.title).toBe('127.0.0.1 · clip.wav');
   });
 

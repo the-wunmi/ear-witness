@@ -31,7 +31,7 @@ export function ClaimLedger({ d }: { d: CaseDetail }) {
   const place = claimPlace(c.place);
   const asEntered = [
     place ? `recorded in ${shortPlaceName(place)}` : null,
-    c.unedited ? 'one unedited recording' : null,
+    c.unedited ? `${place ? 'as ' : ''}one continuous, unedited take` : null,
     c.time ? `made between ${windowText(c.time.from, c.time.to)}` : null,
   ].filter(Boolean);
   const { parts, pending } = claimsSoFar(d);
@@ -39,7 +39,7 @@ export function ClaimLedger({ d }: { d: CaseDetail }) {
   return (
     <div className="ledger">
       <p className="ledger__claim">
-        Claimed: <q>{asEntered.join(', ')}</q>
+        Claim: <q>{asEntered.join(', ')}</q>
       </p>
       <ul className="ledger__parts" aria-label="Claim checked against the hum">
         {order.map((part) => {
@@ -172,19 +172,26 @@ export function HarmonicFigure({ g, t, id }: { g: GridResult; t: EngineThreshold
         <b>Fig. 2.</b> How strong the hum is at 50&nbsp;Hz and its multiples (harmonics), against
         60&nbsp;Hz and its multiples.{' '}
         {g.requested === 'auto'
-          ? `Ear Witness names a grid only when one side reaches ${fmtDb(t.gridMinCombinedSnrDb)} above background noise, combined (dashed line), and beats the other by ${fmtDb(t.gridMinMarginDb)}.`
+          ? `Ear Witness names a grid only when the hum at one frequency, with its multiples combined, is at least ${fmtDb(t.gridMinCombinedSnrDb)} above the background noise (dashed line) and at least ${fmtDb(t.gridMinMarginDb)} stronger than the hum at the other frequency. Every 10\u00a0dB is ten times the power.`
           : `The grid was set by hand to ${g.requested}\u00a0Hz, so this test was not used; the bars show what the recording holds at each.`}
       </figcaption>
     </figure>
   );
 }
 
+/** Hum this far above the level a grid is named from is called clear; closer, it is "just above". */
+const CLEAR_BY_DB = 5;
+
 export function gridBasis(g: GridResult, t: EngineThresholds): string {
-  const { loser } = gridMargin(g);
+  const { winner, loser } = gridMargin(g);
   const other = g.nominalHz === 60 ? 50 : 60;
   if (g.requested !== 'auto')
-    return `You set the grid to ${g.nominalHz} Hz, so the test of 50 against 60 Hz was skipped (Fig.\u00a02).`;
-  return loser < t.gridMinCombinedSnrDb
-    ? `Clear ${g.nominalHz} Hz hum; any ${other} Hz hum is too weak to count (Fig.\u00a02).`
-    : `Clear ${g.nominalHz} Hz hum, stronger than the ${other} Hz hum (Fig.\u00a02).`;
+    return `The grid was set by hand to ${g.nominalHz} Hz, so the test of 50 against 60 Hz was skipped (Fig.\u00a02).`;
+  if (loser >= t.gridMinCombinedSnrDb)
+    return `${g.nominalHz} Hz hum, with weaker ${other} Hz hum also present (Fig.\u00a02). Hum at both frequencies can come from playback, re-recording or equipment built for the other grid.`;
+  const lead =
+    winner - t.gridMinCombinedSnrDb >= CLEAR_BY_DB
+      ? `Clear ${g.nominalHz} Hz hum`
+      : `${g.nominalHz} Hz hum, just above the level needed to name a grid`;
+  return `${lead}; any ${other} Hz hum is too weak to count (Fig.\u00a02).`;
 }

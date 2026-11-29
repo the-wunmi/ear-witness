@@ -159,7 +159,7 @@ describe('upload cases', () => {
       archive: 'skipped',
       notify: 'skipped',
     });
-    expect(detail.steps.find((s) => s.step === 'notify')!.detail).toMatch(/Pushover/);
+    expect(detail.steps.find((s) => s.step === 'notify')!.detail).toMatch(/notifications are off/);
     expect(detail.media).toMatchObject({
       originalFilename: 'kitchen_hum.wav',
       analysisSampleRate: 1000,
@@ -383,7 +383,9 @@ describe('upload cases', () => {
     expect(d.status).toBe('completed');
     const match = d.steps.find((s) => s.step === 'match')!;
     expect(match.status).toBe('failed');
-    expect(match.error).toMatch(/^Internal error during match\. Reference [0-9a-f]{8}\.$/);
+    expect(match.error).toMatch(
+      /^Ear Witness hit an internal error while timing against grid records\. Reference [0-9a-f]{8}\.$/,
+    );
     expect(JSON.stringify(d)).not.toContain('fake match failure');
     expect(d.analysis!.match.status).toBe('not_applicable');
   });
@@ -401,7 +403,9 @@ describe('upload cases', () => {
       const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
       expect(d.status).toBe('failed');
       expect(d.error).toMatchObject({ step: 'analyze', code: 'internal' });
-      expect(d.error!.message).toMatch(/^Internal error during analyze\. Reference [0-9a-f]{8}\.$/);
+      expect(d.error!.message).toMatch(
+        /^Ear Witness hit an internal error while tracing the hum\. Reference [0-9a-f]{8}\.$/,
+      );
       expect(d.steps.find((s) => s.step === 'analyze')!.error).toBe(d.error!.message);
       expect(JSON.stringify(d)).not.toContain('fake analyze failure');
     } finally {
@@ -425,7 +429,9 @@ describe('upload cases', () => {
       const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
       expect(d.status).toBe('failed');
       expect(d.error).toMatchObject({ step: 'fetch', code: 'retries_exhausted' });
-      expect(d.error!.message).toMatch(/^Internal error during fetch\. Reference [0-9a-f]{8}\.$/);
+      expect(d.error!.message).toMatch(
+        /^Ear Witness hit an internal error while receiving the file\. Reference [0-9a-f]{8}\.$/,
+      );
       expect(JSON.stringify(d)).not.toContain('/srv/data');
     } finally {
       jobs.start();

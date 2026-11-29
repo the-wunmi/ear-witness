@@ -55,7 +55,11 @@ export class ApifyService {
     const items: unknown = await res.json().catch(() => null);
     const url = findMediaUrl(items, pageUrl);
     if (!url) {
-      throw new AppError('apify_no_media', 'Apify found no downloadable media for this link', 422);
+      throw new AppError(
+        'apify_no_media',
+        'No downloadable audio or video was found at that link',
+        422,
+      );
     }
     return url;
   }

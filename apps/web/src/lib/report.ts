@@ -195,14 +195,15 @@ export function searchedBrief(d: CaseDetail, a: AnalyzeResult): string {
 
 /**
  * Which records and days were searched, and why only those: the claimed window, or every day of
- * record Ear Witness held when the case ran. It may hold more now.
+ * record Ear Witness held when the case ran. It may hold more now; the caller says so.
  */
 export function searchedFull(d: CaseDetail, a: AnalyzeResult): string | null {
   const s = a.match.searched;
   if (!s.length) return null;
-  const what = s.map((x) => `${searchedSpan(x)} of the ${x.area} grid record`).join(' and ');
-  if (d.claim?.time) return `Only ${what} was searched: the claimed window.`;
-  return `Only ${what} was searched, because that was all the ${a.grid.nominalHz ?? 'mains'}\u00a0Hz record Ear Witness held when this case ran (${fmtUtc(d.createdAt)}).`;
+  const what = s.map((x) => `${searchedSpan(x)} of the ${x.area} record`).join(' and ');
+  if (d.claim?.time) return `Only the claimed window was searched: ${what}.`;
+  const days = s.reduce((n, x) => n + daysIn(x), 0);
+  return `When this case ran (${fmtUtc(d.createdAt)}), Ear Witness held only ${what}, so only ${days === 1 ? 'that day was' : 'those days were'} searched.`;
 }
 
 export function offsetsTried(a: AnalyzeResult): number {
