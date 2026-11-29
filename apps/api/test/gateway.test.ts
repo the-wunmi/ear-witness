@@ -81,6 +81,33 @@ describe('GatewayClient', () => {
     });
   });
 
+  it('sprite mode: discovers a live-shaped connection that has no gateway_base_url', async () => {
+    const cfg = testConfig({ GATEWAY_MODE: 'sprite' });
+    const calls = stubFetch((url) =>
+      url.endsWith('/list')
+        ? Response.json({
+            available: [
+              { provider: 'box', display_name: 'Box', description: 'Box', default_scopes: [] },
+            ],
+            connections: [
+              {
+                id: '-IRhY7eL_NYkmaf4M60aeA',
+                provider: 'box',
+                access_policy: { sprite_labels: ['ear-witness'] },
+                connection_type: 'oauth',
+                display_name: 'Box (someone@example.com)',
+              },
+            ],
+          })
+        : Response.json({ entries: [] }),
+    );
+    await new GatewayClient(cfg).request('box', '/2.0/folders/0/items', { timeoutMs: 1000 });
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://api.sprites.dev/v1/gateway/list',
+      'https://api.sprites.dev/v1/gateway/box/-IRhY7eL_NYkmaf4M60aeA/2.0/folders/0/items',
+    ]);
+  });
+
   it('direct mode: native auth per provider', async () => {
     const cfg = testConfig({ GATEWAY_MODE: 'direct', ANTHROPIC_TOKEN: 'sk-a', BOX_TOKEN: 'bx' });
     const calls = stubFetch(() => Response.json({}));

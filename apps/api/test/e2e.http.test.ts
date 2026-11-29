@@ -132,6 +132,7 @@ describe.skipIf(!ready)('demo case over HTTP (built server, real engine, real re
       extract: 'succeeded',
       analyze: 'succeeded',
       match: 'succeeded',
+      relate: 'skipped',
       verdict: 'succeeded',
       render: 'succeeded',
       archive: 'skipped',

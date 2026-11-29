@@ -107,9 +107,18 @@ const EnvSchema = z.object({
   PUSHOVER_GATEWAY_BASE_URL: z.url().optional(),
   PUSHOVER_BASE_URL: z.url().default('https://api.pushover.net'),
   PUSHOVER_TOKEN: optionalString,
+  PINECONE_ENABLED: bool,
+  PINECONE_INDEX: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,44}$/, 'lower-case letters, digits and hyphens, at most 45')
+    .default('ear-witness-hum'),
+  PINECONE_CONNECTION_ID: optionalString,
+  PINECONE_GATEWAY_BASE_URL: z.url().optional(),
+  PINECONE_BASE_URL: z.url().default('https://api.pinecone.io'),
+  PINECONE_TOKEN: optionalString,
 });
 
-export type GatewayProvider = 'apify' | 'ollama' | 'anthropic' | 'box' | 'pushover';
+export type GatewayProvider = 'apify' | 'ollama' | 'anthropic' | 'box' | 'pushover' | 'pinecone';
 
 export interface ProviderConfig {
   connectionId: string | undefined;
@@ -169,6 +178,8 @@ export interface AppConfig {
     pollSec: number;
   };
   pushover: { enabled: boolean; userKey: string | undefined };
+  /** Hum vectors of every case go to this Pinecone index, to find earlier recordings that share hum. */
+  pinecone: { enabled: boolean; index: string };
 }
 
 export class ConfigError extends Error {}
@@ -262,6 +273,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         baseUrl: e.PUSHOVER_BASE_URL,
         token: e.PUSHOVER_TOKEN,
       },
+      pinecone: {
+        connectionId: e.PINECONE_CONNECTION_ID,
+        gatewayBaseUrl: e.PINECONE_GATEWAY_BASE_URL,
+        baseUrl: e.PINECONE_BASE_URL,
+        token: e.PINECONE_TOKEN,
+      },
     },
     apify: {
       enabled: e.APIFY_ENABLED,
@@ -283,6 +300,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       pollSec: e.BOX_POLL_SEC,
     },
     pushover: { enabled: e.PUSHOVER_ENABLED, userKey: e.PUSHOVER_USER_KEY },
+    pinecone: { enabled: e.PINECONE_ENABLED, index: e.PINECONE_INDEX },
   };
 }
 

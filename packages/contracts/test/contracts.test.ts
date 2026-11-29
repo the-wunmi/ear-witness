@@ -6,6 +6,7 @@ import {
   CreateCaseFromUrlRequest,
   CreateCaseUploadFields,
   EngineError,
+  PIPELINE_STEPS,
   RefSourceIndex,
   Verdict,
   type AnalyzeResult as AnalyzeResultT,
@@ -276,5 +277,26 @@ describe('api contract', () => {
       error: null,
     };
     expect(CaseDetail.safeParse(detail).success).toBe(true);
+    const related = {
+      slug: 'ZYXWVUTSRQPONMLKJIHGFE',
+      title: 'Earlier clip',
+      createdAt: '2026-11-27T09:00:00.000Z',
+      similarity: 0.93,
+      offsetSec: 190,
+      startSec: 4,
+      endSec: 394,
+      windows: 10,
+    };
+    expect(CaseDetail.safeParse({ ...detail, related: [related] }).success).toBe(true);
+    expect(
+      CaseDetail.safeParse({ ...detail, related: [{ ...related, similarity: 1.2 }] }).success,
+    ).toBe(false);
+    expect(
+      CaseDetail.safeParse({ ...detail, related: [{ ...related, slug: 'short' }] }).success,
+    ).toBe(false);
+  });
+
+  it('orders the relate step between match and verdict', () => {
+    expect(PIPELINE_STEPS.slice(3, 6)).toEqual(['match', 'relate', 'verdict']);
   });
 });

@@ -62,6 +62,19 @@ export function MethodPage() {
               </td>
             </tr>
             <tr>
+              <td data-label="Can">
+                Whether an earlier report on this station shares a stretch of the same hum. Each
+                recording&rsquo;s hum is stored as two-minute shapes in a Pinecone index; a new
+                recording is compared with them, and a match is reported only when at least three
+                minutes line up at one offset, the closer the shorter the stretch.
+              </td>
+              <td data-label="Cannot">
+                Which recording came first or whether one is a copy. Everything on one grid shares
+                the hum, so a match means the same grid at the same moment, not the same room. Faint
+                or very steady hum, and recordings analysed elsewhere, are not compared.
+              </td>
+            </tr>
+            <tr>
               <td data-label="Can">Nothing, when there is no hum.</td>
               <td data-label="Cannot">
                 Tampering, from missing hum alone. Outdoor, battery-powered and heavily processed

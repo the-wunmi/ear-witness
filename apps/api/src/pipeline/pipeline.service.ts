@@ -26,6 +26,7 @@ import { EngineService } from '../engine/engine.service';
 import { JobsService, type JobContext } from '../jobs/jobs.service';
 import { download } from '../media/downloader';
 import { FfmpegService } from '../media/ffmpeg.service';
+import { RelateService } from '../relate/relate.service';
 import { VerdictService } from '../verdict/verdict.service';
 
 export const CasePayload = z.object({ slug: z.string() });
@@ -37,7 +38,13 @@ interface StepOutcome {
 
 type StepFn = (c: CaseRow, signal: AbortSignal) => Promise<StepOutcome>;
 
-const NON_FATAL: ReadonlySet<StepName> = new Set(['match', 'verdict', 'archive', 'notify']);
+const NON_FATAL: ReadonlySet<StepName> = new Set([
+  'match',
+  'relate',
+  'verdict',
+  'archive',
+  'notify',
+]);
 
 const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
 
@@ -57,6 +64,7 @@ const STEP_WORDS: Record<StepName, string> = {
   extract: 'decoding the audio',
   analyze: 'tracing the hum',
   match: 'timing against grid records',
+  relate: 'comparing with earlier recordings',
   verdict: 'writing the summary',
   render: 'writing the report files',
   archive: 'archiving the report',
@@ -72,7 +80,10 @@ export function publicError(err: unknown, step: StepName): { message: string; re
   };
 }
 
-/** Runs a case through fetch → extract → analyze → match → verdict → render → archive → notify. */
+/**
+ * Runs a case through fetch → extract → analyze → match → relate → verdict → render → archive →
+ * notify.
+ */
 @Injectable()
 export class PipelineService implements OnModuleInit {
   private readonly logger = new Logger(PipelineService.name);
@@ -89,6 +100,7 @@ export class PipelineService implements OnModuleInit {
     private readonly apify: ApifyService,
     private readonly box: BoxService,
     private readonly pushover: PushoverService,
+    private readonly relations: RelateService,
     private readonly events: CaseEvents,
   ) {
     this.steps = {
@@ -96,6 +108,7 @@ export class PipelineService implements OnModuleInit {
       extract: (c, signal) => this.extract(c, signal),
       analyze: (c, signal) => this.analyze(c, signal),
       match: (c, signal) => this.match(c, signal),
+      relate: (c) => this.relations.run(c, this.requireAnalysis(c.id)),
       verdict: (c) => this.verdict(c),
       render: (c) => this.render(c),
       archive: (c) => this.archive(c),

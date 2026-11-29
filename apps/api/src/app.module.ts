@@ -13,6 +13,7 @@ import { loggerOptions } from './config/logger';
 import { ApifyService } from './connectors/apify.service';
 import { BoxService } from './connectors/box.service';
 import { LlmService } from './connectors/llm.service';
+import { PineconeService } from './connectors/pinecone.service';
 import { PushoverService } from './connectors/pushover.service';
 import { CaseEvents } from './core/case-events';
 import { SpriteTasksService } from './core/sprite-tasks.service';
@@ -29,6 +30,7 @@ import { FfmpegService } from './media/ffmpeg.service';
 import { PipelineService } from './pipeline/pipeline.service';
 import { ReferencesController } from './references/references.controller';
 import { ReferencesService } from './references/references.service';
+import { RelateService } from './relate/relate.service';
 import { VerdictService } from './verdict/verdict.service';
 
 @Global()
@@ -48,8 +50,8 @@ class CoreModule {
 }
 
 @Module({
-  providers: [ApifyService, LlmService, BoxService, PushoverService],
-  exports: [ApifyService, LlmService, BoxService, PushoverService],
+  providers: [ApifyService, LlmService, BoxService, PushoverService, PineconeService],
+  exports: [ApifyService, LlmService, BoxService, PushoverService, PineconeService],
 })
 class ConnectorsModule {}
 
@@ -74,6 +76,7 @@ class ReferencesModule {}
     CasesRepository,
     CasesService,
     PipelineService,
+    RelateService,
     VerdictService,
     AdminGuard,
     BoxIntakeRepository,

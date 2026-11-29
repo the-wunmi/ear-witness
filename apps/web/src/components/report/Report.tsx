@@ -60,6 +60,7 @@ import { Listen } from './Listen';
 import { Recording, usePlayer } from './Recording';
 import { OverlayFigure } from './OverlayFigure';
 import { Findings, pendingRow, Readings, type Row, type RowClaim } from './Findings';
+import { HeardBefore } from './HeardBefore';
 import { ClaimLedger, gridBasis, HarmonicFigure } from './parts';
 import { Progress } from './Progress';
 import { numbered, ReportFrame, reportToc } from './ReportFrame';
@@ -680,7 +681,7 @@ export function Report({ d }: { d: CaseDetail }) {
   return (
     <ReportFrame
       d={d}
-      toc={reportToc(complete, sections)}
+      toc={reportToc(complete, sections, !!d.related?.length)}
       actions={complete}
       headline={verdict.headline}
       deck={verdict.deck}
@@ -996,6 +997,8 @@ export function Report({ d }: { d: CaseDetail }) {
           </section>
         )}
       </section>
+
+      {d.related && d.related.length > 0 && <HeardBefore related={d.related} />}
 
       {complete && <Appendix d={d} a={a} timing={timing} series={series.data ?? null} />}
     </ReportFrame>

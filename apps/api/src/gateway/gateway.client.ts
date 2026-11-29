@@ -17,14 +17,18 @@ export interface GatewayRequestInit {
 }
 
 const GatewayListEntry = z.looseObject({
+  id: z.string().optional(),
   provider: z.string().optional(),
   slug: z.string().optional(),
   connection_id: z.string().optional(),
   gateway_base_url: z.string().optional(),
+  access_policy: z.unknown().optional(),
 });
+type GatewayListEntry = z.infer<typeof GatewayListEntry>;
 const GatewayList = z.union([
   z.array(GatewayListEntry),
   z.looseObject({
+    connections: z.array(GatewayListEntry).optional(),
     connected: z.array(GatewayListEntry).optional(),
     providers: z.array(GatewayListEntry).optional(),
   }),
@@ -146,7 +150,7 @@ export class GatewayClient {
           signal: AbortSignal.timeout(10_000),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const map = parseGatewayList(await res.json());
+        const map = parseGatewayList(await res.json(), this.config.spritesGatewayUrl);
         this.discovered = map;
         this.logger.log(`Gateway discovery found: ${[...map.keys()].join(', ') || 'none'}`);
         return map;
@@ -163,21 +167,57 @@ export class GatewayClient {
   }
 }
 
-/** Accepts the documented list shape plus close variants; keeps only connected entries. */
-export function parseGatewayList(json: unknown): Map<string, string> {
+/**
+ * Maps each connected provider to its gateway base URL. The live list is
+ * `{ available: [...], connections: [{ id, provider, access_policy, ... }] }`; `available` only
+ * names providers that could be connected, so it is ignored. A connection's `gateway_base_url` is
+ * used when present, otherwise `<gateway>/<provider>/<id>`. When a provider has several
+ * connections, one with a non-empty access policy wins over one without, then the smallest id.
+ */
+export function parseGatewayList(json: unknown, gatewayUrl: string): Map<string, string> {
   const parsed = GatewayList.safeParse(json);
   const map = new Map<string, string>();
   if (!parsed.success) return map;
   const entries = Array.isArray(parsed.data)
     ? parsed.data
-    : [...(parsed.data.connected ?? []), ...(parsed.data.providers ?? [])];
+    : [
+        ...(parsed.data.connections ?? []),
+        ...(parsed.data.connected ?? []),
+        ...(parsed.data.providers ?? []),
+      ];
+  const gateway = gatewayUrl.replace(/\/+$/, '');
+  const best = new Map<string, { entry: GatewayListEntry; base: string }>();
   for (const e of entries) {
     const name = e.provider ?? e.slug;
-    if (name && e.gateway_base_url && !map.has(name)) {
-      map.set(name, e.gateway_base_url.replace(/\/+$/, ''));
-    }
+    if (!name) continue;
+    const id = e.id ?? e.connection_id;
+    const base = e.gateway_base_url
+      ? e.gateway_base_url.replace(/\/+$/, '')
+      : id
+        ? `${gateway}/${encodeURIComponent(name)}/${encodeURIComponent(id)}`
+        : undefined;
+    if (!base) continue;
+    const current = best.get(name);
+    if (!current || preferConnection(e, current.entry)) best.set(name, { entry: e, base });
   }
+  for (const [name, { base }] of best) map.set(name, base);
   return map;
+}
+
+function preferConnection(a: GatewayListEntry, b: GatewayListEntry): boolean {
+  const pa = hasAccessPolicy(a.access_policy);
+  const pb = hasAccessPolicy(b.access_policy);
+  if (pa !== pb) return pa;
+  return (a.id ?? a.connection_id ?? '') < (b.id ?? b.connection_id ?? '');
+}
+
+/** True when the policy restricts access to something (a label, a name prefix, ...). */
+function hasAccessPolicy(policy: unknown): boolean {
+  if (policy === null || policy === undefined) return false;
+  if (typeof policy === 'string') return policy.trim() !== '';
+  if (Array.isArray(policy)) return policy.some(hasAccessPolicy);
+  if (typeof policy === 'object') return Object.values(policy).some(hasAccessPolicy);
+  return typeof policy === 'boolean' ? policy : true;
 }
 
 function directAuthHeaders(provider: GatewayProvider, token: string): Record<string, string> {
@@ -186,6 +226,8 @@ function directAuthHeaders(provider: GatewayProvider, token: string): Record<str
       return { 'x-api-key': token, 'anthropic-version': '2023-06-01' };
     case 'pushover':
       return {};
+    case 'pinecone':
+      return { 'Api-Key': token };
     default:
       return { authorization: `Bearer ${token}` };
   }

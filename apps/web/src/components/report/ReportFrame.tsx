@@ -26,10 +26,12 @@ export function numbered(ids: readonly string[]): Array<TocEntry & { no: number 
 export function reportToc(
   complete: boolean,
   sections: ReadonlyArray<TocEntry & { no: number }> = [],
+  heardBefore = false,
 ): TocEntry[] {
   return [
     { id: 'findings', label: 'Findings' },
     ...(sections.length ? [{ id: 'evidence', label: 'Evidence' }, ...sections] : []),
+    ...(heardBefore ? [{ id: 'heard-before', label: 'Heard before' }] : []),
     ...(complete
       ? [
           { id: 'limits', label: 'Limits' },

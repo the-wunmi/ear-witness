@@ -15,7 +15,7 @@ It runs on one persistent **Fly.io Sprite** that also acts as a **grid reference
 scheduled ingester keeps public grid-frequency archives on the Sprite's persistent disk, so
 matching works offline and fast. The Sprite sleeps when idle, wakes on any request, and holds
 itself awake through the Sprites tasks API during long analyses. Connectors (Apify, Ollama
-Cloud / Anthropic, Box, Pushover) are reached through the Sprites gateway, so no keys are stored on the box.
+Cloud / Anthropic, Box, Pushover, Pinecone) are reached through the Sprites gateway, so no keys are stored on the box.
 
 This document is the contract between parallel builders. Shared types live in
 `packages/contracts`, which is built and must not be changed without updating this file.
@@ -51,7 +51,7 @@ interpreter managed by uv.
  │  ┌──────────────────────────────── apps/api (NestJS 11 + Fastify) ─────────────────────────────┐  │
  │  │ REST /api/*   SSE /api/cases/:slug/events   static apps/web/dist                             │  │
  │  │ CasesModule ─ JobsModule (DB queue, lease+heartbeat, bounded worker) ─ PipelineService        │  │
- │  │   fetch → extract → analyze → match → verdict → render → archive → notify                    │  │
+ │  │   fetch → extract → analyze → match → relate → verdict → render → archive → notify           │  │
  │  │ GatewayClient (Sprites gateway | direct dev mode)    SpriteTasks (hold awake via api.sock)    │  │
  │  │ ReferencesModule (runs `gridrefs sync` on a schedule, mirrors status into DB)                 │  │
  │  └───────┬───────────────────────┬──────────────────────────┬────────────────────────────────────┘  │
@@ -66,6 +66,7 @@ interpreter managed by uv.
           ▼
    https://api.sprites.dev/v1/gateway/<provider>/<connection_id>/<provider-path>
      apify (media fetch) · ollama / anthropic (verdict wording) · box (archive) · pushover (notify)
+     · pinecone (hum vectors: heard before?)
 ```
 
 The app is a single-node service on a persistent VM, so SQLite on the persistent disk is the
@@ -110,6 +111,7 @@ timestamps, `duration_ms`, `detail`, `error`) and emits an SSE update.
 | extract | `ffprobe` (duration, format, original sample rate), then `ffmpeg -nostdin -protocol_whitelist file -format_whitelist <media demuxers> -i <in> -vn -ac 1 -ar <EXTRACT_SAMPLE_RATE> -c:a pcm_s16le -t <MAX_DURATION_SEC> <case>/audio.wav`. Reject inputs with no audio stream (`no_audio`). Record `media`. The same input whitelists apply to `ffprobe`, so playlist formats (HLS, concat, DASH) cannot make ffmpeg fetch URLs or read other local files. | fatal |
 | analyze | `enf analyze <wav> --out <case>/engine --grid <auto\|50\|60>`. Validate stdout with `AnalyzeResult` and store it in `analyses`. Register PNG artifacts. | fatal |
 | match   | When `analysis.enf.detected && analysis.grid.nominalHz`: `enf match <case>/engine/analysis.json --refs <REFS_DIR> --out <case>/engine [--from ISO --to ISO]`, validated with `MatchCommandResult`, then merged into the stored analysis (`match`, plus artifacts appended). Otherwise `skipped` with the reason. | non-fatal: on failure the step is `failed`, `match` stays `not_applicable`, and the pipeline continues |
+| relate  | When Pinecone is enabled and the case has a hum trace of at least 3 minutes: query the hum index with up to 24 two-minute windows, check each earlier case that several windows point to at one offset against its stored trace, store what holds up in `case_relations`, then upsert this case's windows (section 11, "Heard before"). Otherwise `skipped` with the reason. | non-fatal |
 | verdict | Build `Verdict`. If an LLM is configured, ask it for a `VerdictDraft` (JSON), validate it with Zod, and force each finding's `confidence` to the level derived deterministically from the numbers (section 9). On any failure or timeout, use the deterministic template. | never fatal (template fallback) |
 | render  | Write `<case>/evidence.json` (the CaseDetail at completion) and `analysis.json`. Compute size and sha256 for every artifact and insert `artifacts` rows. | fatal |
 | archive | When Box is enabled: upload evidence.json and the PNGs to `BOX_FOLDER_ID/<slug>/`. | non-fatal, `skipped` when disabled |
@@ -194,6 +196,12 @@ box_intake                                    -- every file seen in the Box inbo
   status ('queued'|'created'|'skipped'|'failed'), reason text null,
   reported_at text null (verdict comment posted), created_at, updated_at
   unique (file_id, version_id); index (case_id)
+
+case_relations                                -- earlier cases whose hum shares a stretch (relate step)
+  id pk, case_id fk→cases on delete cascade, related_case_id fk→cases on delete cascade,
+  similarity real, offset_sec real (this recording's t=0 lies at offset_sec into the related one),
+  start_sec real, end_sec real (the shared stretch in this recording), windows int, created_at
+  index (case_id); index (related_case_id)
 ```
 
 Case files go in `DATA_DIR/cases/<slug>/`: `input/<sanitized-name>`, `audio.wav`,
@@ -217,7 +225,7 @@ satisfy them. Errors always use `ApiError`:
 | POST | /api/cases | `CreateCaseFromUrlRequest` | 201 `CaseDetail` |
 | POST | /api/cases/upload | multipart: `file` part plus `CreateCaseUploadFields` text parts | 201 `CaseDetail` |
 | GET  | /api/cases | `ListCasesQuery` (`slugs`, or admin with `limit`, `cursor`) | `ListCasesResponse` (newest first). Reports are reachable by link only: with `slugs` it returns just those cases; the full list needs the admin token |
-| GET  | /api/cases/:slug | | `CaseDetail` |
+| GET  | /api/cases/:slug | | `CaseDetail` (with `related`: earlier cases that share hum, title and link included) |
 | GET  | /api/cases/:slug/events | | `text/event-stream` (section 7) |
 | GET  | /api/cases/:slug/artifacts/:id | | file bytes with stored mime, `Cache-Control: public, max-age=31536000, immutable`, `ETag` = sha256 |
 | GET  | /api/cases/:slug/analysis.json | | stored analysis JSON, `Content-Disposition: attachment` |
@@ -345,8 +353,8 @@ template is used (`source='template'`, `model=null`).
 ## 11. Connectors and the Sprites gateway (apps/api)
 
 `GatewayClient.request(provider, path, init)`:
-- `GATEWAY_MODE=sprite` (the default when `/.sprite/api.sock` exists): base `SPRITES_GATEWAY_URL` (default `https://api.sprites.dev/v1/gateway`). `<PROVIDER>_GATEWAY_BASE_URL` (a `gateway_base_url` copied from the list, needed for Custom API connections such as Pushover) is used verbatim; otherwise the connection id comes from `<PROVIDER>_CONNECTION_ID`, or else is discovered once with `GET <base>/list`, which returns connected providers with `gateway_base_url`, and cached. Requests go to `<gateway_base_url>/<provider-path>` with **no Authorization header**.
-- `GATEWAY_MODE=direct` (local dev): `<PROVIDER>_BASE_URL` plus `<PROVIDER>_TOKEN`, sent as the provider's native auth (Apify `Authorization: Bearer`, Anthropic `x-api-key` + `anthropic-version`, Ollama `Authorization: Bearer`, Box `Authorization: Bearer`, Pushover `token` form field).
+- `GATEWAY_MODE=sprite` (the default when `/.sprite/api.sock` exists): base `SPRITES_GATEWAY_URL` (default `https://api.sprites.dev/v1/gateway`). `<PROVIDER>_GATEWAY_BASE_URL` (a `gateway_base_url` copied from the list, needed for Custom API connections such as Pushover) is used verbatim; otherwise the connection id comes from `<PROVIDER>_CONNECTION_ID`, or else is discovered once with `GET <base>/list` and cached. The list is `{ available: [{provider, display_name, description, default_scopes}], connections: [{id, provider, access_policy, connection_type, display_name, ...}] }`; `available` is ignored. A connection's base is its `gateway_base_url` when present, otherwise `<base>/<provider>/<id>`. When a provider has several connections, one with a non-empty `access_policy` wins, then the smallest id. Requests go to `<connection base>/<provider-path>` with **no Authorization header**.
+- `GATEWAY_MODE=direct` (local dev): `<PROVIDER>_BASE_URL` plus `<PROVIDER>_TOKEN`, sent as the provider's native auth (Apify `Authorization: Bearer`, Anthropic `x-api-key` + `anthropic-version`, Ollama `Authorization: Bearer`, Box `Authorization: Bearer`, Pushover `token` form field, Pinecone `Api-Key`).
 - `GATEWAY_MODE=off`: every connector is disabled.
 
 Box uploads go to `<gateway_base_url>/upload/files/content` in sprite mode and to
@@ -376,8 +384,17 @@ webhook on the inbox folder (triggers `FILE.UPLOADED`, `FILE.COPIED`, address
 `PUBLIC_BASE_URL/api/box/hook`) unless one for that address exists; a refusal is logged once and
 polling carries on. `PublicConfig.connectors.boxIntake` says whether intake is on.
 
+**Heard before (Pinecone).** With `PINECONE_ENABLED`, every case with a hum trace is compared with
+earlier cases. No language model is involved; the hum curve is the vector.
+- Index: `PINECONE_INDEX` (default `ear-witness-hum`), serverless, 120 dimensions, cosine, `aws`/`us-east-1`. On first use the API lists indexes (`GET /indexes`), creates the index if missing (`POST /indexes`) and waits up to 2 minutes for it to be ready. An existing index with another dimension or metric fails the step with `pinecone_index_mismatch`; the gateway refuses to delete or reconfigure indexes, so the API never tries. Vector requests name the index in the path through the gateway (`/indexes/<name>/vectors/upsert`, `/indexes/<name>/query`); in direct mode they go to the index host from the list. Header `X-Pinecone-API-Version: 2025-04`.
+- Vectors: the ENF trace on a 1 s grid (unreliable seconds interpolated), cut into 120 s windows, one every 3 s. A window is skipped when more than 10% of its readings are unreliable, when it straddles a suspected splice, or when its spread is under 1.5 × `quality.frameErrorHz` (calm grid, where the reading noise would dominate). Each window minus its mean, scaled to unit length, is a vector; id `<slug>:<startSec>`, metadata `{caseSlug, startSec, gridHz, createdAt}`.
+- Query: up to 24 windows at least 30 s apart, spread across the recording, each `topK 100` with filter `{gridHz: {$eq}, caseSlug: {$ne}}` (different grids never match; a case never matches itself). Hits scoring at least 0.7 give an offset (earlier window start minus this window start); an earlier case is a candidate at an offset that at least 2 query windows agree on within ±3 s (at most 3 offsets per case).
+- Check on the station: the earlier case must still exist here, on the same grid. Both traces are smoothed (9 s Hann) and stripped of slow drift (61 s moving mean); near each candidate offset (±3 s) the station takes 120 s windows every 30 s, finds the longest run whose correlation is at least 0.7, and measures the correlation r over that run. It is reported when the run is at least 180 s long, r ≥ 0.8 and the strength atanh(r)·√(minutes) ≥ 2.75, so a shorter stretch needs a closer match. Overlapping finds for one earlier case are reduced to distinct stretches (a re-cut can give two).
+- Order: query, check and store relations, then upsert this case's windows. Any failure fails the step only.
+- Evidence for the numbers (real-engine traces of audio synthesised from the committed GB day, 2026-10-15: 23 one-hour recordings across the day plus overlapping 5 to 18 minute recordings of 13:18 to 13:36 with different hum levels and noise, one re-cut like demo asset 02): 60 s windows were not distinctive (a true window beat the best of 8 hours of unrelated windows in 19 to 89% of cases, against 97 to 100% for 120 s), and a 15 s store step lost too much to misalignment. Over 931 verified candidates, unrelated stretches reached a strength of at most 2.32 (2.50 in an earlier run with a smaller library); true stretches scored at least 3.07, except those involving a faint-hum recording (reading error 10 mHz, strength 2.55 to 2.69), which is not reported. These thresholds come from one grid-day and synthetic audio, not field recordings; a much larger library raises the chance of an unrelated stretch clearing them.
+
 Each connector is enabled only when its flag is on and the gateway can serve it. `PublicConfig.connectors`
-reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `pushover`.
+reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `pushover`, `pinecone`.
 
 ## 12. Configuration (env, validated with Zod at boot; invalid config exits with a clear message)
 
@@ -419,6 +436,9 @@ reports the effective state. Providers: `apify`, `ollama`, `anthropic`, `box`, `
 | BOX_INBOX_FOLDER_ID | unset (intake off) | Box folder watched for new recordings (section 11) |
 | BOX_POLL_SEC | 120 | seconds between inbox scans while awake; 0 = scan only on boot and on the hook |
 | PUSHOVER_ENABLED / PUSHOVER_USER_KEY / PUSHOVER_CONNECTION_ID / PUSHOVER_BASE_URL / PUSHOVER_TOKEN | false / … | user key is not a secret credential, so it lives in config |
+| PINECONE_ENABLED / PINECONE_INDEX | false / ear-witness-hum | the relate step (section 11, "Heard before") |
+| PINECONE_CONNECTION_ID / PINECONE_GATEWAY_BASE_URL | unset (discovered) | pin a Pinecone connection |
+| PINECONE_BASE_URL / PINECONE_TOKEN | https://api.pinecone.io / unset | direct mode; the token is sent as `Api-Key` |
 
 A `.env.example` at `apps/api/.env.example` documents all of these.
 
@@ -450,7 +470,10 @@ React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runti
   Missing time is the total over every gap. Fig. 1 (trace, ±1σ band, cut marks, keyboard slider
   whose readout line always holds a summary), then numbered sections in the table's order, limits
   (including checks not performed), and method (tracing, grid record search, published
-  thresholds, processing, files; raw engine plots behind a disclosure).
+  thresholds, processing, whether the hum was compared with earlier recordings, files; raw engine
+  plots behind a disclosure). When an earlier case shares hum, a "Heard before" section before the
+  limits gives each shared stretch in both recordings with a link to the earlier report, and says
+  that shared hum is not proof of copying. Nothing else is shown when there is none.
 - **Strength** is computed, never hand-assigned: the measured value over the engine's own
   threshold (`analysis.thresholds`): well above threshold at 4×, above at 2×, at threshold at 1×,
   below threshold under that. The thresholds are not validated against casework and no error rate
@@ -464,7 +487,7 @@ React 19, Vite, TypeScript strict, TanStack Query, React Router. Types and runti
 - **Cases** (`/cases`): the reports created or opened in this browser (kept in localStorage and
   fetched with `slugs`): received, title, grid, cuts with total missing and jumps back, recorded
   time, claim check. Nothing is listed publicly.
-- **Method** (`/method`): what the hum can and cannot show, the grid records with publisher,
+- **Method** (`/method`): what the hum can and cannot show (including the earlier-recordings check), the grid records with publisher,
   resolution, publication lag, licence and days held, and the strength scale.
 
 ## 14. Deployment (deploy/)

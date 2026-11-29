@@ -7,6 +7,7 @@ import { APP_VERSION } from '../config/version';
 import { ApifyService } from '../connectors/apify.service';
 import { BoxService } from '../connectors/box.service';
 import { LlmService } from '../connectors/llm.service';
+import { PineconeService } from '../connectors/pinecone.service';
 import { PushoverService } from '../connectors/pushover.service';
 import { SpriteTasksService } from '../core/sprite-tasks.service';
 import { DATABASE, type DatabaseHandle } from '../db/database';
@@ -37,6 +38,7 @@ export class HealthController {
     private readonly box: BoxService,
     private readonly pushover: PushoverService,
     private readonly boxIntake: BoxIntakeService,
+    private readonly pinecone: PineconeService,
   ) {}
 
   @Get('health')
@@ -75,6 +77,7 @@ export class HealthController {
         box: this.box.enabled,
         pushover: this.pushover.enabled,
         boxIntake: this.boxIntake.enabled,
+        pinecone: this.pinecone.enabled,
       },
       limits: {
         maxUploadBytes: this.config.maxUploadBytes,

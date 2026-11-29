@@ -167,6 +167,32 @@ export const boxIntake = sqliteTable(
   ],
 );
 
+/** Earlier cases whose hum shares a stretch with a case (the "relate" step). */
+export const caseRelations = sqliteTable(
+  'case_relations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    caseId: text('case_id')
+      .notNull()
+      .references(() => cases.id, { onDelete: 'cascade' }),
+    relatedCaseId: text('related_case_id')
+      .notNull()
+      .references(() => cases.id, { onDelete: 'cascade' }),
+    similarity: real('similarity').notNull(),
+    /** This recording's t = 0 lies at offset_sec into the related recording. */
+    offsetSec: real('offset_sec').notNull(),
+    /** The shared stretch in this recording, seconds from its start. */
+    startSec: real('start_sec').notNull(),
+    endSec: real('end_sec').notNull(),
+    windows: integer('windows').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    index('case_relations_case_idx').on(t.caseId),
+    index('case_relations_related_idx').on(t.relatedCaseId),
+  ],
+);
+
 export type CaseRow = typeof cases.$inferSelect;
 export type CaseStepRow = typeof caseSteps.$inferSelect;
 export type MediaRow = typeof media.$inferSelect;
@@ -174,3 +200,4 @@ export type ArtifactRow = typeof artifacts.$inferSelect;
 export type ReferenceSourceRow = typeof referenceSources.$inferSelect;
 export type JobRow = typeof jobs.$inferSelect;
 export type BoxIntakeRow = typeof boxIntake.$inferSelect;
+export type CaseRelationRow = typeof caseRelations.$inferSelect;

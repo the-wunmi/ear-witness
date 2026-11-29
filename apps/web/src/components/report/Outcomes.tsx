@@ -17,6 +17,7 @@ import { thresholdsOf } from '../../lib/strength';
 import { FileLine, Provenance } from './Exhibit';
 import { ClaimLedger } from './parts';
 import { ReportFrame } from './ReportFrame';
+import { relateRecord } from './HeardBefore';
 
 /** State carried to the home page so a retry keeps what was typed. */
 export interface RetryState {
@@ -127,6 +128,12 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
             Multiples (harmonics) {a.params.harmonics.join(', ')} of 50 Hz and of 60 Hz, each peak
             measured against the noise beside it, then combined for each frequency.
           </dd>
+          {relateRecord(d) && (
+            <>
+              <dt>Earlier recordings</dt>
+              <dd>{relateRecord(d)}</dd>
+            </>
+          )}
           <dt>Files</dt>
           <dd>
             <a href={`/api/cases/${d.slug}/analysis.json`} download>

@@ -6,6 +6,7 @@ import type {
 } from '@ear-witness/contracts';
 import { useReferences } from '../../api/queries';
 import { plateCaption, VISIBLE_STEPS } from '../../lib/copy';
+import { relateRecord } from './HeardBefore';
 import {
   fmtDb,
   fmtInt,
@@ -252,6 +253,12 @@ export function Appendix({
           </dd>
           <dt>Processing</dt>
           <dd>{processingRecord(d, a)}</dd>
+          {relateRecord(d) && (
+            <>
+              <dt>Earlier recordings</dt>
+              <dd>{relateRecord(d)}</dd>
+            </>
+          )}
           <dt>Files</dt>
           <dd>
             {evidence && (

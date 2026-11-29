@@ -46,8 +46,8 @@ keeps public grid-frequency archives on its persistent disk, so matching runs of
                                    ├─ NestJS 11 / Fastify: REST + SSE, static web app
                                    ├─ SQLite (WAL) via Drizzle ── DATA_DIR on the persistent disk
                                    ├─ durable job queue (jobs table, leases, retries, resume on boot)
-                                   │    case.process: fetch → extract → analyze → match → verdict
-                                   │                  → render → archive → notify
+                                   │    case.process: fetch → extract → analyze → match → relate
+                                   │                  → verdict → render → archive → notify
                                    │    refs.sync:    gridrefs sync (wall-clock schedule)
                                    ├─ ffmpeg (mono WAV, 1 kHz)  ├─ enf CLI (Python, JSON contract)
                                    ├─ gridrefs CLI (Python) ──▶ DATA_DIR/refs (float32 per UTC day)
@@ -84,7 +84,8 @@ keeps public grid-frequency archives on its persistent disk, so matching runs of
   `/.sprite/api.sock`, so the Sprite is not paused mid-analysis. Outside a Sprite this is a no-op.
 - **Connectors via the gateway**: Apify (media from social and video pages), Ollama Cloud or
   Anthropic (verdict wording, checked against the numbers, template fallback), Box (archive the
-  evidence card) and Pushover (completion notification). Calls go to
+  evidence card), Pushover (completion notification) and Pinecone (has this hum been heard
+  before?). Calls go to
   `https://api.sprites.dev/v1/gateway/<provider>/<connection>/…` with no credentials on the box.
   Each is optional; the core analysis (uploads and direct media links) needs none.
 
@@ -227,9 +228,11 @@ its own policy; set it from outside through the Sprites API or dashboard. Two ch
    `ear-witness`, or **Sprite Labels** `ear-witness` (the label set by `sprite create` above).
    Avoid "Allow all sprites".
 3. Enable it in `apps/api/.env` and restart the service. Inside the Sprite `GATEWAY_MODE`
-   defaults to `sprite`: the app calls `GET https://api.sprites.dev/v1/gateway/list` once, finds
-   each connected provider's `gateway_base_url`, and sends requests there with no Authorization
-   header. Check what it sees:
+   defaults to `sprite`: the app calls `GET https://api.sprites.dev/v1/gateway/list` once, reads
+   its `connections` (each with an `id` and `provider`), and sends requests to
+   `https://api.sprites.dev/v1/gateway/<provider>/<id>` (or the connection's `gateway_base_url`
+   when it has one) with no Authorization header. When a provider has several connections, one
+   with an access policy (Sprite labels or a name prefix) is preferred. Check what it sees:
 
    ```sh
    sprite exec -- curl -s https://api.sprites.dev/v1/gateway/list
@@ -246,6 +249,24 @@ its own policy; set it from outside through the Sprites API or dashboard. Two ch
 | Anthropic | Anthropic (API key) | `LLM_PROVIDER=anthropic`, `ANTHROPIC_MODEL` |
 | Box | Box (OAuth) | `BOX_ENABLED=true`, `BOX_FOLDER_ID` (cases go to `<folder>/<slug>/`); for intake, `BOX_INBOX_FOLDER_ID` and optionally `BOX_POLL_SEC` (see below) |
 | Pushover | Custom API: base URL `https://api.pushover.net`, token = your Pushover application token, auth method `query_param` with parameter name `token` | `PUSHOVER_ENABLED=true`, `PUSHOVER_USER_KEY`, and `PUSHOVER_GATEWAY_BASE_URL` = that connection's `gateway_base_url` |
+| Pinecone | Pinecone (API key) | `PINECONE_ENABLED=true`; optionally `PINECONE_INDEX` (default `ear-witness-hum`) |
+
+**Pinecone: heard before?** Each analysed recording's hum trace is cut into two-minute windows
+(one every 3 s), and each window, mean removed and scaled to unit length, is stored as a
+120-value vector in a Pinecone serverless index, with the case, the window's start second, the
+grid (50 or 60 Hz) and the time it was stored. No language model is involved: the hum curve is
+the vector. For every new case, up to 24 of its windows query the index (same grid only, the case
+itself excluded); an earlier case that several windows point to at one consistent offset is then
+checked on the station by lining the two traces up and measuring the shared stretch. The report
+gets a short "Heard before" section only when a stretch of at least three minutes holds up
+("the hum from 3:10 to 9:40 matches case … from 0:00 to 6:30"), which flags a re-upload, a re-cut
+or a second recording of the same moment on the same grid. It shows shared hum, not which came
+first. The index is created on first use (120 dimensions, cosine, `aws`/`us-east-1`, which the
+free Starter plan allows); the gateway refuses to delete or reconfigure indexes, so if
+`PINECONE_INDEX` names an index of another shape the step fails with a message and the case
+carries on. Vectors of a deleted case stay in the index but can no longer be reported, because
+the station only reports cases it still holds. Locally, `GATEWAY_MODE=direct` with
+`PINECONE_TOKEN` uses the API key directly.
 
 **Box intake.** Set `BOX_INBOX_FOLDER_ID` to a Box folder (the number at the end of its Box URL,
 e.g. `https://app.box.com/folder/123456789012`) and Ear Witness watches it: drop a recording

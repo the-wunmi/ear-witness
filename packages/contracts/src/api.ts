@@ -22,6 +22,7 @@ export const StepName = z.enum([
   'extract',
   'analyze',
   'match',
+  'relate',
   'verdict',
   'render',
   'archive',
@@ -123,6 +124,27 @@ export const CaseSummary = z.object({
 });
 export type CaseSummary = z.infer<typeof CaseSummary>;
 
+/**
+ * An earlier case on this station whose hum shares a stretch with this one: a re-upload, a re-cut,
+ * or a second recording of the same moment on the same grid. Shared hum, not proof of copying.
+ */
+export const RelatedCase = z.object({
+  slug: CaseSlug,
+  title: z.string(),
+  /** When the earlier case was received. */
+  createdAt: IsoDateTime,
+  /** Correlation of the two hum curves over the shared stretch after slow drift is removed. */
+  similarity: z.number().min(-1).max(1),
+  /** This recording's t = 0 lies at offsetSec into the earlier recording. */
+  offsetSec: z.number(),
+  /** The shared stretch in this recording, in seconds from its start. */
+  startSec: z.number().min(0),
+  endSec: z.number().min(0),
+  /** Two-minute windows, one every 30 s, that agree across the shared stretch. */
+  windows: z.int().min(1),
+});
+export type RelatedCase = z.infer<typeof RelatedCase>;
+
 export const CaseDetail = CaseSummary.extend({
   gridRequested: GridRequest,
   timeHint: TimeRange.nullable(),
@@ -143,6 +165,8 @@ export const CaseDetail = CaseSummary.extend({
   verdict: Verdict.nullable(),
   artifacts: z.array(Artifact),
   error: CaseError.nullable(),
+  /** Earlier cases whose hum overlaps this one (the "relate" step); empty when none or not run. */
+  related: z.array(RelatedCase).optional(),
 });
 export type CaseDetail = z.infer<typeof CaseDetail>;
 
@@ -309,6 +333,8 @@ export const PublicConfig = z.object({
     pushover: z.boolean(),
     /** Recordings dropped into this station's Box inbox folder are picked up as cases. */
     boxIntake: z.boolean().optional(),
+    /** Each case's hum is compared with earlier cases through a Pinecone index. */
+    pinecone: z.boolean().optional(),
   }),
   limits: z.object({
     maxUploadBytes: z.int().positive(),

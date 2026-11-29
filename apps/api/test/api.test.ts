@@ -97,6 +97,7 @@ describe('service endpoints', () => {
       box: false,
       pushover: false,
       boxIntake: false,
+      pinecone: false,
     });
     expect(body.limits.maxUploadBytes).toBe(2_000_000);
   });
@@ -142,6 +143,7 @@ describe('upload cases', () => {
       'extract',
       'analyze',
       'match',
+      'relate',
       'verdict',
       'render',
       'archive',
@@ -160,12 +162,17 @@ describe('upload cases', () => {
       extract: 'succeeded',
       analyze: 'succeeded',
       match: 'succeeded',
+      relate: 'skipped',
       verdict: 'succeeded',
       render: 'succeeded',
       archive: 'skipped',
       notify: 'skipped',
     });
     expect(detail.steps.find((s) => s.step === 'notify')!.detail).toMatch(/notifications are off/);
+    expect(detail.steps.find((s) => s.step === 'relate')!.detail).toBe(
+      'Not compared with earlier recordings: the Pinecone connector is off',
+    );
+    expect(detail.related).toEqual([]);
     expect(detail.media).toMatchObject({
       originalFilename: 'kitchen_hum.wav',
       analysisSampleRate: 1000,
@@ -372,6 +379,7 @@ describe('upload cases', () => {
     });
     expect(d.steps.filter((s) => s.status === 'skipped').map((s) => s.step)).toEqual([
       'match',
+      'relate',
       'verdict',
       'render',
       'archive',

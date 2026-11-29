@@ -11,6 +11,7 @@ import {
   type CaseSummary,
   type GridRequest,
   PIPELINE_STEPS,
+  type RelatedCase,
   type StepName,
   type StepStatus,
   type TimeRange,
@@ -23,6 +24,7 @@ import { DATABASE, type DatabaseHandle } from '../db/database';
 import {
   analyses,
   artifacts,
+  caseRelations,
   type CaseRow,
   caseSteps,
   cases,
@@ -46,6 +48,8 @@ export interface NewCase {
 }
 
 export type MediaInput = Omit<MediaRow, 'id' | 'caseId' | 'createdAt'>;
+
+export type RelationInput = Omit<RelatedCase, 'title' | 'createdAt'>;
 
 /** All persistence for cases and their children; every mutation emits a case event. */
 @Injectable()
@@ -287,6 +291,50 @@ export class CasesRepository {
     return removed > 0;
   }
 
+  /** Replaces the case's related cases with this list. */
+  saveRelations(slug: string, list: RelationInput[]): void {
+    const now = nowIso();
+    this.db.transaction((tx) => {
+      tx.delete(caseRelations).where(eq(caseRelations.caseId, slug)).run();
+      if (list.length) {
+        tx.insert(caseRelations)
+          .values(
+            list.map((r) => ({
+              caseId: slug,
+              relatedCaseId: r.slug,
+              similarity: r.similarity,
+              offsetSec: r.offsetSec,
+              startSec: r.startSec,
+              endSec: r.endSec,
+              windows: r.windows,
+              createdAt: now,
+            })),
+          )
+          .run();
+      }
+    });
+    this.touch(slug);
+  }
+
+  relationsOf(slug: string): RelatedCase[] {
+    return this.db
+      .select({
+        slug: caseRelations.relatedCaseId,
+        title: cases.title,
+        createdAt: cases.createdAt,
+        similarity: caseRelations.similarity,
+        offsetSec: caseRelations.offsetSec,
+        startSec: caseRelations.startSec,
+        endSec: caseRelations.endSec,
+        windows: caseRelations.windows,
+      })
+      .from(caseRelations)
+      .innerJoin(cases, eq(cases.id, caseRelations.relatedCaseId))
+      .where(eq(caseRelations.caseId, slug))
+      .orderBy(asc(caseRelations.startSec), asc(caseRelations.id))
+      .all();
+  }
+
   detail(slug: string): CaseDetail | null {
     const row = this.find(slug);
     if (!row) return null;
@@ -364,6 +412,7 @@ export class CasesRepository {
               message: row.errorMessage ?? '',
             }
           : null,
+      related: this.relationsOf(slug),
     };
   }
 

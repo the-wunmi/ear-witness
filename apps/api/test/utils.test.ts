@@ -106,16 +106,89 @@ describe('findMediaUrl', () => {
 });
 
 describe('parseGatewayList', () => {
-  it('reads connected providers in either list shape', () => {
-    const flat = parseGatewayList([
-      { provider: 'apify', gateway_base_url: 'https://api.sprites.dev/v1/gateway/apify/c1/' },
-    ]);
+  const G = 'https://api.sprites.dev/v1/gateway';
+
+  it('reads connected providers in older list shapes', () => {
+    const flat = parseGatewayList(
+      [{ provider: 'apify', gateway_base_url: 'https://api.sprites.dev/v1/gateway/apify/c1/' }],
+      G,
+    );
     expect(flat.get('apify')).toBe('https://api.sprites.dev/v1/gateway/apify/c1');
-    const nested = parseGatewayList({
-      connected: [{ provider: 'box', gateway_base_url: 'https://g/box/c2' }],
-      available: [{ provider: 'pushover', setup_url: 'https://x' }],
-    });
+    const nested = parseGatewayList(
+      {
+        connected: [{ provider: 'box', gateway_base_url: 'https://g/box/c2' }],
+        available: [{ provider: 'pushover', setup_url: 'https://x' }],
+      },
+      G,
+    );
     expect([...nested.keys()]).toEqual(['box']);
-    expect(parseGatewayList('garbage').size).toBe(0);
+    expect(parseGatewayList('garbage', G).size).toBe(0);
+  });
+
+  it('reads the live shape: connections[] without gateway_base_url, available[] ignored', () => {
+    const live = {
+      available: [
+        {
+          provider: 'box',
+          display_name: 'Box',
+          description: 'Cloud content management',
+          default_scopes: ['root_readwrite'],
+        },
+        {
+          provider: 'pinecone',
+          display_name: 'Pinecone',
+          description: 'Vector database',
+          default_scopes: [],
+        },
+      ],
+      connections: [
+        {
+          id: '-IRhY7eL_NYkmaf4M60aeA',
+          provider: 'box',
+          access_policy: { sprite_labels: ['ear-witness'] },
+          connection_type: 'oauth',
+          display_name: 'Box (someone@example.com)',
+        },
+      ],
+    };
+    const map = parseGatewayList(live, `${G}/`);
+    expect([...map.entries()]).toEqual([['box', `${G}/box/-IRhY7eL_NYkmaf4M60aeA`]]);
+  });
+
+  it('keeps a connection gateway_base_url when the live shape carries one', () => {
+    const map = parseGatewayList(
+      {
+        available: [],
+        connections: [
+          { id: 'abc', provider: 'custom_api', gateway_base_url: 'https://g/custom_api/abc/' },
+        ],
+      },
+      G,
+    );
+    expect(map.get('custom_api')).toBe('https://g/custom_api/abc');
+  });
+
+  it('prefers a connection with a non-empty access policy, then the smallest id', () => {
+    const conn = (id: string, access_policy: unknown) => ({
+      id,
+      provider: 'pinecone',
+      connection_type: 'api_key',
+      access_policy,
+    });
+    const scoped = parseGatewayList(
+      {
+        connections: [
+          conn('a-open', {}),
+          conn('z-scoped', { sprite_labels: ['ear-witness'] }),
+          conn('b-empty', { sprite_labels: [], name_prefix: '' }),
+        ],
+      },
+      G,
+    );
+    expect(scoped.get('pinecone')).toBe(`${G}/pinecone/z-scoped`);
+    const forward = parseGatewayList({ connections: [conn('m', null), conn('c', null)] }, G);
+    const reverse = parseGatewayList({ connections: [conn('c', null), conn('m', null)] }, G);
+    expect(forward.get('pinecone')).toBe(`${G}/pinecone/c`);
+    expect(reverse.get('pinecone')).toBe(`${G}/pinecone/c`);
   });
 });
