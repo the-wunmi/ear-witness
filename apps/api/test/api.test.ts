@@ -453,6 +453,39 @@ describe('upload cases', () => {
     expect(d.status).toBe('failed');
     expect(d.error).toMatchObject({ step: 'extract', code: 'unsupported_media' });
   });
+
+  it('accepts a browser recording in streamed WebM, which carries no duration', async () => {
+    const source = synthHumWav(path.join(tempDir(), 'mic.wav'), { durationSec: 20, nominalHz: 50 });
+    // Written to a pipe, as MediaRecorder does, so the container has no duration or cues.
+    const webm = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      source,
+      '-c:a',
+      'libopus',
+      '-b:a',
+      '128k',
+      '-f',
+      'webm',
+      '-',
+    ]);
+    const created = CaseDetail.parse(
+      (
+        await upload(
+          {},
+          { name: 'recording-2026-11-29-1412.webm', mime: 'audio/webm;codecs=opus', data: webm },
+        )
+      ).json(),
+    );
+    await drain();
+    const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+    expect(d.status).toBe('completed');
+    expect(d.media).toMatchObject({ originalFilename: 'recording-2026-11-29-1412.webm' });
+    expect(d.media!.format).toContain('webm');
+    expect(d.media!.durationSec).toBeCloseTo(20, 0);
+    expect(d.gridHz).toBe(50);
+  });
 });
 
 describe('playlist uploads', () => {

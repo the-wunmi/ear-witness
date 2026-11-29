@@ -572,6 +572,184 @@ fieldset:disabled .check {
   align-items: stretch;
 }
 
+.source__buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.source__buttons .btn {
+  gap: 8px;
+}
+
+/* Recorder */
+
+.recorder {
+  padding: 16px 0 16px;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+}
+
+.recorder > .hint {
+  margin-top: 10px;
+  max-width: 62em;
+}
+
+.recorder__bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.recorder__bar .btn {
+  gap: 10px;
+}
+
+.recorder__dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--alarm);
+  flex: none;
+}
+
+.recorder__dot--idle {
+  background: transparent;
+  border: 2px solid var(--alarm);
+}
+
+.recorder__stop .recorder__dot {
+  border-radius: 1px;
+  background: var(--paper);
+}
+
+.recorder--live .recorder__clock::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--alarm);
+  vertical-align: 2px;
+  animation: rec-blink 1.2s steps(2, start) infinite;
+}
+
+@keyframes rec-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recorder--live .recorder__clock::before {
+    animation: none;
+  }
+}
+
+.recorder__clock {
+  font: 500 var(--t-24) / 1 var(--mono);
+  color: var(--ink);
+  min-width: 4.2em;
+}
+
+.recorder__level {
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 400 var(--t-12) / 1 var(--sans);
+  color: var(--ink-3);
+}
+
+.recorder__meter {
+  flex: 1;
+  height: 6px;
+  background: var(--grid);
+  position: relative;
+  overflow: hidden;
+}
+
+.recorder__meter span {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.recorder__hum {
+  margin-top: 14px;
+  font: 500 var(--t-14) / var(--lh-text) var(--sans);
+  color: var(--ink-2);
+  padding-left: 14px;
+  border-left: 3px solid var(--rule);
+}
+
+.recorder__hum--on {
+  color: var(--ink);
+  border-left-color: var(--blue);
+}
+
+.recorder__ruler {
+  position: relative;
+  margin: 18px 0 26px;
+  height: 3px;
+  background: var(--grid);
+}
+
+.recorder__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--blue);
+  transform-origin: left center;
+}
+
+.recorder__tick {
+  position: absolute;
+  top: -4px;
+  width: 1px;
+  height: 11px;
+  background: var(--ink-3);
+}
+
+.recorder__tick span {
+  position: absolute;
+  top: 15px;
+  left: 0;
+  transform: translateX(-50%);
+  font: 400 var(--t-12) / 1 var(--sans);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.recorder__tick--end span {
+  transform: translateX(-100%);
+}
+
+.recorder__audio {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+}
+
+.recorder__file {
+  margin-top: 10px;
+  font: 400 var(--t-14) / var(--lh-text) var(--sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.recorder__actions {
+  margin-top: 12px;
+}
+
+.recorder__problem {
+  margin-top: 12px;
+}
+
 .dropzone--over .input {
   border-color: var(--blue);
   outline: 2px dashed var(--blue);
@@ -2080,6 +2258,14 @@ details.disclose[open] > summary {
   .home__top {
     grid-template-columns: minmax(0, 1fr);
     gap: 40px;
+  }
+
+  .source {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .source__buttons .btn {
+    flex: 1;
   }
 
   .headline {

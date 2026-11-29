@@ -141,6 +141,12 @@ export class FfmpegService {
         422,
       );
     }
+    if (probedDurationSec <= 0) {
+      // Streamed containers (a browser recording in WebM, for one) carry no duration, so measure
+      // the decoded audio instead.
+      const decoded = (await this.probe(output, signal)).durationSec;
+      return { durationSec: decoded, truncated: false };
+    }
     const truncated = probedDurationSec > max;
     return { durationSec: truncated ? max : probedDurationSec, truncated };
   }

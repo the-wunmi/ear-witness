@@ -279,7 +279,7 @@ export class PipelineService implements OnModuleInit {
       fetchedVia: m.fetchedVia,
       storedPath: m.storedPath,
       format: probe.format,
-      durationSec: probe.durationSec,
+      durationSec: probe.durationSec > 0 ? probe.durationSec : res.durationSec,
       originalSampleRate: probe.originalSampleRate,
       analysisSampleRate: this.config.extractSampleRate,
     });

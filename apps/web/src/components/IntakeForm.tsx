@@ -12,6 +12,8 @@ import { queryKeys, useReferences } from '../api/queries';
 import { fmtBytes, fmtDuration, fmtSpan, tidyUtcInput, utcInputToIso } from '../lib/format';
 import { GRID_PUBLISHERS, spanHeld } from '../lib/sources';
 import { rememberCase } from '../lib/mine';
+import { DEFAULT_MAX_SEC } from '../lib/recorder';
+import { Recorder } from './Recorder';
 import type { RetryState } from './report/Outcomes';
 
 const MEDIA_ACCEPT =
@@ -119,10 +121,12 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     grid: `${id}-grid`,
     gridNote: `${id}-grid-note`,
     error: `${id}-error`,
+    source: `${id}-source`,
   };
 
   const [link, setLink] = useState(retry?.url ?? '');
   const [file, setFile] = useState<File | null>(null);
+  const [recordMode, setRecordMode] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [title, setTitle] = useState(retry?.title ?? '');
   const [place, setPlace] = useState(retry?.place ?? '');
@@ -138,6 +142,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const errorRef = useRef<HTMLParagraphElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
+  const recordRef = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const claimRef = useRef<HTMLDetailsElement>(null);
   const touch = coarse();
@@ -189,6 +194,11 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   };
 
   const validateSource = (): { lead: string; text: string } | null => {
+    if (recordMode && !file)
+      return {
+        lead: 'Nothing recorded yet.',
+        text: 'Start a recording and stop it, then check it.',
+      };
     if (!file) {
       if (!link.trim())
         return {
@@ -231,7 +241,20 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
 
   const choose = (f: File | null) => {
     setFile(f);
+    setRecordMode(false);
     clearErrors();
+  };
+
+  const onRecorded = (f: File | null) => {
+    setFile(f);
+    clearErrors();
+  };
+
+  const switchRecorder = (on: boolean) => {
+    setFile(null);
+    setRecordMode(on);
+    clearErrors();
+    if (!on) requestAnimationFrame(() => recordRef.current?.focus());
   };
 
   const onDrop = (e: DragEvent) => {
@@ -247,11 +270,15 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     formError ??
     (mutation.isError
       ? {
-          lead: file ? 'Cannot use this file.' : 'Cannot use this link.',
+          lead: recordMode
+            ? 'Cannot use this recording.'
+            : file
+              ? 'Cannot use this file.'
+              : 'Cannot use this link.',
           text: describeError(mutation.error),
         }
       : null);
-  const linkInvalid = !!shownError && !file;
+  const linkInvalid = !!shownError && !file && !recordMode;
   const preview = windowPreview(from, to);
   const pct = progress === null ? null : Math.round(progress * 100);
   const announced = pct === null ? null : Math.floor(pct / 10) * 10;
@@ -284,87 +311,122 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
 
   return (
     <form className="intake" onSubmit={onSubmit} noValidate>
-      <div
-        className={`dropzone${dragging ? ' dropzone--over' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
-        <label htmlFor={file ? undefined : ids.link} className="label">
-          Recording
-        </label>
-        <div className="source">
-          {file ? (
-            <div className="input input--file" aria-live="polite">
-              {file.name}
-            </div>
-          ) : (
-            <input
-              id={ids.link}
-              className="input"
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://"
-              value={link}
-              aria-describedby={[ids.hint, shownError && ids.error].filter(Boolean).join(' ')}
-              aria-invalid={linkInvalid ? true : undefined}
-              onChange={(e) => {
-                setLink(e.target.value);
-                clearErrors();
-              }}
-              disabled={busy}
-            />
-          )}
-          {file ? (
-            <button
-              type="button"
-              className="btn btn--quiet"
-              onClick={() => choose(null)}
-              disabled={busy}
-            >
-              Use a link instead
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn--quiet"
-              onClick={() => fileInput.current?.click()}
-              disabled={busy}
-              ref={chooseRef}
-            >
-              Choose a file
-            </button>
-          )}
-          <input
-            ref={fileInput}
-            id={ids.file}
-            type="file"
-            accept={MEDIA_ACCEPT}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
+      {recordMode ? (
+        <div className="dropzone" role="group" aria-labelledby={ids.source}>
+          <span id={ids.source} className="label">
+            Recording from this device
+          </span>
+          <Recorder
+            maxSec={config?.limits.maxDurationSec ?? DEFAULT_MAX_SEC}
             disabled={busy}
-            onChange={(e) => {
-              choose(e.target.files?.[0] ?? null);
-              requestAnimationFrame(() => submitRef.current?.focus());
-            }}
+            onFile={onRecorded}
           />
+          <p className="source__hint">
+            <button
+              type="button"
+              className="linkbtn"
+              onClick={() => switchRecorder(false)}
+              disabled={busy}
+            >
+              Paste a link or choose a file instead
+            </button>
+          </p>
         </div>
-        <p className="source__hint" id={ids.hint}>
-          {file
-            ? `${fmtBytes(file.size)}. ${limit}`
-            : `${touch ? 'Paste a link or choose a file.' : 'Paste a link, choose a file or drop one here.'} ${limit} ${
-                config?.connectors.apify
-                  ? 'Links to posts on social and video sites work too.'
-                  : 'For a post on a social site, download the recording first.'
-              }`}
-        </p>
-      </div>
+      ) : (
+        <div
+          className={`dropzone${dragging ? ' dropzone--over' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={onDrop}
+        >
+          <label htmlFor={file ? undefined : ids.link} className="label">
+            Recording
+          </label>
+          <div className="source">
+            {file ? (
+              <div className="input input--file" aria-live="polite">
+                {file.name}
+              </div>
+            ) : (
+              <input
+                id={ids.link}
+                className="input"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://"
+                value={link}
+                aria-describedby={[ids.hint, shownError && ids.error].filter(Boolean).join(' ')}
+                aria-invalid={linkInvalid ? true : undefined}
+                onChange={(e) => {
+                  setLink(e.target.value);
+                  clearErrors();
+                }}
+                disabled={busy}
+              />
+            )}
+            <div className="source__buttons">
+              {file ? (
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  onClick={() => choose(null)}
+                  disabled={busy}
+                >
+                  Use a link instead
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn--quiet"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={busy}
+                  ref={chooseRef}
+                >
+                  Choose a file
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn--quiet"
+                onClick={() => switchRecorder(true)}
+                disabled={busy}
+                ref={recordRef}
+              >
+                <span className="recorder__dot recorder__dot--idle" aria-hidden="true" />
+                Record
+              </button>
+            </div>
+            <input
+              ref={fileInput}
+              id={ids.file}
+              type="file"
+              accept={MEDIA_ACCEPT}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              disabled={busy}
+              onChange={(e) => {
+                choose(e.target.files?.[0] ?? null);
+                requestAnimationFrame(() => submitRef.current?.focus());
+              }}
+            />
+          </div>
+          <p className="source__hint" id={ids.hint}>
+            {file
+              ? `${fmtBytes(file.size)}. ${limit}`
+              : `${touch ? 'Paste a link, choose a file or record one here.' : 'Paste a link, choose a file, drop one here or record one.'} ${limit} ${
+                  config?.connectors.apify
+                    ? 'Links to posts on social and video sites work too.'
+                    : 'For a post on a social site, download the recording first.'
+                }`}
+          </p>
+        </div>
+      )}
 
       {shownError && (
         <p id={ids.error} className="error" role="alert" tabIndex={-1} ref={errorRef}>
