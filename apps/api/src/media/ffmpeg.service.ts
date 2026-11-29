@@ -33,15 +33,37 @@ export interface ExtractResult {
 
 const PROBE_TIMEOUT_MS = 60_000;
 
+/**
+ * Untrusted input may only be read from the local file and only by ordinary media demuxers, so
+ * playlist-style formats (HLS, concat, DASH manifests) cannot make ffmpeg fetch URLs or read
+ * other local files.
+ */
+const INPUT_GUARD = [
+  '-protocol_whitelist',
+  'file',
+  '-format_whitelist',
+  'wav,w64,aiff,caf,flac,mp3,aac,ac3,eac3,amr,amrnb,amrwb,ogg,wv,asf,avi,flv,matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpeg,mpegts',
+];
+
 @Injectable()
 export class FfmpegService {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  async probe(input: string): Promise<ProbeResult> {
+  async probe(input: string, signal?: AbortSignal): Promise<ProbeResult> {
     const res = await runProcess(
       this.config.ffprobeBin,
-      ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '--', input],
-      { timeoutMs: PROBE_TIMEOUT_MS },
+      [
+        '-v',
+        'error',
+        ...INPUT_GUARD,
+        '-print_format',
+        'json',
+        '-show_format',
+        '-show_streams',
+        '--',
+        input,
+      ],
+      { timeoutMs: PROBE_TIMEOUT_MS, signal },
     );
     if (res.timedOut) throw new AppError('probe_timeout', 'ffprobe timed out', 500);
     if (res.code !== 0) {
@@ -73,7 +95,12 @@ export class FfmpegService {
   }
 
   /** Decodes the first audio stream to mono 16-bit PCM WAV at EXTRACT_SAMPLE_RATE. */
-  async extract(input: string, output: string, probedDurationSec: number): Promise<ExtractResult> {
+  async extract(
+    input: string,
+    output: string,
+    probedDurationSec: number,
+    signal?: AbortSignal,
+  ): Promise<ExtractResult> {
     const max = this.config.maxDurationSec;
     const timeoutMs = Math.max(120_000, Math.min(this.config.engineTimeoutMs, max * 1000));
     const res = await runProcess(
@@ -84,6 +111,7 @@ export class FfmpegService {
         '-loglevel',
         'error',
         '-y',
+        ...INPUT_GUARD,
         '-i',
         input,
         '-map',
@@ -103,7 +131,7 @@ export class FfmpegService {
         'wav',
         output,
       ],
-      { timeoutMs },
+      { timeoutMs, signal },
     );
     if (res.timedOut) throw new AppError('extract_timeout', 'Audio extraction timed out', 500);
     if (res.code !== 0) {

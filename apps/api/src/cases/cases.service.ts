@@ -175,6 +175,7 @@ export class CasesService {
 
   async remove(slug: string): Promise<void> {
     if (!this.repo.delete(slug)) throw notFound('Case');
+    this.pipeline.cancel(slug);
     await rm(this.repo.caseDir(slug), { recursive: true, force: true });
   }
 }

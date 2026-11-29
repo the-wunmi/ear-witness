@@ -78,12 +78,17 @@ export async function runJsonCli<T extends z.ZodType>(
 export class EngineService {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  analyze(wav: string, outDir: string, grid: GridRequest): Promise<AnalyzeResult> {
+  analyze(
+    wav: string,
+    outDir: string,
+    grid: GridRequest,
+    signal?: AbortSignal,
+  ): Promise<AnalyzeResult> {
     return runJsonCli(
       this.config.enfBin,
       ['analyze', wav, '--out', outDir, '--grid', grid],
       AnalyzeResultSchema,
-      { timeoutMs: this.config.engineTimeoutMs, label: 'engine' },
+      { timeoutMs: this.config.engineTimeoutMs, label: 'engine', signal },
     );
   }
 
@@ -91,12 +96,14 @@ export class EngineService {
     analysisJson: string,
     outDir: string,
     range: TimeRange | null,
+    signal?: AbortSignal,
   ): Promise<MatchCommandResult> {
     const args = ['match', analysisJson, '--refs', this.config.refsDir, '--out', outDir];
     if (range) args.push('--from', range.from, '--to', range.to);
     return runJsonCli(this.config.enfBin, args, MatchCommandResultSchema, {
       timeoutMs: this.config.engineTimeoutMs,
       label: 'engine',
+      signal,
     });
   }
 

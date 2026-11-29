@@ -5,7 +5,7 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { DATABASE, type DatabaseHandle } from '../db/database';
 import { jobs, type JobRow } from '../db/schema';
@@ -37,7 +37,10 @@ const SHUTDOWN_GRACE_MS = 10_000;
 export class JobsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(JobsService.name);
   private readonly handlers = new Map<JobType, JobHandler>();
-  private readonly running = new Map<string, { promise: Promise<void>; abort: AbortController }>();
+  private readonly running = new Map<
+    string,
+    { promise: Promise<void>; abort: AbortController; type: JobType; payload: unknown }
+  >();
   private stopped = true;
   private pollTimer: NodeJS.Timeout | null = null;
   private pumping = false;
@@ -81,6 +84,18 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
       .limit(1)
       .get();
     return row !== undefined;
+  }
+
+  /** Aborts this process's running jobs of a type whose payload matches; returns how many. */
+  cancelRunning(type: JobType, match: (payload: unknown) => boolean): number {
+    let n = 0;
+    for (const job of this.running.values()) {
+      if (job.type === type && match(job.payload)) {
+        job.abort.abort();
+        n++;
+      }
+    }
+    return n;
   }
 
   counts(): { queued: number; running: number } {
@@ -156,11 +171,19 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
         const job = this.claim();
         if (!job) break;
         const abort = new AbortController();
-        const promise = this.execute(job, abort).finally(() => {
+        let payload: unknown;
+        try {
+          payload = JSON.parse(job.payloadJson);
+        } catch {
+          this.logger.error(`Job ${job.id} has an unreadable payload; marking it failed`);
+          this.finish(job.id, 'failed', 'Unreadable payload');
+          continue;
+        }
+        const promise = this.execute(job, payload, abort).finally(() => {
           this.running.delete(job.id);
           this.kick();
         });
-        this.running.set(job.id, { promise, abort });
+        this.running.set(job.id, { promise, abort, type: job.type, payload });
       }
     } catch (err) {
       this.logger.error(`Job claim failed: ${errorMessage(err)}`);
@@ -172,14 +195,20 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   private claim(): JobRow | undefined {
     const now = nowIso();
     const db = this.database.db;
+    // A lease can lapse while its job is still executing here (e.g. a long blocked event loop);
+    // such a job must not be started a second time alongside itself.
+    const mine = [...this.running.keys()];
     return db.transaction((tx) => {
       const next = tx
         .select({ id: jobs.id })
         .from(jobs)
         .where(
-          or(
-            and(eq(jobs.status, 'queued'), lte(jobs.runAfter, now)),
-            and(eq(jobs.status, 'running'), lt(jobs.leaseUntil, now)),
+          and(
+            or(
+              and(eq(jobs.status, 'queued'), lte(jobs.runAfter, now)),
+              and(eq(jobs.status, 'running'), lt(jobs.leaseUntil, now)),
+            ),
+            mine.length > 0 ? notInArray(jobs.id, mine) : undefined,
           ),
         )
         .orderBy(asc(jobs.createdAt))
@@ -201,9 +230,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     });
   }
 
-  private async execute(job: JobRow, abort: AbortController): Promise<void> {
+  private async execute(job: JobRow, payload: unknown, abort: AbortController): Promise<void> {
     const handler = this.handlers.get(job.type);
-    const payload: unknown = JSON.parse(job.payloadJson);
     const heartbeat = setInterval(
       () => {
         if (!this.renewLease(job.id)) abort.abort();

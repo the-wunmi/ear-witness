@@ -31,7 +31,7 @@ interface StepOutcome {
   detail: string;
 }
 
-type StepFn = (c: CaseRow) => Promise<StepOutcome>;
+type StepFn = (c: CaseRow, signal: AbortSignal) => Promise<StepOutcome>;
 
 const NON_FATAL: ReadonlySet<StepName> = new Set(['match', 'verdict', 'archive', 'notify']);
 
@@ -62,10 +62,10 @@ export class PipelineService implements OnModuleInit {
     private readonly pushover: PushoverService,
   ) {
     this.steps = {
-      fetch: (c) => this.fetch(c),
-      extract: (c) => this.extract(c),
-      analyze: (c) => this.analyze(c),
-      match: (c) => this.match(c),
+      fetch: (c, signal) => this.fetch(c, signal),
+      extract: (c, signal) => this.extract(c, signal),
+      analyze: (c, signal) => this.analyze(c, signal),
+      match: (c, signal) => this.match(c, signal),
       verdict: (c) => this.verdict(c),
       render: (c) => this.render(c),
       archive: (c) => this.archive(c),
@@ -84,6 +84,14 @@ export class PipelineService implements OnModuleInit {
     this.jobs.enqueue('case.process', { slug });
   }
 
+  /** Stops the case's job if it is running here (its subprocesses are killed). */
+  cancel(slug: string): void {
+    this.jobs.cancelRunning(
+      'case.process',
+      (payload) => CasePayload.safeParse(payload).data?.slug === slug,
+    );
+  }
+
   async process(slug: string, ctx: JobContext): Promise<void> {
     const initial = this.repo.find(slug);
     if (!initial || TERMINAL_CASE_STATUSES.includes(initial.status)) return;
@@ -98,9 +106,10 @@ export class PipelineService implements OnModuleInit {
         if (!row) return;
         this.repo.startStep(slug, step);
         try {
-          const outcome = await this.steps[step](row);
+          const outcome = await this.steps[step](row, ctx.signal);
           this.repo.finishStep(slug, step, outcome.status, outcome.detail);
         } catch (err) {
+          if (ctx.signal.aborted) throw err;
           const message = errorMessage(err);
           if (!(err instanceof AppError))
             this.logger.error({ err }, `Step ${step} crashed for case ${slug}`);
@@ -132,6 +141,10 @@ export class PipelineService implements OnModuleInit {
       this.repo.setStatus(slug, 'completed');
     } finally {
       await release();
+      // A case deleted while it ran may have had files written after its directory was removed.
+      if (!this.repo.find(slug)) {
+        await rm(this.repo.caseDir(slug), { recursive: true, force: true });
+      }
     }
   }
 
@@ -163,7 +176,7 @@ export class PipelineService implements OnModuleInit {
     });
   }
 
-  private async fetch(c: CaseRow): Promise<StepOutcome> {
+  private async fetch(c: CaseRow, signal: AbortSignal): Promise<StepOutcome> {
     if (c.sourceType === 'upload') {
       const m = this.repo.findMedia(c.id);
       if (!m) throw new AppError('upload_missing', 'The uploaded file is missing', 500);
@@ -179,6 +192,7 @@ export class PipelineService implements OnModuleInit {
       dest: part,
       maxBytes: this.config.maxUploadBytes,
       timeoutMs: this.config.fetchTimeoutMs,
+      signal,
     };
 
     let via: 'direct' | 'apify' = 'direct';
@@ -219,13 +233,13 @@ export class PipelineService implements OnModuleInit {
     };
   }
 
-  private async extract(c: CaseRow): Promise<StepOutcome> {
+  private async extract(c: CaseRow, signal: AbortSignal): Promise<StepOutcome> {
     const m = this.repo.findMedia(c.id);
     if (!m) throw new AppError('media_missing', 'No media recorded for this case', 500);
     const input = this.repo.artifactPath(m.storedPath);
-    const probe = await this.ffmpeg.probe(input);
+    const probe = await this.ffmpeg.probe(input, signal);
     const wav = path.join(this.repo.caseDir(c.id), 'audio.wav');
-    const res = await this.ffmpeg.extract(input, wav, probe.durationSec);
+    const res = await this.ffmpeg.extract(input, wav, probe.durationSec, signal);
     this.repo.upsertMedia(c.id, {
       originalFilename: m.originalFilename,
       sizeBytes: m.sizeBytes,
@@ -246,11 +260,16 @@ export class PipelineService implements OnModuleInit {
     };
   }
 
-  private async analyze(c: CaseRow): Promise<StepOutcome> {
+  private async analyze(c: CaseRow, signal: AbortSignal): Promise<StepOutcome> {
     const dir = this.repo.caseDir(c.id);
     const outDir = path.join(dir, 'engine');
     await mkdir(outDir, { recursive: true });
-    const result = await this.engine.analyze(path.join(dir, 'audio.wav'), outDir, c.gridRequested);
+    const result = await this.engine.analyze(
+      path.join(dir, 'audio.wav'),
+      outDir,
+      c.gridRequested,
+      signal,
+    );
     this.repo.saveAnalysis(c.id, result);
     await this.registerEngineArtifacts(c.id, outDir, result.artifacts);
     this.repo.update(c.id, { gridHz: result.grid.nominalHz, enfDetected: result.enf.detected });
@@ -263,7 +282,7 @@ export class PipelineService implements OnModuleInit {
     return { status: 'succeeded', detail: `${grid}; ${enf}` };
   }
 
-  private async match(c: CaseRow): Promise<StepOutcome> {
+  private async match(c: CaseRow, signal: AbortSignal): Promise<StepOutcome> {
     const analysis = this.requireAnalysis(c.id);
     if (!analysis.enf.detected) return { status: 'skipped', detail: 'No ENF trace to match' };
     if (analysis.grid.nominalHz === null) return { status: 'skipped', detail: 'Grid undetermined' };
@@ -271,7 +290,7 @@ export class PipelineService implements OnModuleInit {
     await mkdir(this.config.refsDir, { recursive: true });
     const range =
       c.timeHintFrom && c.timeHintTo ? { from: c.timeHintFrom, to: c.timeHintTo } : null;
-    const res = await this.engine.match(path.join(outDir, 'analysis.json'), outDir, range);
+    const res = await this.engine.match(path.join(outDir, 'analysis.json'), outDir, range, signal);
     const merged: AnalyzeResult = {
       ...analysis,
       match: res.match,

@@ -74,9 +74,18 @@ def test_time_hint_restricts_the_search(reference_series, refs_dir):
     assert m.status == "matched"
     assert m.searched[0].offsets <= 2 * 3600 + 1
     for c in m.candidates:
-        assert truth - timedelta(hours=1) <= c.start_utc <= truth + timedelta(hours=1, seconds=10)
+        assert truth - timedelta(hours=1) <= c.start_utc
+        assert c.end_utc <= truth + timedelta(hours=1, seconds=1)
     wrong = match(a, refs_dir, truth - timedelta(hours=6), truth - timedelta(hours=3))
     assert wrong.status == "inconclusive"
+
+
+def test_time_hint_shorter_than_clip_searches_nothing(reference_series, refs_dir):
+    start_index = 86400 + 6 * 3600
+    a = trace_of(synth.from_reference(reference_series, 1.0, start_index, 300, seed=11))
+    truth = REF_DAY0 + timedelta(seconds=start_index)
+    m = match(a, refs_dir, truth, truth + timedelta(minutes=2))
+    assert (m.status, m.reason) == ("no_reference", "no_reference_in_range")
 
 
 def test_time_hint_outside_coverage(reference_series, refs_dir):

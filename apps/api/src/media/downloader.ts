@@ -18,6 +18,7 @@ export interface DownloadOptions {
    * the body, and `{ kind: 'not_media' }` is returned.
    */
   requireMedia: boolean;
+  signal?: AbortSignal;
 }
 
 export type DownloadResult =
@@ -43,6 +44,9 @@ interface OpenedResponse {
 export async function download(rawUrl: string, opts: DownloadOptions): Promise<DownloadResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
+  const onCancel = () => controller.abort();
+  opts.signal?.addEventListener('abort', onCancel, { once: true });
+  if (opts.signal?.aborted) controller.abort();
   try {
     const { res, url } = await openFollowingRedirects(rawUrl, controller.signal);
     const contentType = headerValue(res.headers['content-type']);
@@ -80,7 +84,7 @@ export async function download(rawUrl: string, opts: DownloadOptions): Promise<D
     } catch (err) {
       await rm(opts.dest, { force: true });
       if (err instanceof AppError) throw err;
-      if (controller.signal.aborted) throw timeoutError(opts.timeoutMs);
+      if (controller.signal.aborted) throw abortError(opts);
       throw new AppError('fetch_failed', `Download interrupted: ${(err as Error).message}`, 502);
     }
     if (size === 0) {
@@ -97,10 +101,11 @@ export async function download(rawUrl: string, opts: DownloadOptions): Promise<D
     };
   } catch (err) {
     if (err instanceof AppError) throw err;
-    if (controller.signal.aborted) throw timeoutError(opts.timeoutMs);
+    if (controller.signal.aborted) throw abortError(opts);
     throw new AppError('fetch_failed', `Download failed: ${(err as Error).message}`, 502);
   } finally {
     clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', onCancel);
   }
 }
 
@@ -176,5 +181,11 @@ function headerValue(v: string | string[] | undefined): string | null {
 const tooLarge = (max: number) =>
   new AppError('payload_too_large', `File exceeds the ${Math.round(max / 1e6)} MB limit`, 413);
 
-const timeoutError = (ms: number) =>
-  new AppError('fetch_timeout', `Download did not finish within ${Math.round(ms / 1000)} s`, 504);
+const abortError = (opts: DownloadOptions) =>
+  opts.signal?.aborted
+    ? new AppError('cancelled', 'Download cancelled', 500)
+    : new AppError(
+        'fetch_timeout',
+        `Download did not finish within ${Math.round(opts.timeoutMs / 1000)} s`,
+        504,
+      );

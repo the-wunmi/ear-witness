@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   ApiError,
@@ -308,6 +309,37 @@ describe('upload cases', () => {
   });
 });
 
+describe('playlist uploads', () => {
+  it('never lets ffmpeg open other files named inside an uploaded playlist', async () => {
+    const source = synthHumWav(path.join(tempDir(), 'private.wav'), {
+      durationSec: 20,
+      nominalHz: 50,
+    });
+    const elsewhere = path.join(tempDir(), 'private.ts');
+    execFileSync('ffmpeg', ['-v', 'error', '-i', source, '-c:a', 'aac', '-f', 'mpegts', elsewhere]);
+    const playlist = [
+      '#EXTM3U',
+      '#EXT-X-TARGETDURATION:20',
+      '#EXTINF:20,',
+      elsewhere,
+      '#EXT-X-ENDLIST',
+      '',
+    ].join('\n');
+    const created = CaseDetail.parse(
+      (
+        await upload(
+          {},
+          { name: 'list.m3u8', mime: 'audio/x-mpegurl', data: Buffer.from(playlist) },
+        )
+      ).json(),
+    );
+    await drain();
+    const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+    expect(d.status).toBe('failed');
+    expect(d.error).toMatchObject({ step: 'extract', code: 'unsupported_media' });
+  });
+});
+
 describe('URL cases', () => {
   it.each([
     'http://127.0.0.1/a.wav',
@@ -389,6 +421,33 @@ describe('admin endpoints', () => {
       (await req({ method: 'DELETE', url: `/api/cases/${created.slug}`, headers: auth }))
         .statusCode,
     ).toBe(404);
+  });
+
+  it('deleting a running case stops its engine and leaves no files behind', async () => {
+    process.env.FAKE_ENF_DELAY_MS = '20000';
+    try {
+      const created = CaseDetail.parse(
+        (await upload({}, { name: 'busy.wav', mime: 'audio/wav', data: wav })).json(),
+      );
+      const deadline = Date.now() + 15_000;
+      for (;;) {
+        const d = CaseDetail.parse((await req({ url: `/api/cases/${created.slug}` })).json());
+        if (d.steps.find((s) => s.step === 'analyze')?.status === 'running') break;
+        if (Date.now() > deadline) throw new Error('analysis never started');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const started = Date.now();
+      const auth = { authorization: `Bearer ${ADMIN}` };
+      expect(
+        (await req({ method: 'DELETE', url: `/api/cases/${created.slug}`, headers: auth }))
+          .statusCode,
+      ).toBe(204);
+      await drain();
+      expect(Date.now() - started).toBeLessThan(8_000);
+      expect(existsSync(path.join(config.casesDir, created.slug))).toBe(false);
+    } finally {
+      delete process.env.FAKE_ENF_DELAY_MS;
+    }
   });
 
   it('rejects malformed slugs', async () => {

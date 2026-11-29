@@ -77,7 +77,7 @@ export const MATCH_REASONS: Record<MatchReason, string> = {
   no_reference_for_grid:
     'This station holds no public frequency archive for this grid yet. Open per-second archives exist mainly for 50 Hz grids (Great Britain, the Nordics).',
   no_reference_in_range:
-    'The archives on this station do not cover the time range searched. Grid operators publish with a lag of days to weeks.',
+    'The archives on this station do not cover the time window searched, or the window is shorter than the recording. Grid operators publish with a lag of days to weeks.',
   weak_peak:
     'The references were searched, but no window stands out clearly from chance. The recording may predate or postdate the archive, come from another synchronous area, or have too little clean hum.',
 };

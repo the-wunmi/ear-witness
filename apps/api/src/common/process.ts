@@ -48,6 +48,7 @@ export function runProcess(bin: string, args: string[], opts: RunOptions): Promi
     }, opts.timeoutMs);
     const onAbort = () => kill();
     opts.signal?.addEventListener('abort', onAbort, { once: true });
+    if (opts.signal?.aborted) kill();
 
     child.stdout.on('data', (chunk: Buffer) => {
       outBytes += chunk.length;

@@ -243,7 +243,8 @@ def match_trace(
         if time_from is not None:
             lo = max(lo, _floor_to_period(time_from, period))
         if time_to is not None:
-            hi = min(hi, _floor_to_period(time_to, period))
+            # The window bounds the whole recording, so the clip must also end by time_to.
+            hi = min(hi, _floor_to_period(time_to - clip_span, period))
         if hi < lo:
             continue
         min_overlap = max(MIN_VALID_SAMPLES, int(0.6 * valid_count))

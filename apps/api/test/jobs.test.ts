@@ -100,6 +100,65 @@ describe('JobsService', () => {
     expect(row(db, id).status).toBe('succeeded');
   });
 
+  it('does not start a second copy of a job whose lease lapsed while it still runs here', async () => {
+    const { svc, db } = setup({ JOB_LEASE_SEC: '3' });
+    let starts = 0;
+    let finish!: () => void;
+    const gate = new Promise<void>((r) => (finish = r));
+    svc.register('case.process', {
+      run: async () => {
+        starts++;
+        await gate;
+      },
+    });
+    const id = svc.enqueue('case.process', { slug: 'l' });
+    svc.start();
+    await new Promise((r) => setTimeout(r, 50));
+    db.db
+      .update(jobs)
+      .set({ leaseUntil: new Date(0).toISOString() })
+      .where(eq(jobs.id, id))
+      .run();
+    svc.enqueue('case.process', { slug: 'other' });
+    await new Promise((r) => setTimeout(r, 100));
+    finish();
+    await svc.drain(5000);
+    expect(starts).toBe(2);
+    expect(row(db, id)).toMatchObject({ status: 'succeeded', attempts: 1 });
+  });
+
+  it('cancels a running job by payload and aborts its signal', async () => {
+    const { svc, db } = setup();
+    let aborted = false;
+    svc.register('case.process', {
+      run: (_p, ctx) =>
+        new Promise<void>((_resolve, reject) => {
+          ctx.signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('aborted'));
+          });
+        }),
+    });
+    const id = svc.enqueue('case.process', { slug: 'c' });
+    svc.start();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(svc.cancelRunning('case.process', (p) => (p as { slug: string }).slug === 'x')).toBe(0);
+    expect(svc.cancelRunning('case.process', (p) => (p as { slug: string }).slug === 'c')).toBe(1);
+    await svc.drain(5000);
+    expect(aborted).toBe(true);
+    expect(row(db, id).status).toBe('failed');
+  });
+
+  it('fails a job whose payload cannot be read instead of looping on it', async () => {
+    const { svc, db } = setup();
+    svc.register('case.process', { run: async () => {} });
+    const id = svc.enqueue('case.process', {});
+    db.db.update(jobs).set({ payloadJson: '{not json' }).where(eq(jobs.id, id)).run();
+    svc.start();
+    await svc.drain(5000);
+    expect(row(db, id)).toMatchObject({ status: 'failed', lastError: 'Unreadable payload' });
+  });
+
   it('reports queue counts and active jobs by type', () => {
     const { svc } = setup();
     svc.enqueue('refs.sync', {});
