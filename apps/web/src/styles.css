@@ -2499,3 +2499,67 @@ details.disclose[open] > summary {
     text-decoration: none;
   }
 }
+
+/* Whole-recording player above Fig. 1 */
+
+.recording {
+  margin-top: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font: 400 var(--t-14) / var(--lh-text) var(--sans);
+  color: var(--ink-3);
+}
+
+.recording__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: 500 var(--t-14) / 1 var(--sans);
+  cursor: pointer;
+}
+
+.recording__btn:hover {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.recording__btn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.recording__glyph {
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 6px 0 6px 10px;
+  border-color: transparent transparent transparent currentColor;
+}
+
+.recording__glyph--pause {
+  width: 10px;
+  height: 12px;
+  border: 0;
+  border-left: 3px solid currentColor;
+  border-right: 3px solid currentColor;
+}
+
+.recording__time {
+  color: var(--ink);
+  font-size: var(--t-14);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .recording__note {
+    flex-basis: 100%;
+  }
+}

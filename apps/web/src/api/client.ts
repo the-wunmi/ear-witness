@@ -124,6 +124,11 @@ export interface UploadFields {
   notify: boolean;
 }
 
+/** The whole stored recording as AAC, seekable. */
+export function audioUrl(slug: string): string {
+  return `/api/cases/${encodeURIComponent(slug)}/audio`;
+}
+
 export function excerptUrl(slug: string, fromSec: number, toSec: number): string {
   return `/api/cases/${encodeURIComponent(slug)}/excerpt?from=${fromSec.toFixed(1)}&to=${toSec.toFixed(1)}`;
 }

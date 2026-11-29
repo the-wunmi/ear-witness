@@ -66,11 +66,13 @@ export function HumPlot({
   trace,
   cursor = null,
   onCursor,
+  onSeek,
   label,
 }: {
   trace: HumTrace;
   cursor?: number | null;
   onCursor?: (t: number | null) => void;
+  onSeek?: (t: number) => void;
   /** Text alternative when the figure is not interactive. */
   label?: string;
 }) {
@@ -216,6 +218,7 @@ export function HumPlot({
         onChange={onCursor}
         valueText={valueText}
         pxToValue={(px) => ((px - m.left) / (x1 - m.left)) * duration}
+        {...(onSeek ? { onCommit: onSeek } : {})}
       >
         {svg}
       </Scrubber>
@@ -228,11 +231,19 @@ interface Props {
   cuts: CutMark[];
   cursor: number | null;
   onCursor: (t: number | null) => void;
+  onSeek?: (t: number) => void;
   frameSnrDb: number;
 }
 
-export function HumFigure({ a, cuts, cursor, onCursor, frameSnrDb }: Props) {
-  return <HumPlot trace={traceOf(a, cuts, frameSnrDb)} cursor={cursor} onCursor={onCursor} />;
+export function HumFigure({ a, cuts, cursor, onCursor, onSeek, frameSnrDb }: Props) {
+  return (
+    <HumPlot
+      trace={traceOf(a, cuts, frameSnrDb)}
+      cursor={cursor}
+      onCursor={onCursor}
+      {...(onSeek ? { onSeek } : {})}
+    />
+  );
 }
 
 export function cutLabel(timeSec: number, phaseRad: number | null, stepHz: number | null): string {

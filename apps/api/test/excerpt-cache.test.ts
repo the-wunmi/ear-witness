@@ -2,6 +2,7 @@ import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parseRange } from '../src/cases/cases.controller';
 import { evictExcerpts, Semaphore, snapExcerpt } from '../src/cases/cases.service';
 
 describe('snapExcerpt', () => {
@@ -55,5 +56,21 @@ describe('Semaphore', () => {
     r2();
     const r3 = await s.acquire();
     r3();
+  });
+});
+
+describe('parseRange', () => {
+  it('reads the three single-range forms', () => {
+    expect(parseRange('bytes=0-99', 1000)).toEqual({ start: 0, end: 99 });
+    expect(parseRange('bytes=900-', 1000)).toEqual({ start: 900, end: 999 });
+    expect(parseRange('bytes=-100', 1000)).toEqual({ start: 900, end: 999 });
+    expect(parseRange('bytes=0-5000', 1000)).toEqual({ start: 0, end: 999 });
+  });
+  it('serves whole on absent or unsupported headers, refuses unsatisfiable ones', () => {
+    expect(parseRange(undefined, 1000)).toBeNull();
+    expect(parseRange('bytes=0-1,5-9', 1000)).toBeNull();
+    expect(parseRange('bytes=1000-', 1000)).toBe('invalid');
+    expect(parseRange('bytes=50-10', 1000)).toBe('invalid');
+    expect(parseRange('bytes=-0', 1000)).toBe('invalid');
   });
 });

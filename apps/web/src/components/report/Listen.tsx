@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { excerptUrl } from '../../api/client';
 import { fmtClock, fmtIn } from '../../lib/format';
+import { PLAY_EVENT } from './Recording';
 
 type State = 'idle' | 'loading' | 'playing' | 'error';
 
@@ -13,13 +14,21 @@ export function Listen({ slug, fromSec, toSec }: { slug: string; fromSec: number
   const audio = useRef<HTMLAudioElement | null>(null);
   const url = useRef<string | null>(null);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const stop = (e: Event) => {
+      if ((e as CustomEvent).detail === audio.current || !audio.current || audio.current.paused)
+        return;
+      audio.current.pause();
+      audio.current.currentTime = 0;
+      setState('idle');
+    };
+    window.addEventListener(PLAY_EVENT, stop);
+    return () => {
+      window.removeEventListener(PLAY_EVENT, stop);
       audio.current?.pause();
       if (url.current) URL.revokeObjectURL(url.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const range = `${fmtClock(fromSec)} to ${fmtIn(toSec)}`;
 
@@ -41,6 +50,7 @@ export function Listen({ slug, fromSec, toSec }: { slug: string; fromSec: number
         audio.current = new Audio(url.current);
         audio.current.addEventListener('ended', () => setState('idle'));
       }
+      window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: audio.current }));
       await audio.current.play();
       setState('playing');
     } catch {

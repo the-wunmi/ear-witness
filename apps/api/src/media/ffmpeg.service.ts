@@ -186,6 +186,49 @@ export class FfmpegService {
     }
   }
 
+  /**
+   * Encodes the stored recording, up to the analysis length limit, to AAC in an MP4 container
+   * with the index up front, so every browser can play and seek it.
+   */
+  async listenable(input: string, output: string): Promise<void> {
+    const max = this.config.maxDurationSec;
+    const res = await runProcess(
+      this.config.ffmpegBin,
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        ...INPUT_GUARD,
+        '-i',
+        input,
+        '-map',
+        '0:a:0',
+        '-vn',
+        '-sn',
+        '-dn',
+        '-ac',
+        '1',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '96k',
+        '-t',
+        String(max),
+        '-movflags',
+        '+faststart',
+        '-f',
+        'mp4',
+        output,
+      ],
+      { timeoutMs: Math.max(120_000, Math.min(this.config.engineTimeoutMs, max * 1000)) },
+    );
+    if (res.code !== 0 || res.timedOut) {
+      throw new AppError('listen_failed', 'The recording could not be prepared for listening', 422);
+    }
+  }
+
   async available(): Promise<boolean> {
     try {
       const res = await runProcess(this.config.ffmpegBin, ['-version'], { timeoutMs: 10_000 });

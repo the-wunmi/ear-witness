@@ -103,6 +103,7 @@ export function Scrubber({
   onChange,
   valueText,
   pxToValue,
+  onCommit,
   children,
 }: {
   label: string;
@@ -114,6 +115,8 @@ export function Scrubber({
   onChange: (v: number | null) => void;
   valueText: string;
   pxToValue: (px: number) => number;
+  /** Called only when the reader picks a point: a key, a click or a drag, never a hover. */
+  onCommit?: (v: number) => void;
   children: ReactNode;
 }) {
   const help = useId();
@@ -134,10 +137,13 @@ export function Scrubber({
     if (next === undefined) return;
     e.preventDefault();
     onChange(clamp(next));
+    onCommit?.(clamp(next));
   };
   const fromPointer = (e: PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    onChange(clamp(pxToValue(e.clientX - r.left)));
+    const v = clamp(pxToValue(e.clientX - r.left));
+    onChange(v);
+    if (e.type === 'pointerdown' || e.buttons > 0) onCommit?.(v);
   };
   return (
     <div className="plot">

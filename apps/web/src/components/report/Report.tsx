@@ -51,6 +51,7 @@ import { ClockFigure, meanDifference, type Stretch } from './ClockFigure';
 import { FileLine } from './Exhibit';
 import { cutLabel, HumFigure } from './HumFigure';
 import { Listen } from './Listen';
+import { Recording, usePlayer } from './Recording';
 import { OverlayFigure } from './OverlayFigure';
 import { Findings, pendingRow, Readings, type Row, type RowClaim } from './Findings';
 import { ClaimLedger, gridBasis, HarmonicFigure } from './parts';
@@ -500,6 +501,13 @@ export function Report({ d }: { d: CaseDetail }) {
   const timing = a && matchDone ? timingOf(a) : null;
   const [cursor, setCursor] = useState<number | null>(null);
   const [clock, setClock] = useState<number | null>(null);
+  const player = usePlayer(d.slug, setCursor);
+  const moveCursor = (sec: number | null) => {
+    setCursor(sec);
+    if (sec !== null) player.seek(sec);
+  };
+  const seekTo = (sec: number) => player.seek(sec);
+  const ignoreHover = () => undefined;
 
   const stretches: Stretch[] = timing
     ? timing.pieces.length
@@ -555,7 +563,7 @@ export function Report({ d }: { d: CaseDetail }) {
   const firstCut = cuts[0];
 
   const jump = (sec: number) => {
-    setCursor(sec);
+    moveCursor(sec);
     document.getElementById('fig-1')?.scrollIntoView({ block: 'start' });
   };
 
@@ -581,6 +589,8 @@ export function Report({ d }: { d: CaseDetail }) {
       {!complete && <Progress d={d} inline />}
       <FileLine d={d} />
 
+      {d.media && <Recording player={player} durationSec={a.input.durationSec} />}
+
       <figure className="figure figure--lead" id="fig-1">
         <HumFigure
           a={a}
@@ -589,7 +599,8 @@ export function Report({ d }: { d: CaseDetail }) {
             label: cutLabel(c.timeSec, c.phaseJumpRad, c.magnitudeHz),
           }))}
           cursor={cursor}
-          onCursor={setCursor}
+          onCursor={player.playing ? ignoreHover : setCursor}
+          onSeek={seekTo}
           frameSnrDb={t.frameSnrDb}
         />
         <figcaption className="caption">

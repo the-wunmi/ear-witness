@@ -71,6 +71,33 @@ export class CasesService {
     return job;
   }
 
+  /** Path of the whole recording as AAC for the report's player, encoded once per case. */
+  async listenable(slug: string): Promise<string> {
+    if (!this.repo.find(slug)) throw notFound('Case');
+    const m = this.repo.findMedia(slug);
+    if (!m) throw new AppError('not_found', 'This case has no stored recording', 404);
+    const out = path.join(this.repo.caseDir(slug), 'listen.m4a');
+    const cached = await stat(out).catch(() => null);
+    if (cached?.isFile()) return out;
+    const pending = this.excerptsInFlight.get(out);
+    if (pending) return pending;
+    const input = this.repo.artifactPath(m.storedPath);
+    const job = (async () => {
+      const release = await this.excerptSlots.acquire();
+      const tmp = `${out}.${randomBase62(8)}.tmp.m4a`;
+      try {
+        await this.ffmpeg.listenable(input, tmp);
+        await rename(tmp, out);
+        return out;
+      } finally {
+        await rm(tmp, { force: true });
+        release();
+      }
+    })().finally(() => this.excerptsInFlight.delete(out));
+    this.excerptsInFlight.set(out, job);
+    return job;
+  }
+
   private readonly excerptsInFlight = new Map<string, Promise<string>>();
   private readonly excerptSlots = new Semaphore(EXCERPT_CONCURRENCY, EXCERPT_QUEUE);
 

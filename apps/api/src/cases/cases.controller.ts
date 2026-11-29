@@ -173,6 +173,34 @@ export class CasesController {
       .send(createReadStream(file));
   }
 
+  /** The whole recording as AAC, with byte ranges so the player can seek. */
+  @Get(':slug/audio')
+  async audio(
+    @Param('slug', SlugPipe) slug: string,
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ): Promise<FastifyReply> {
+    const file = await this.cases.listenable(slug);
+    const { size } = await stat(file);
+    reply
+      .type('audio/mp4')
+      .header('accept-ranges', 'bytes')
+      .header('cache-control', 'public, max-age=86400')
+      .header('x-content-type-options', 'nosniff');
+    const range = parseRange(req.headers.range, size);
+    if (range === 'invalid') {
+      return reply.status(416).header('content-range', `bytes */${size}`).send();
+    }
+    if (range) {
+      return reply
+        .status(206)
+        .header('content-range', `bytes ${range.start}-${range.end}/${size}`)
+        .header('content-length', String(range.end - range.start + 1))
+        .send(createReadStream(file, range));
+    }
+    return reply.header('content-length', String(size)).send(createReadStream(file));
+  }
+
   @Get(':slug/analysis.json')
   analysis(@Param('slug', SlugPipe) slug: string, @Res() reply: FastifyReply): FastifyReply {
     if (!this.repo.find(slug)) throw notFound('Case');
@@ -197,4 +225,27 @@ export class CasesController {
   async remove(@Param('slug', SlugPipe) slug: string): Promise<void> {
     await this.cases.remove(slug);
   }
+}
+
+/** One "bytes=a-b", "bytes=a-" or "bytes=-n" range; anything else is served whole. */
+export function parseRange(
+  header: string | undefined,
+  size: number,
+): { start: number; end: number } | 'invalid' | null {
+  if (!header) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    const n = Number(m[2]);
+    if (n === 0) return 'invalid';
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return 'invalid';
+  return { start, end };
 }

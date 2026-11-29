@@ -295,6 +295,25 @@ describe('upload cases', () => {
     expect((await req({ url: `/api/cases/${slug}/excerpt?from=50&to=55` })).statusCode).toBe(400);
   });
 
+  it('serves the whole recording as seekable AAC', async () => {
+    const res = await req({ url: `/api/cases/${slug}/audio` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('audio/mp4');
+    expect(res.headers['accept-ranges']).toBe('bytes');
+    expect(res.rawPayload.subarray(4, 8).toString()).toBe('ftyp');
+    const size = res.rawPayload.length;
+    const part = await req({ url: `/api/cases/${slug}/audio`, headers: { range: 'bytes=0-99' } });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers['content-range']).toBe(`bytes 0-99/${size}`);
+    expect(part.rawPayload.length).toBe(100);
+    const past = await req({
+      url: `/api/cases/${slug}/audio`,
+      headers: { range: `bytes=${size}-` },
+    });
+    expect(past.statusCode).toBe(416);
+    expect((await req({ url: '/api/cases/AAAAAAAAAAAAAAAAAAAAAA/audio' })).statusCode).toBe(404);
+  });
+
   it('rejects non-media, missing files, bad fields and oversize uploads', async () => {
     const txt = await upload(
       {},
