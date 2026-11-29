@@ -81,7 +81,7 @@ describe('parseBoxClaim', () => {
 
 describe('noteName', () => {
   it('names the answer after the recording and stays within 255 characters', async () => {
-    const { noteName } = await import('../src/intake/box-intake.service');
+    const { noteName } = await import('../src/intake/box-intake.service.js');
     expect(noteName('interview.flac')).toBe('interview.flac - Ear Witness.txt');
     expect(noteName('x'.repeat(300)).length).toBe(255);
   });
