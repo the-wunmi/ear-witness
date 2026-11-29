@@ -18,14 +18,16 @@ from .edits import EditsResult
 from .matcher import Match
 from .tracker import FRAME_SNR_DB, Track
 
-BG = "#0d1110"
-PANEL = "#121816"
-INK = "#d8e0dc"
-MUTED = "#7f8c86"
-GRIDLINE = "#24302b"
-TRACE = "#ffb000"
-REF = "#4fd1c5"
-SPLICE = "#ff5a4f"
+# Paper palette shared with the web report: one blue ink for the measured signal, vermilion for cuts.
+BG = "#F4F1EA"
+PANEL = "#F4F1EA"
+INK = "#1A1A18"
+MUTED = "#4A4740"
+GRIDLINE = "#DDD7CA"
+TRACE = "#1F3F73"
+REF = "#7A7466"
+SPLICE = "#A8321F"
+CMAP = "cividis"
 DPI = 100
 SIZE = (12.0, 5.0)
 
@@ -45,7 +47,7 @@ STYLE = {
     "ytick.labelsize": 8,
     "grid.color": GRIDLINE,
     "grid.linewidth": 0.6,
-    "font.family": "DejaVu Sans Mono",
+    "font.family": "DejaVu Sans",
     "legend.frameon": False,
     "legend.fontsize": 8,
     "legend.labelcolor": INK,
@@ -96,7 +98,7 @@ def spectrogram_png(
                 db,
                 aspect="auto",
                 origin="lower",
-                cmap="magma",
+                cmap=CMAP,
                 vmin=lo,
                 vmax=hi,
                 interpolation="nearest",
@@ -124,7 +126,7 @@ def spectrogram_png(
                 db,
                 aspect="auto",
                 origin="lower",
-                cmap="magma",
+                cmap=CMAP,
                 vmin=lo,
                 vmax=hi,
                 interpolation="nearest",
@@ -237,8 +239,10 @@ def match_overlay_png(path: Path, match: Match) -> tuple[int, int] | None:
         fig.subplots_adjust(left=0.08, right=0.98, top=0.88, bottom=0.14)
         ax.plot(rel, ref, color=REF, lw=1.2, label=f"reference: {best.source} ({best.area})")
         ax.plot(rel, enf, color=TRACE, lw=1.3, label="recording ENF")
+        # Titles give the recording's start, the same instant the web report prints.
+        start = best.start_utc - timedelta(seconds=best.align_sec)
         ax.set_title(
-            f"Best match #{best.rank}: {best.start_utc:%Y-%m-%d %H:%M:%S} UTC  "
+            f"Best whole-recording alignment #{best.rank}: recording starts {start:%Y-%m-%d %H:%M:%S} UTC  "
             f"r={best.correlation:.3f}  z={best.z:.1f}  ({match.status})"
         )
         ticks = _utc_ticks(best.start_utc, float(rel[-1]))

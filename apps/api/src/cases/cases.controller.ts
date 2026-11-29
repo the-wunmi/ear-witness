@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import {
   Body,
   Controller,
@@ -17,6 +18,7 @@ import {
   type CaseDetail,
   CaseSlug,
   CreateCaseFromUrlRequest,
+  ExcerptQuery,
   type ListCasesResponse,
   ListCasesQuery,
   TERMINAL_CASE_STATUSES,
@@ -148,6 +150,22 @@ export class CasesController {
       .type(art.mime)
       .header('content-length', String(art.sizeBytes))
       .send(createReadStream(this.repo.artifactPath(art.path)));
+  }
+
+  @Get(':slug/excerpt')
+  async excerpt(
+    @Param('slug', SlugPipe) slug: string,
+    @Query(new ZodPipe(ExcerptQuery)) q: ExcerptQuery,
+    @Res() reply: FastifyReply,
+  ): Promise<FastifyReply> {
+    const file = await this.cases.excerpt(slug, q);
+    const { size } = await stat(file);
+    return reply
+      .type('audio/wav')
+      .header('content-length', String(size))
+      .header('cache-control', 'public, max-age=86400')
+      .header('x-content-type-options', 'nosniff')
+      .send(createReadStream(file));
   }
 
   @Get(':slug/analysis.json')

@@ -234,6 +234,8 @@ describe('api contract', () => {
       gridHz: 50,
       enfDetected: true,
       headline: verdict.headline,
+      claim: { place: 'UA', unedited: false, time: null },
+      brief: null,
       createdAt: '2026-11-28T10:00:00.000Z',
       updatedAt: '2026-11-28T10:01:00.000Z',
       gridRequested: 'auto',

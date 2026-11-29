@@ -133,6 +133,14 @@ export const Segment = z.object({
 });
 export type Segment = z.infer<typeof Segment>;
 
+/** The largest phase step anywhere in the trace, reported so a clean result shows its margin. */
+export const LargestPhaseStep = z.object({
+  timeSec: z.number().min(0),
+  phaseJumpRad: z.number().min(0),
+  zScore: z.number(),
+});
+export type LargestPhaseStep = z.infer<typeof LargestPhaseStep>;
+
 export const EditsStatus = z.enum(['no_edits_found', 'suspected_edits', 'not_assessed']);
 export type EditsStatus = z.infer<typeof EditsStatus>;
 
@@ -141,6 +149,8 @@ export const Edits = z.object({
   discontinuities: z.array(Discontinuity),
   /** Continuous stretches between discontinuities. Empty when not assessed. */
   segments: z.array(Segment),
+  /** null when not assessed; absent in analyses from engines before it was added. */
+  largestPhaseStep: LargestPhaseStep.nullable().optional(),
 });
 export type Edits = z.infer<typeof Edits>;
 
@@ -181,6 +191,8 @@ export const MatchCandidate = z.object({
   /** Standard score of the correlation against all other searched offsets. */
   zScore: z.number(),
   confidence: Probability,
+  /** Recording time (s) that startUtc describes: the first frame centre of the matched stretch. */
+  alignSec: z.number().min(0).optional(),
 });
 export type MatchCandidate = z.infer<typeof MatchCandidate>;
 
@@ -191,6 +203,8 @@ export const SearchedReference = z.object({
   endUtc: IsoDateTime,
   /** Number of offsets evaluated. */
   offsets: z.int().min(0),
+  /** Reference sample period; the resolution of any time found in this source. */
+  periodSec: z.number().positive().optional(),
 });
 export type SearchedReference = z.infer<typeof SearchedReference>;
 
@@ -267,6 +281,42 @@ export const AnalyzeInput = z.object({
 });
 export type AnalyzeInput = z.infer<typeof AnalyzeInput>;
 
+/**
+ * The hum band around the dominant harmonic as an image: rows run from centreHz - halfWidthHz to
+ * centreHz + halfWidthHz (at the fundamental), columns are frames from t0Sec every stepSec.
+ * data is base64 of rows*cols uint8 values, row-major from the lowest row; each column is scaled
+ * to its own peak and clipped rangeDb below it.
+ */
+export const HumBand = z.object({
+  harmonic: z.int().min(1),
+  centerHz: GridHz,
+  halfWidthHz: z.number().positive(),
+  rows: z.int().positive(),
+  cols: z.int().positive(),
+  t0Sec: z.number().min(0),
+  stepSec: z.number().positive(),
+  rangeDb: z.number().positive(),
+  data: z.string(),
+});
+export type HumBand = z.infer<typeof HumBand>;
+
+/** The decision constants the engine applied, published with each analysis. */
+export const EngineThresholds = z.object({
+  gridMinCombinedSnrDb: z.number(),
+  gridMinMarginDb: z.number(),
+  frameSnrDb: z.number(),
+  phaseZ: z.number(),
+  phaseMinRad: z.number(),
+  freqZ: z.number(),
+  freqMinStepHz: z.number(),
+  editMinConfidence: z.number(),
+  matchZ: z.number(),
+  matchCorrelation: z.number(),
+  matchMinOverlapSec: z.number(),
+  segmentMinSec: z.number(),
+});
+export type EngineThresholds = z.infer<typeof EngineThresholds>;
+
 /** stdout of `enf analyze`; also written to <out>/analysis.json. */
 export const AnalyzeResult = z.object({
   schemaVersion: SchemaVersion,
@@ -280,6 +330,9 @@ export const AnalyzeResult = z.object({
   edits: Edits,
   /** status not_applicable / reason not_requested when --refs was not given. */
   match: MatchResult,
+  /** null when no hum was traced; absent in analyses from engines before it was added. */
+  humBand: HumBand.nullable().optional(),
+  thresholds: EngineThresholds.optional(),
   artifacts: z.array(EngineArtifact),
   timingMs: z.number().min(0),
 });

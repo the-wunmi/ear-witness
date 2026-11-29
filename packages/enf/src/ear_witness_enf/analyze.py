@@ -1,5 +1,6 @@
 """Orchestration: signal -> grid -> ENF trace -> quality -> edits, and the JSON contract builders."""
 
+import base64
 import json
 import logging
 import time
@@ -9,14 +10,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import SCHEMA_VERSION, __version__, render
+from . import SCHEMA_VERSION, __version__, edits, matcher, render
 from .audio import load_wav
 from .edits import EditsResult, detect_edits
 from .errors import BadInputError
-from .grid import MIN_COMBINED_SNR_DB, GridDecision, detect_grid
+from .grid import MIN_COMBINED_SNR_DB, MIN_MARGIN_DB, GridDecision, detect_grid
 from .matcher import Candidate, Match, match_segments, match_trace, not_applicable
 from .refs import discover
-from .tracker import Track, track_enf
+from .tracker import FRAME_SNR_DB, Track, track_enf
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,66 @@ CONSTANT_TONE_STD_HZ = 0.0005
 SILENCE_RMS = 1e-6
 MODEL_FLOOR_HZ = 0.001
 CLIPPED_LIMIT = 0.25
+# Hum-band image: +-0.2 Hz around nominal (at the fundamental), each column scaled to its own peak
+# and clipped 16 dB below it, so the ridge reads the same in quiet and loud passages.
+BAND_HALF_WIDTH_HZ = 0.2
+BAND_ROWS = 40
+BAND_RANGE_DB = 16.0
+BAND_MAX_COLS = 1800
+
+
+def thresholds_json() -> dict:
+    """The decision constants this engine applies, published with every analysis."""
+    return {
+        "gridMinCombinedSnrDb": MIN_COMBINED_SNR_DB,
+        "gridMinMarginDb": MIN_MARGIN_DB,
+        "frameSnrDb": FRAME_SNR_DB,
+        "phaseZ": edits.PHASE_Z,
+        "phaseMinRad": edits.PHASE_MIN_RAD,
+        "freqZ": edits.FREQ_Z,
+        "freqMinStepHz": edits.FREQ_MIN_STEP_HZ,
+        "editMinConfidence": edits.MIN_REPORT_CONFIDENCE,
+        "matchZ": matcher.MATCH_Z,
+        "matchCorrelation": matcher.MATCH_CORR,
+        "matchMinOverlapSec": matcher.MIN_OVERLAP_SEC,
+        "segmentMinSec": matcher.MIN_SEGMENT_SEC,
+    }
+
+
+def hum_band_json(a: "Analysis") -> dict | None:
+    t = a.track
+    if t is None or not a.detected or len(t.times_sec) == 0:
+        return None
+    k = t.dominant_harmonic
+    band = next(b for b in t.bands if b.harmonic == k)
+    # Rows are equal slices of the band at the fundamental scale (harmonic bins divided by k).
+    edges = np.linspace(-BAND_HALF_WIDTH_HZ, BAND_HALF_WIDTH_HZ, BAND_ROWS + 1)
+    rel = band.freqs_hz / k - t.nominal_hz
+    which = np.digitize(rel, edges) - 1
+    rows = np.zeros((BAND_ROWS, band.power.shape[0]))
+    for r in range(BAND_ROWS):
+        sel = which == r
+        if sel.any():
+            rows[r] = band.power[:, sel].mean(axis=1)
+    stride = int(np.ceil(rows.shape[1] / BAND_MAX_COLS))
+    if stride > 1:
+        n = rows.shape[1] // stride * stride
+        rows = rows[:, :n].reshape(BAND_ROWS, -1, stride).mean(axis=2)
+    db = 10.0 * np.log10(np.maximum(rows, 1e-300))
+    db -= db.max(axis=0, keepdims=True)
+    level = np.clip(1.0 + db / BAND_RANGE_DB, 0.0, 1.0)
+    data = np.round(level * 255).astype(np.uint8)
+    return {
+        "harmonic": k,
+        "centerHz": t.nominal_hz,
+        "halfWidthHz": BAND_HALF_WIDTH_HZ,
+        "rows": BAND_ROWS,
+        "cols": int(data.shape[1]),
+        "t0Sec": _round(float(t.times_sec[0]) + (stride - 1) * t.hop_sec / 2.0, 4),
+        "stepSec": _round(t.hop_sec * stride, 6),
+        "rangeDb": BAND_RANGE_DB,
+        "data": base64.b64encode(data.tobytes()).decode("ascii"),
+    }
 
 
 @dataclass
@@ -244,9 +305,17 @@ def _quality_json(a: Analysis) -> dict:
 
 def _edits_json(a: Analysis) -> dict:
     if not a.detected or a.edits is None:
-        return {"status": "not_assessed", "discontinuities": [], "segments": []}
+        return {"status": "not_assessed", "discontinuities": [], "segments": [], "largestPhaseStep": None}
+    largest = a.edits.largest_phase_step
     return {
         "status": a.edits.status,
+        "largestPhaseStep": None
+        if largest is None
+        else {
+            "timeSec": _round(largest.time_sec, 2),
+            "phaseJumpRad": _round(largest.phase_rad, 4),
+            "zScore": _round(largest.z, 2),
+        },
         "discontinuities": [
             {
                 "timeSec": _round(e.time_sec, 2),
@@ -281,6 +350,7 @@ def _candidate_json(c: Candidate) -> dict:
         "rmseHz": _round(c.rmse_hz, 6),
         "zScore": _round(c.z, 3),
         "confidence": _round(c.confidence, 4),
+        "alignSec": _round(c.align_sec, 4),
     }
 
 
@@ -296,6 +366,7 @@ def match_json(m: Match) -> dict:
                 "startUtc": iso(s.start_utc),
                 "endUtc": iso(s.end_utc),
                 "offsets": s.offsets,
+                "periodSec": s.period_sec,
             }
             for s in m.searched
         ],
@@ -444,6 +515,8 @@ def run_analyze(
         "quality": _quality_json(a),
         "edits": _edits_json(a),
         "match": match_json(match),
+        "humBand": hum_band_json(a),
+        "thresholds": thresholds_json(),
         "artifacts": artifacts,
         "timingMs": _round((time.perf_counter() - started) * 1000.0, 1),
     }

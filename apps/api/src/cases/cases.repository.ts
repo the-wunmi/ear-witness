@@ -3,6 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   type AnalyzeResult,
   AnalyzeResult as AnalyzeResultSchema,
+  briefOf,
+  type Claim,
   type ArtifactKind,
   type CaseDetail,
   type CaseStatus,
@@ -14,7 +16,7 @@ import {
   type TimeRange,
   Verdict,
 } from '@ear-witness/contracts';
-import { and, asc, desc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { CaseEvents } from '../core/case-events';
 import { DATABASE, type DatabaseHandle } from '../db/database';
@@ -38,6 +40,8 @@ export interface NewCase {
   title: string;
   gridRequested: GridRequest;
   timeHint: TimeRange | null;
+  claimPlace: string | null;
+  claimUnedited: boolean;
   notify: boolean;
 }
 
@@ -73,6 +77,8 @@ export class CasesRepository {
           gridRequested: c.gridRequested,
           timeHintFrom: c.timeHint?.from ?? null,
           timeHintTo: c.timeHint?.to ?? null,
+          claimPlace: c.claimPlace,
+          claimUnedited: c.claimUnedited,
           notify: c.notify,
           createdAt: now,
           updatedAt: now,
@@ -302,9 +308,10 @@ export class CasesRepository {
       .orderBy(asc(artifacts.createdAt))
       .all();
     const verdict = row.verdictJson ? Verdict.safeParse(JSON.parse(row.verdictJson)) : null;
+    const analysis = this.findAnalysis(slug);
 
     return {
-      ...toSummary(row),
+      ...toSummary(row, analysis),
       gridRequested: row.gridRequested,
       timeHint:
         row.timeHintFrom && row.timeHintTo ? { from: row.timeHintFrom, to: row.timeHintTo } : null,
@@ -330,7 +337,7 @@ export class CasesRepository {
               fetchedVia: m.fetchedVia,
             }
           : null,
-      analysis: this.findAnalysis(slug),
+      analysis,
       verdict: verdict?.success ? verdict.data : null,
       artifacts: arts.map((a) => ({
         id: a.id,
@@ -369,8 +376,23 @@ export class CasesRepository {
       .limit(limit + 1)
       .all();
     const page = rows.slice(0, limit);
+    const analysed = page.length
+      ? this.db
+          .select({ caseId: analyses.caseId, json: analyses.resultJson })
+          .from(analyses)
+          .where(
+            inArray(
+              analyses.caseId,
+              page.map((r) => r.id),
+            ),
+          )
+          .all()
+      : [];
+    const byCase = new Map(
+      analysed.map((a) => [a.caseId, AnalyzeResultSchema.parse(JSON.parse(a.json))]),
+    );
     return {
-      items: page.map(toSummary),
+      items: page.map((r) => toSummary(r, byCase.get(r.id) ?? null)),
       next: rows.length > limit ? page[page.length - 1]! : null,
     };
   }
@@ -381,7 +403,14 @@ export class CasesRepository {
   }
 }
 
-function toSummary(row: CaseRow): CaseSummary {
+function claimOf(row: CaseRow): Claim | null {
+  const time =
+    row.timeHintFrom && row.timeHintTo ? { from: row.timeHintFrom, to: row.timeHintTo } : null;
+  if (!row.claimPlace && !row.claimUnedited && !time) return null;
+  return { place: row.claimPlace, unedited: row.claimUnedited, time };
+}
+
+function toSummary(row: CaseRow, analysis: AnalyzeResult | null): CaseSummary {
   return {
     slug: row.id,
     title: row.title,
@@ -391,6 +420,8 @@ function toSummary(row: CaseRow): CaseSummary {
     gridHz: row.gridHz === 50 || row.gridHz === 60 ? row.gridHz : null,
     enfDetected: row.enfDetected,
     headline: row.headline,
+    claim: claimOf(row),
+    brief: analysis ? briefOf(analysis) : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

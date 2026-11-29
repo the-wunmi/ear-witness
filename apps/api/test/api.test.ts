@@ -100,6 +100,14 @@ describe('service endpoints', () => {
     expect(body).toEqual({ sources: [], nextSyncAt: null });
   });
 
+  it('GET /api/references/:source/series answers 404 for unknown archives', async () => {
+    const q = 'from=2026-10-15T13:00:00Z&to=2026-10-15T13:10:00Z';
+    expect((await req({ url: `/api/references/gb_neso/series?${q}` })).statusCode).toBe(404);
+    expect((await req({ url: `/api/references/..%2Fx/series?${q}` })).statusCode).toBe(404);
+    const long = 'from=2026-10-15T10:00:00Z&to=2026-10-15T14:00:00Z';
+    expect((await req({ url: `/api/references/gb_neso/series?${long}` })).statusCode).toBe(400);
+  });
+
   it('unknown API routes give an ApiError 404', async () => {
     const res = await req({ url: '/api/nope' });
     expect(res.statusCode).toBe(404);
@@ -235,6 +243,41 @@ describe('upload cases', () => {
     expect(second.items.map((c) => c.slug)).toContain(slug);
     expect((await req({ url: '/api/cases?cursor=%%%' })).statusCode).toBe(400);
     expect((await req({ url: '/api/cases?limit=1000' })).statusCode).toBe(400);
+  });
+
+  it('keeps the claim as entered and lists it with the findings', async () => {
+    const res = await upload(
+      { title: 'Said to be Kyiv', claimPlace: 'UA', claimUnedited: 'true' },
+      { name: 'kyiv.wav', mime: 'audio/wav', data: wav },
+    );
+    expect(res.statusCode).toBe(201);
+    const created = CaseDetail.parse(res.json());
+    expect(created.claim).toEqual({ place: 'UA', unedited: true, time: null });
+    await drain();
+    const list = ListCasesResponse.parse((await req({ url: '/api/cases?limit=1' })).json());
+    expect(list.items[0]).toMatchObject({
+      slug: created.slug,
+      claim: { place: 'UA', unedited: true },
+      brief: { matchStatus: 'no_reference' },
+    });
+    const bad = await upload(
+      { claimPlace: 'Kyiv' },
+      { name: 'kyiv.wav', mime: 'audio/wav', data: wav },
+    );
+    expect(bad.statusCode).toBe(400);
+    const plain = CaseDetail.parse(
+      (await upload({}, { name: 'plain.wav', mime: 'audio/wav', data: wav })).json(),
+    );
+    expect(plain.claim).toBeNull();
+  });
+
+  it('cuts a short WAV excerpt of the stored recording', async () => {
+    const res = await req({ url: `/api/cases/${slug}/excerpt?from=5&to=8` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('audio/wav');
+    expect(res.rawPayload.subarray(0, 4).toString()).toBe('RIFF');
+    expect((await req({ url: `/api/cases/${slug}/excerpt?from=0&to=60` })).statusCode).toBe(400);
+    expect((await req({ url: `/api/cases/${slug}/excerpt?from=50&to=55` })).statusCode).toBe(400);
   });
 
   it('rejects non-media, missing files, bad fields and oversize uploads', async () => {

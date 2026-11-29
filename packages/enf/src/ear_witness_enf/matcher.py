@@ -34,6 +34,8 @@ class Candidate:
     z: float
     confidence: float
     overlap: int
+    # Recording time (s) that start_utc describes: the first frame centre of the matched stretch.
+    align_sec: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class Searched:
     start_utc: datetime
     end_utc: datetime
     offsets: int
+    period_sec: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -296,7 +299,7 @@ def match_trace(
                     }
                 )
             start = stop + timedelta(seconds=period)
-        searched.append(Searched(src.source, src.area, lo, hi + clip_span, total_offsets))
+        searched.append(Searched(src.source, src.area, lo, hi + clip_span, total_offsets, period))
 
     if not searched:
         return Match("no_reference", "no_reference_in_range", nominal_hz, [], [], None)
@@ -339,6 +342,7 @@ def match_trace(
                 float(z),
                 float(np.clip(conf, 0.0, 1.0)),
                 p["overlap"],
+                float(p["t0"]),
             )
         )
 

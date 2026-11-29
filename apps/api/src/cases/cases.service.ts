@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -9,6 +9,7 @@ import {
   type CaseDetail,
   type CreateCaseFromUrlRequest,
   CreateCaseUploadFields,
+  type ExcerptQuery,
   type ListCasesQuery,
   type ListCasesResponse,
 } from '@ear-witness/contracts';
@@ -17,6 +18,7 @@ import { AppError, notFound } from '../common/errors';
 import { hasMediaExtension, isMediaMime, sanitizeFilename } from '../common/files';
 import { newCaseSlug, randomBase62 } from '../common/ids';
 import { parseOrThrow } from '../common/zod';
+import { FfmpegService } from '../media/ffmpeg.service';
 import { assertFetchableUrl, assertPublicHost } from '../media/url-guard';
 import { PipelineService } from '../pipeline/pipeline.service';
 import { CasesRepository } from './cases.repository';
@@ -36,7 +38,32 @@ export class CasesService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly repo: CasesRepository,
     private readonly pipeline: PipelineService,
+    private readonly ffmpeg: FfmpegService,
   ) {}
+
+  /** Path of a WAV excerpt of the stored recording, cut once and kept beside the case. */
+  async excerpt(slug: string, q: ExcerptQuery): Promise<string> {
+    if (!this.repo.find(slug)) throw notFound('Case');
+    const m = this.repo.findMedia(slug);
+    if (!m || m.durationSec === null)
+      throw new AppError('not_found', 'This case has no stored recording', 404);
+    const from = Math.round(q.from * 10) / 10;
+    const to = Math.min(Math.round(q.to * 10) / 10, m.durationSec);
+    if (to <= from) throw new AppError('validation_failed', 'That stretch is past the end', 400);
+    const dir = path.join(this.repo.caseDir(slug), 'excerpts');
+    const out = path.join(dir, `${from.toFixed(1)}-${to.toFixed(1)}.wav`);
+    const cached = await stat(out).catch(() => null);
+    if (cached?.isFile()) return out;
+    await mkdir(dir, { recursive: true });
+    const tmp = `${out}.${randomBase62(8)}.tmp.wav`;
+    try {
+      await this.ffmpeg.excerpt(this.repo.artifactPath(m.storedPath), tmp, from, to - from);
+      await rename(tmp, out);
+    } finally {
+      await rm(tmp, { force: true });
+    }
+    return out;
+  }
 
   async createFromUrl(req: CreateCaseFromUrlRequest): Promise<CaseDetail> {
     const url = assertFetchableUrl(req.url);
@@ -49,6 +76,8 @@ export class CasesService {
       title: req.title ?? titleFromUrl(url),
       gridRequested: req.grid,
       timeHint: req.timeHint ?? null,
+      claimPlace: req.claimPlace ?? null,
+      claimUnedited: req.claimUnedited,
       notify: req.notify,
     });
     this.pipeline.enqueue(slug);
@@ -124,6 +153,8 @@ export class CasesService {
         gridRequested: f.grid,
         timeHint:
           f.timeHintFrom && f.timeHintTo ? { from: f.timeHintFrom, to: f.timeHintTo } : null,
+        claimPlace: f.claimPlace ?? null,
+        claimUnedited: f.claimUnedited,
         notify: f.notify,
       });
       this.repo.upsertMedia(slug, {

@@ -18,6 +18,8 @@ export const cases = sqliteTable(
     timeHintFrom: text('time_hint_from'),
     timeHintTo: text('time_hint_to'),
     notify: integer('notify', { mode: 'boolean' }).notNull().default(false),
+    claimPlace: text('claim_place'),
+    claimUnedited: integer('claim_unedited', { mode: 'boolean' }).notNull().default(false),
     gridHz: integer('grid_hz'),
     enfDetected: integer('enf_detected', { mode: 'boolean' }),
     headline: text('headline'),

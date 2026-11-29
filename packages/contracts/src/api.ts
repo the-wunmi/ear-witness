@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { GridHz, GridRequest, IsoDateTime, Sha256Hex, TimeRange } from './common.js';
+import { CaseBrief, Claim, ClaimPlaceCode } from './claims.js';
+import { GridHz, GridRequest, IsoDate, IsoDateTime, Sha256Hex, TimeRange } from './common.js';
 import { AnalyzeResult } from './engine.js';
 import { Verdict } from './verdict.js';
 
@@ -99,6 +100,10 @@ export const CaseSummary = z.object({
   /** null until analysed. */
   enfDetected: z.boolean().nullable(),
   headline: z.string().nullable(),
+  /** What the person who opened the case claimed; null when nothing was entered. */
+  claim: Claim.nullable(),
+  /** Condensed findings for lists and claim checks; null until analysed. */
+  brief: CaseBrief.nullable(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -125,6 +130,10 @@ export const CreateCaseFromUrlRequest = z.object({
   title: OptionalTitle,
   grid: GridRequest.default('auto'),
   timeHint: TimeRange.optional(),
+  /** Claimed place, a code from CLAIM_PLACES. */
+  claimPlace: ClaimPlaceCode.optional(),
+  /** The recording was presented as unedited. */
+  claimUnedited: z.boolean().default(false),
   /** Send a Pushover notification on completion (ignored when Pushover is not configured). */
   notify: z.boolean().default(false),
 });
@@ -137,6 +146,11 @@ export const CreateCaseUploadFields = z
     grid: GridRequest.default('auto'),
     timeHintFrom: IsoDateTime.optional(),
     timeHintTo: IsoDateTime.optional(),
+    claimPlace: ClaimPlaceCode.optional(),
+    claimUnedited: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     notify: z
       .enum(['true', 'false'])
       .default('false')
@@ -192,6 +206,46 @@ export const ReferencesResponse = z.object({
   nextSyncAt: IsoDateTime.nullable(),
 });
 export type ReferencesResponse = z.infer<typeof ReferencesResponse>;
+
+/** GET /api/cases/:slug/excerpt: a stretch of the stored recording, at most 30 s. */
+export const ExcerptQuery = z
+  .object({
+    from: z.coerce.number().min(0),
+    to: z.coerce.number().positive(),
+  })
+  .refine((q) => q.from < q.to && q.to - q.from <= 30, {
+    message: 'Ask for at most 30 seconds, with "from" before "to"',
+    path: ['to'],
+  });
+export type ExcerptQuery = z.infer<typeof ExcerptQuery>;
+
+export const ReferenceSeriesQuery = z
+  .object({ from: IsoDateTime, to: IsoDateTime })
+  .refine((q) => Date.parse(q.from) < Date.parse(q.to), {
+    message: '"from" must be earlier than "to"',
+    path: ['to'],
+  })
+  .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= 3 * 3600_000, {
+    message: 'At most 3 hours per request',
+    path: ['to'],
+  });
+export type ReferenceSeriesQuery = z.infer<typeof ReferenceSeriesQuery>;
+
+/** GET /api/references/:source/series: a stretch of one archive, as stored. */
+export const ReferenceSeries = z.object({
+  source: z.string(),
+  area: z.string(),
+  title: z.string(),
+  url: z.string(),
+  license: z.string(),
+  periodSec: z.number().positive(),
+  /** Instant of the first value; values[i] describes [startUtc + i*period, + period). */
+  startUtc: IsoDateTime,
+  values: z.array(z.number().nullable()),
+  /** Day files the values were read from, with their checksums. */
+  days: z.array(z.object({ date: IsoDate, sha256: Sha256Hex })),
+});
+export type ReferenceSeries = z.infer<typeof ReferenceSeries>;
 
 export const HealthResponse = z.object({
   status: z.enum(['ok', 'degraded']),

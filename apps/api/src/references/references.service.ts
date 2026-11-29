@@ -6,10 +6,19 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from '@nestjs/common';
-import type { RefSourceSummary, ReferencesResponse } from '@ear-witness/contracts';
+import { open, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  RefSourceId,
+  RefSourceIndex,
+  type RefSourceSummary,
+  type ReferenceSeries,
+  type ReferenceSeriesQuery,
+  type ReferencesResponse,
+} from '@ear-witness/contracts';
 import { asc, eq, sql } from 'drizzle-orm';
 import { APP_CONFIG, type AppConfig } from '../config/config';
-import { errorMessage } from '../common/errors';
+import { AppError, errorMessage, notFound } from '../common/errors';
 import { nowIso } from '../common/time';
 import { SpriteTasksService } from '../core/sprite-tasks.service';
 import { DATABASE, type DatabaseHandle } from '../db/database';
@@ -96,6 +105,64 @@ export class ReferencesService
         lastError: r.lastError,
       })),
       nextSyncAt: this.nextSyncAtMs === null ? null : new Date(this.nextSyncAtMs).toISOString(),
+    };
+  }
+
+  /** Reads [from, to) of one archive straight from its day files; NaN samples become null. */
+  async series(source: string, q: ReferenceSeriesQuery): Promise<ReferenceSeries> {
+    if (!RefSourceId.safeParse(source).success) throw notFound('Reference source');
+    const dir = path.join(this.config.refsDir, source);
+    let index: RefSourceIndex;
+    try {
+      index = RefSourceIndex.parse(
+        JSON.parse(await readFile(path.join(dir, 'index.json'), 'utf8')),
+      );
+    } catch {
+      throw notFound('Reference source');
+    }
+    const period = index.periodSec;
+    const perDay = Math.round(86_400 / period);
+    const startMs = Math.floor(Date.parse(q.from) / (period * 1000)) * period * 1000;
+    const n = Math.ceil((Date.parse(q.to) - startMs) / (period * 1000));
+    const values: (number | null)[] = new Array<number | null>(n).fill(null);
+    const days: ReferenceSeries['days'] = [];
+    const byDate = new Map(index.days.map((d) => [d.date, d]));
+    let i = 0;
+    while (i < n) {
+      const t = startMs + i * period * 1000;
+      const date = new Date(t).toISOString().slice(0, 10);
+      const dayStart = Date.parse(`${date}T00:00:00Z`);
+      const first = Math.round((t - dayStart) / (period * 1000));
+      const count = Math.min(n - i, perDay - first);
+      const day = byDate.get(date);
+      if (day) {
+        const fh = await open(path.join(dir, day.file), 'r');
+        try {
+          const buf = Buffer.alloc(count * 4);
+          const { bytesRead } = await fh.read(buf, 0, buf.length, first * 4);
+          for (let j = 0; j < Math.floor(bytesRead / 4); j++) {
+            const v = buf.readFloatLE(j * 4);
+            values[i + j] = Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null;
+          }
+        } finally {
+          await fh.close();
+        }
+        days.push({ date, sha256: day.sha256 });
+      }
+      i += count;
+    }
+    if (days.length === 0)
+      throw new AppError('not_found', 'This archive holds nothing for that stretch', 404);
+    return {
+      source: index.source,
+      area: index.area,
+      title: index.title,
+      url: index.url,
+      license: index.license,
+      periodSec: period,
+      startUtc: new Date(startMs).toISOString(),
+      values,
+      days,
     };
   }
 

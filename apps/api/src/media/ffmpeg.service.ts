@@ -145,6 +145,47 @@ export class FfmpegService {
     return { durationSec: truncated ? max : probedDurationSec, truncated };
   }
 
+  /** Cuts [fromSec, fromSec + durSec) of the stored recording to a mono WAV for listening. */
+  async excerpt(input: string, output: string, fromSec: number, durSec: number): Promise<void> {
+    const res = await runProcess(
+      this.config.ffmpegBin,
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        ...INPUT_GUARD,
+        '-ss',
+        fromSec.toFixed(1),
+        '-t',
+        durSec.toFixed(1),
+        '-i',
+        input,
+        '-map',
+        '0:a:0',
+        '-vn',
+        '-ac',
+        '1',
+        '-ar',
+        '22050',
+        '-c:a',
+        'pcm_s16le',
+        '-f',
+        'wav',
+        output,
+      ],
+      { timeoutMs: 60_000 },
+    );
+    if (res.code !== 0 || res.timedOut) {
+      throw new AppError(
+        'excerpt_failed',
+        'The excerpt could not be cut from the stored recording',
+        422,
+      );
+    }
+  }
+
   async available(): Promise<boolean> {
     try {
       const res = await runProcess(this.config.ffmpegBin, ['-version'], { timeoutMs: 10_000 });

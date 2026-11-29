@@ -38,10 +38,20 @@ class Event:
 
 
 @dataclass
+class Screen:
+    """The largest phase step anywhere in the trace, reported so a clean result shows its margin."""
+
+    time_sec: float
+    phase_rad: float
+    z: float
+
+
+@dataclass
 class EditsResult:
     status: str
     events: list[Event]
     segments: list[tuple[float, float, float | None]]
+    largest_phase_step: Screen | None = None
 
 
 def _sigmoid(x: float) -> float:
@@ -174,7 +184,7 @@ def _refine(track: Track, x: np.ndarray, rate: int, tc: float) -> tuple[float, f
     return float(tb[centers[j]]), float(theta[j])
 
 
-def phase_jumps(track: Track, x: np.ndarray, rate: int) -> tuple[list[Event], np.ndarray, np.ndarray]:
+def phase_jumps(track: Track, x: np.ndarray, rate: int) -> tuple[list[Event], Screen | None]:
     """Phase continuity of the dominant harmonic.
 
     The signal is demodulated with the phase predicted by the ENF trace itself, so a continuous
@@ -183,12 +193,12 @@ def phase_jumps(track: Track, x: np.ndarray, rate: int) -> tuple[list[Event], np
     """
     valid = track.valid
     if valid.sum() < 10:
-        return [], np.empty(0), np.empty(0)
+        return [], None
     t_valid, f_valid = track.times_sec[valid], track.freq_hz[valid]
     tb, bb = _baseband(x, rate, lambda ts: np.interp(ts, t_valid, f_valid), track.dominant_harmonic)
     w = round(PHASE_WINDOW_SEC * BASEBAND_RATE)
     if len(bb) < 2 * w + 10:
-        return [], np.empty(0), np.empty(0)
+        return [], None
     centers, theta, _, coherent = _theta(bb, w)
     tc = tb[centers]
 
@@ -202,9 +212,11 @@ def phase_jumps(track: Track, x: np.ndarray, rate: int) -> tuple[list[Event], np
     for offset in (-PHASE_WINDOW_SEC, 0.0, PHASE_WINDOW_SEC):
         inside &= np.interp(tc + offset, track.times_sec, reliable.astype(float)) > 0.99
     if inside.sum() < 10:
-        return [], tc, theta
+        return [], None
     zs = np.zeros_like(theta)
     zs[inside], med, scale = _robust_z(theta[inside])
+    top = int(np.argmax(np.where(inside, theta, -1.0)))
+    largest = Screen(float(tc[top]), float(theta[top]), float(zs[top]))
     screen = inside & (zs > PHASE_SCREEN_Z) & (theta > PHASE_SCREEN_RAD)
     events = []
     for i in _local_maxima(theta, screen, round(MERGE_SEC * BASEBAND_RATE)):
@@ -217,7 +229,7 @@ def phase_jumps(track: Track, x: np.ndarray, rate: int) -> tuple[list[Event], np
             continue
         conf = _sigmoid((z - PHASE_Z - 3.0) / 3.0) * _sigmoid((jump - PHASE_MIN_RAD - 0.2) / 0.1)
         events.append(Event(when, "phase_jump", None, jump, None, float(z), conf))
-    return events, tc, theta
+    return events, largest
 
 
 def _long_invalid_runs(valid: np.ndarray, min_len: int) -> np.ndarray:
@@ -314,7 +326,8 @@ def detect_edits(
     track: Track, x: np.ndarray, rate: int, duration: float, frame_error_hz: float
 ) -> EditsResult:
     events = frequency_jumps(track, frame_error_hz)
-    events += phase_jumps(track, x, rate)[0]
+    phase_events, largest = phase_jumps(track, x, rate)
+    events += phase_events
     events = _merge(events, track.frame_sec)
     for g in gaps(track):
         # A dropout right at a detected splice is the splice itself, not a separate finding.
@@ -347,4 +360,4 @@ def detect_edits(
         sel = track.valid & (track.times_sec >= a) & (track.times_sec < b)
         mean = float(np.mean(track.freq_hz[sel])) if sel.any() else None
         segments.append((a, b, mean))
-    return EditsResult("suspected_edits" if kept else "no_edits_found", kept, segments)
+    return EditsResult("suspected_edits" if kept else "no_edits_found", kept, segments, largest)

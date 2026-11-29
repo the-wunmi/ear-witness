@@ -3,8 +3,10 @@ import path from 'node:path';
 import {
   AnalyzeResult,
   CaseDetail,
+  checkClaim,
   HealthResponse,
   ListCasesResponse,
+  ReferenceSeries,
   ReferencesResponse,
   SseEndEvent,
 } from '@ear-witness/contracts';
@@ -107,6 +109,8 @@ describe.skipIf(!ready)('demo case over HTTP (built server, real engine, real re
   it('uploads the spliced demo, streams progress, and produces the right evidence card', async () => {
     const form = new FormData();
     form.append('title', 'Demo: two minutes cut at 7:00');
+    form.append('claimPlace', 'GB');
+    form.append('claimUnedited', 'true');
     form.append('file', new Blob([readFileSync(wav)], { type: 'audio/wav' }), 'demo.wav');
     const createdRes = await fetch(`${base}/api/cases/upload`, { method: 'POST', body: form });
     expect(createdRes.status).toBe(201);
@@ -192,5 +196,38 @@ describe.skipIf(!ready)('demo case over HTTP (built server, real engine, real re
 
     const list = ListCasesResponse.parse(await (await fetch(`${base}/api/cases`)).json());
     expect(list.items.map((c) => c.slug)).toContain(d.slug);
+
+    // Claim: entered at intake, checked part by part against the findings.
+    expect(d.claim).toEqual({ place: 'GB', unedited: true, time: null });
+    expect(d.brief).toMatchObject({ editsStatus: 'suspected_edits', matchStatus: 'matched' });
+    expect(
+      Math.abs(Date.parse(d.brief!.recordingStartUtc!) - at(13 * 3600 + 20 * 60)),
+    ).toBeLessThanOrEqual(1000);
+    expect(Math.abs(d.brief!.missingSec! - 120)).toBeLessThanOrEqual(1);
+    const parts = checkClaim(d.claim, d.gridHz, d.enfDetected, d.brief);
+    expect(parts.map((p) => [p.part, p.verdict])).toEqual([
+      ['place', 'consistent'],
+      ['unedited', 'contradicts'],
+    ]);
+
+    // Listening to the join, and reading the reference around both pieces.
+    const clip = await fetch(`${base}/api/cases/${d.slug}/excerpt?from=415&to=425`);
+    expect(clip.status).toBe(200);
+    expect(clip.headers.get('content-type')).toBe('audio/wav');
+    expect(
+      Buffer.from(await clip.arrayBuffer())
+        .subarray(0, 4)
+        .toString(),
+    ).toBe('RIFF');
+    const series = ReferenceSeries.parse(
+      await (
+        await fetch(
+          `${base}/api/references/gb_neso/series?from=${day}T13:18:00Z&to=${day}T13:36:00Z`,
+        )
+      ).json(),
+    );
+    expect(series.values).toHaveLength(18 * 60);
+    expect(series.values.every((v) => v === null || Math.abs(v - 50) < 0.5)).toBe(true);
+    expect(series.days).toHaveLength(1);
   });
 });

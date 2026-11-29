@@ -1,3 +1,4 @@
+import base64
 import json
 import subprocess
 import sys
@@ -38,6 +39,10 @@ def test_analyze_output_matches_contract(hum_wav, tmp_path, validate):
     assert doc["enf"]["detected"] is True
     assert len(doc["enf"]["timesSec"]) == len(doc["enf"]["freqHz"]) == len(doc["enf"]["snrDb"])
     assert doc["edits"]["status"] == "suspected_edits"
+    band = doc["humBand"]
+    assert band["centerHz"] == 50 and band["cols"] == len(doc["enf"]["timesSec"])
+    assert len(base64.b64decode(band["data"])) == band["rows"] * band["cols"]
+    assert doc["edits"]["largestPhaseStep"]["zScore"] > doc["thresholds"]["phaseZ"]
     assert abs(doc["edits"]["discontinuities"][0]["timeSec"] - 61.3) <= 0.5
     assert doc["match"] == {
         "status": "not_applicable",
@@ -84,6 +89,8 @@ def test_analyze_with_refs_then_match_command(reference_series, refs_dir, tmp_pa
     validate(m, "MatchCommandResult")
     assert m["match"]["status"] == "matched"
     assert m["match"]["candidates"][0]["startUtc"] == doc["match"]["candidates"][0]["startUtc"]
+    assert m["match"]["candidates"][0]["alignSec"] == doc["enf"]["timesSec"][0]
+    assert m["match"]["searched"][0]["periodSec"] == 1.0
     assert json.loads((tmp_path / "b" / "match.json").read_text()) == m
     art = m["artifacts"][0]
     assert png_size(tmp_path / "b" / art["file"]) == (art["width"], art["height"])
@@ -98,7 +105,14 @@ def test_no_enf_output_matches_contract(tmp_path, refs_dir, validate):
     assert doc["enf"]["detected"] is False and doc["enf"]["noEnfReason"] == "no_hum"
     assert doc["enf"]["stats"] is None
     assert doc["quality"]["rating"] == "none"
-    assert doc["edits"] == {"status": "not_assessed", "discontinuities": [], "segments": []}
+    assert doc["edits"] == {
+        "status": "not_assessed",
+        "discontinuities": [],
+        "segments": [],
+        "largestPhaseStep": None,
+    }
+    assert doc["humBand"] is None
+    assert doc["thresholds"]["phaseZ"] == 10.0
     assert (doc["match"]["status"], doc["match"]["reason"]) == ("not_applicable", "grid_unknown")
     for art in doc["artifacts"]:
         assert png_size(tmp_path / art["file"]) == (art["width"], art["height"])

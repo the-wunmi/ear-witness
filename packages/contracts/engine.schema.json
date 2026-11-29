@@ -600,6 +600,35 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "largestPhaseStep": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "timeSec": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "phaseJumpRad": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "zScore": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "timeSec",
+                    "phaseJumpRad",
+                    "zScore"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -684,6 +713,10 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "periodSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
                   }
                 },
                 "required": [
@@ -739,6 +772,10 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1
+                  },
+                  "alignSec": {
+                    "type": "number",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -888,6 +925,10 @@
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1
+                          },
+                          "alignSec": {
+                            "type": "number",
+                            "minimum": 0
                           }
                         },
                         "required": [
@@ -935,6 +976,132 @@
             "candidates",
             "overlay",
             "segments"
+          ],
+          "additionalProperties": false
+        },
+        "humBand": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "harmonic": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "centerHz": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "const": 50
+                    },
+                    {
+                      "type": "number",
+                      "const": 60
+                    }
+                  ]
+                },
+                "halfWidthHz": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "rows": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "cols": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "t0Sec": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "stepSec": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "rangeDb": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "harmonic",
+                "centerHz",
+                "halfWidthHz",
+                "rows",
+                "cols",
+                "t0Sec",
+                "stepSec",
+                "rangeDb",
+                "data"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thresholds": {
+          "type": "object",
+          "properties": {
+            "gridMinCombinedSnrDb": {
+              "type": "number"
+            },
+            "gridMinMarginDb": {
+              "type": "number"
+            },
+            "frameSnrDb": {
+              "type": "number"
+            },
+            "phaseZ": {
+              "type": "number"
+            },
+            "phaseMinRad": {
+              "type": "number"
+            },
+            "freqZ": {
+              "type": "number"
+            },
+            "freqMinStepHz": {
+              "type": "number"
+            },
+            "editMinConfidence": {
+              "type": "number"
+            },
+            "matchZ": {
+              "type": "number"
+            },
+            "matchCorrelation": {
+              "type": "number"
+            },
+            "matchMinOverlapSec": {
+              "type": "number"
+            },
+            "segmentMinSec": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "gridMinCombinedSnrDb",
+            "gridMinMarginDb",
+            "frameSnrDb",
+            "phaseZ",
+            "phaseMinRad",
+            "freqZ",
+            "freqMinStepHz",
+            "editMinConfidence",
+            "matchZ",
+            "matchCorrelation",
+            "matchMinOverlapSec",
+            "segmentMinSec"
           ],
           "additionalProperties": false
         },
@@ -1090,6 +1257,10 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "periodSec": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
                   }
                 },
                 "required": [
@@ -1145,6 +1316,10 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1
+                  },
+                  "alignSec": {
+                    "type": "number",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -1294,6 +1469,10 @@
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1
+                          },
+                          "alignSec": {
+                            "type": "number",
+                            "minimum": 0
                           }
                         },
                         "required": [

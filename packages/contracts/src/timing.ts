@@ -8,11 +8,12 @@ import type { AnalyzeResult, SegmentMatch } from './engine.js';
 
 /** Recording time (s) that a whole-clip candidate's startUtc is aligned with. */
 export function clipAlignSec(a: AnalyzeResult): number {
-  return a.enf.timesSec[0] ?? 0;
+  return a.match.candidates[0]?.alignSec ?? a.enf.timesSec[0] ?? 0;
 }
 
 /** Recording time (s) a piece's candidate is aligned with: its first frame wholly inside the piece. */
 export function segmentAlignSec(a: AnalyzeResult, g: SegmentMatch): number {
+  if (g.candidate?.alignSec !== undefined) return g.candidate.alignSec;
   const half = a.enf.frameSec / 2;
   const eps = 1e-9;
   return (
