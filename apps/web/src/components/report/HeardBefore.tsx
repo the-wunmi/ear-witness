@@ -1,14 +1,11 @@
 import type { CaseDetail, RelatedCase } from '@ear-witness/contracts';
-import { Link } from 'react-router';
 import { fmtClock, fmtDate, fmtNum, keepUnits, plural } from '../../lib/format';
 
 function Stretch({ r }: { r: RelatedCase }) {
   return (
     <p>
-      {keepUnits(`The hum from ${fmtClock(r.startSec)} to ${fmtClock(r.endSec)} matches `)}
-      <Link to={`/cases/${r.slug}`}>{r.title}</Link>
       {keepUnits(
-        `, a report received ${fmtDate(r.createdAt)}, from ${fmtClock(r.startSec + r.offsetSec)} to ${fmtClock(r.endSec + r.offsetSec)} (${plural(r.windows, 'two-minute window')} agree; r ${fmtNum(r.similarity, 2)}).`,
+        `The hum from ${fmtClock(r.startSec)} to ${fmtClock(r.endSec)} matches an earlier recording, received ${fmtDate(r.createdAt)}, from ${fmtClock(r.startSec + r.offsetSec)} to ${fmtClock(r.endSec + r.offsetSec)} (${plural(r.windows, 'two-minute window')} agree; r ${fmtNum(r.similarity, 2)}).`,
       )}
     </p>
   );
@@ -23,13 +20,13 @@ export function HeardBefore({ related }: { related: RelatedCase[] }) {
       </h2>
       <div className="prose">
         {related.map((r) => (
-          <Stretch key={`${r.slug}-${r.offsetSec}`} r={r} />
+          <Stretch key={`${r.createdAt}-${r.offsetSec}-${r.startSec}`} r={r} />
         ))}
         <p className="muted">
           Shared hum means both recordings picked up the same grid at the same moment, or that one
           contains the other: a re-upload, a re-cut, or a second recording made at the same time
           anywhere on that grid. It does not show which came first, that either is a copy, or that
-          they show the same scene.
+          they show the same scene. The earlier report is not linked from here.
         </p>
       </div>
     </section>

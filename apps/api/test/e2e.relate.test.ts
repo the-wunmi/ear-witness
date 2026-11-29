@@ -66,7 +66,7 @@ describe.skipIf(!existsSync(REAL_ENF))('heard before, with the real engine', () 
     expect(elsewhere.related).toEqual([]);
     expect(b.related).toHaveLength(1);
     const r = b.related![0]!;
-    expect(r.slug).toBe(a.slug);
+    expect(r.createdAt).toBe(a.createdAt);
     expect(Math.abs(r.offsetSec - 190)).toBeLessThanOrEqual(2);
     expect(r.similarity).toBeGreaterThan(0.9);
   });

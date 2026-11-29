@@ -71,13 +71,14 @@ describe('relate step in the pipeline', () => {
     expect(second.status).toBe('completed');
     expect(second.related).toHaveLength(1);
     expect(second.related![0]).toMatchObject({
-      slug: first.slug,
-      title: 'first',
       createdAt: first.createdAt,
       offsetSec: 0,
       windows: expect.any(Number),
     });
     expect(second.related![0]!.similarity).toBeGreaterThan(0.99);
+    // The relation names no report: links are the only access control.
+    expect(JSON.stringify(second.related)).not.toContain(first.slug);
+    expect(second.related![0]).not.toHaveProperty('title');
     expect(second.steps.find((s) => s.step === 'relate')!.detail).toMatch(
       /1 earlier case shares hum with this one/,
     );

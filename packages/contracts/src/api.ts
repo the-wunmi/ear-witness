@@ -128,9 +128,11 @@ export type CaseSummary = z.infer<typeof CaseSummary>;
  * An earlier case on this station whose hum shares a stretch with this one: a re-upload, a re-cut,
  * or a second recording of the same moment on the same grid. Shared hum, not proof of copying.
  */
+/**
+ * An earlier recording whose hum shares a stretch with this one. It names no report: case
+ * links are the only access control, so one report must not lead to another.
+ */
 export const RelatedCase = z.object({
-  slug: CaseSlug,
-  title: z.string(),
   /** When the earlier case was received. */
   createdAt: IsoDateTime,
   /** Correlation of the two hum curves over the shared stretch after slow drift is removed. */

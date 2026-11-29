@@ -278,8 +278,6 @@ describe('api contract', () => {
     };
     expect(CaseDetail.safeParse(detail).success).toBe(true);
     const related = {
-      slug: 'ZYXWVUTSRQPONMLKJIHGFE',
-      title: 'Earlier clip',
       createdAt: '2026-11-27T09:00:00.000Z',
       similarity: 0.93,
       offsetSec: 190,
@@ -291,9 +289,9 @@ describe('api contract', () => {
     expect(
       CaseDetail.safeParse({ ...detail, related: [{ ...related, similarity: 1.2 }] }).success,
     ).toBe(false);
-    expect(
-      CaseDetail.safeParse({ ...detail, related: [{ ...related, slug: 'short' }] }).success,
-    ).toBe(false);
+    expect(CaseDetail.safeParse({ ...detail, related: [{ ...related, windows: 0 }] }).success).toBe(
+      false,
+    );
   });
 
   it('orders the relate step between match and verdict', () => {

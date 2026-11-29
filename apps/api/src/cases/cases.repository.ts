@@ -49,7 +49,8 @@ export interface NewCase {
 
 export type MediaInput = Omit<MediaRow, 'id' | 'caseId' | 'createdAt'>;
 
-export type RelationInput = Omit<RelatedCase, 'title' | 'createdAt'>;
+/** A relation as the station stores it: the earlier case is kept internally, never returned. */
+export type RelationInput = Omit<RelatedCase, 'createdAt'> & { slug: string };
 
 /** All persistence for cases and their children; every mutation emits a case event. */
 @Injectable()
@@ -319,8 +320,6 @@ export class CasesRepository {
   relationsOf(slug: string): RelatedCase[] {
     return this.db
       .select({
-        slug: caseRelations.relatedCaseId,
-        title: cases.title,
         createdAt: cases.createdAt,
         similarity: caseRelations.similarity,
         offsetSec: caseRelations.offsetSec,
