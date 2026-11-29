@@ -306,7 +306,7 @@ export class BoxIntakeService implements OnApplicationBootstrap, OnModuleDestroy
       }
     }
     try {
-      await this.box.writeNote(this.inbox, noteName(file.name), `${message}\n`);
+      await this.box.writeNote(this.inbox, noteName(file.name, file.id), `${message}\n`);
     } catch (err) {
       // Logged loudly once: if the gateway does not forward comments, every file would repeat it.
       const msg = `Could not answer on Box file ${file.id}: ${errorMessage(err)}`;
@@ -335,8 +335,14 @@ function reasonOf(err: unknown): string {
   );
 }
 
-/** "interview.flac" → "interview.flac - Ear Witness.txt", within Box's 255-character limit. */
-export function noteName(fileName: string): string {
-  const suffix = ' - Ear Witness.txt';
-  return `${fileName.slice(0, 255 - suffix.length)}${suffix}`;
+/**
+ * "interview.flac" with Box id 42 → "interview.flac (42) - Ear Witness.txt". The id makes the
+ * name belong to one recording, so updating it on a name clash can only touch this note.
+ * Cut by code points to stay within Box's 255-character limit.
+ */
+export function noteName(fileName: string, fileId: string): string {
+  const suffix = ` (${fileId}) - Ear Witness.txt`;
+  return `${Array.from(fileName)
+    .slice(0, 255 - suffix.length)
+    .join('')}${suffix}`;
 }
