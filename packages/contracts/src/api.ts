@@ -109,6 +109,11 @@ export const CaseSummary = z.object({
     .object({ step: StepName, code: z.string(), httpStatus: z.int().nullable() })
     .nullable()
     .optional(),
+  /** The file as received, so reports with the same title can be told apart; null before it arrives. */
+  file: z
+    .object({ name: z.string().nullable(), durationSec: z.number().min(0).nullable() })
+    .nullable()
+    .optional(),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

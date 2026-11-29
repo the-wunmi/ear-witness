@@ -307,7 +307,7 @@ export function checkClaim(
       parts.push({
         part: 'place',
         verdict: 'cant_tell',
-        reason: `There is no hum to compare with ${place.name}'s ${place.hz} Hz grid.`,
+        reason: `There is no hum to compare with ${place.name}’s ${place.hz} Hz grid.`,
       });
     } else if (gridHz !== place.hz) {
       parts.push({
@@ -319,7 +319,7 @@ export function checkClaim(
       parts.push({
         part: 'place',
         verdict: 'consistent',
-        reason: `${shortName(place)} runs at ${place.hz} Hz, as does this hum. That rules out ${place.hz === 50 ? 60 : 50} Hz countries but does not place the recording there.`,
+        reason: `${shortName(place)} runs at ${place.hz} Hz, as does this hum. That fits, but does not place it there: any ${place.hz} Hz grid, or ${place.hz} Hz equipment nearby, gives the same hum.`,
       });
     }
   }
@@ -337,14 +337,14 @@ export function checkClaim(
         verdict: 'contradicts',
         reason:
           at.length === 1
-            ? `The hum breaks at ${at[0]}. One uninterrupted capture does not do that; an edit, a pause and resume, or a dropout does.`
-            : `The hum breaks ${at.length} times, first at ${at[0]}. One uninterrupted capture does not do that; edits, pauses or dropouts do.`,
+            ? `The hum breaks ${at[0]} in. One continuous capture does not do that; an edit, a pause and resume, or a dropout does.`
+            : `The hum breaks ${at.length} times, first ${at[0]} in. One continuous capture does not do that; edits, pauses or dropouts do.`,
       });
     } else {
       parts.push({
         part: 'unedited',
         verdict: 'consistent',
-        reason: 'No break in the hum. A cut that lands in phase can still be missed.',
+        reason: 'No break in the hum was found. A cut that lands in phase can still be missed.',
       });
     }
   }

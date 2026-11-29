@@ -312,6 +312,7 @@ export class CasesRepository {
 
     return {
       ...toSummary(row, analysis),
+      file: m ? { name: m.originalFilename, durationSec: m.durationSec } : null,
       gridRequested: row.gridRequested,
       timeHint:
         row.timeHintFrom && row.timeHintTo ? { from: row.timeHintFrom, to: row.timeHintTo } : null,
@@ -388,7 +389,29 @@ export class CasesRepository {
     const byCase = new Map(
       analysed.map((a) => [a.caseId, AnalyzeResultSchema.parse(JSON.parse(a.json))]),
     );
-    return page.map((r) => toSummary(r, byCase.get(r.id) ?? null));
+    const files = page.length
+      ? this.db
+          .select({
+            caseId: media.caseId,
+            name: media.originalFilename,
+            durationSec: media.durationSec,
+          })
+          .from(media)
+          .where(
+            inArray(
+              media.caseId,
+              page.map((r) => r.id),
+            ),
+          )
+          .all()
+      : [];
+    const fileOf = new Map(
+      files.map((f) => [f.caseId, { name: f.name, durationSec: f.durationSec }]),
+    );
+    return page.map((r) => ({
+      ...toSummary(r, byCase.get(r.id) ?? null),
+      file: fileOf.get(r.id) ?? null,
+    }));
   }
 
   list(

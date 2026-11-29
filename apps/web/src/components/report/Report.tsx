@@ -1,7 +1,6 @@
 import {
   type AnalyzeResult,
   type CaseDetail,
-  checkClaim,
   claimEntered,
   type ClaimPart,
   type Discontinuity,
@@ -13,9 +12,10 @@ import {
   fmtClock,
   fmtDate,
   fmtDegrees,
+  fmtIn,
   fmtInt,
+  fmtLength,
   fmtMilliHz,
-  fmtNum,
   fmtR,
   fmtTime,
   fmtZ,
@@ -23,6 +23,7 @@ import {
   plural,
 } from '../../lib/format';
 import {
+  claimsSoFar,
   type Joint,
   offsetsTried,
   type Piece,
@@ -36,11 +37,11 @@ import { cutMeasure, gridMeasure, thresholdsOf, timeMeasure, weakestCut } from '
 import { Appendix } from './Appendix';
 import { ClockFigure, meanDifference, type Stretch } from './ClockFigure';
 import { FileLine } from './Exhibit';
-import { cutLabel, HumFigure, sigmaVisible } from './HumFigure';
+import { cutLabel, HumFigure } from './HumFigure';
 import { Listen } from './Listen';
 import { OverlayFigure } from './OverlayFigure';
-import { Findings, pendingRow, type Row, type RowClaim } from './Findings';
-import { ClaimLine, GridTable, gridBasis } from './parts';
+import { Findings, LimitsBrief, pendingRow, Readings, type Row, type RowClaim } from './Findings';
+import { ClaimLedger, gridBasis, HarmonicFigure } from './parts';
 import { Progress } from './Progress';
 import { ReportFrame, reportToc } from './ReportFrame';
 
@@ -58,7 +59,7 @@ function cutKind(d: Discontinuity): string {
 function cutSize(d: Discontinuity): string {
   if (d.phaseJumpRad !== null) return fmtDegrees(d.phaseJumpRad);
   if (d.magnitudeHz !== null) return fmtMilliHz(d.magnitudeHz, 1, true);
-  return `${fmtInt(Math.round(d.gapSec ?? 0))} s`;
+  return fmtLength(d.gapSec ?? 0);
 }
 
 /** "133°" or "118° to 141°". */
@@ -68,15 +69,15 @@ function range(values: number[], fmt: (v: number) => string): string {
   return lo === hi ? lo : `${lo} to ${hi}`;
 }
 
-/** What the hum does at the cuts, in plain words; the statistics sit beside it. */
+/** What the hum does at the breaks, in one plain sentence. */
 export function cutBasis(cuts: Discontinuity[]): string {
   if (cuts.length === 1) {
     const d = cuts[0]!;
     if (d.phaseJumpRad !== null)
-      return `The hum's phase jumps ${fmtDegrees(d.phaseJumpRad)} at once, far beyond its normal second-to-second wobble`;
+      return `The hum’s phase jumps ${fmtDegrees(d.phaseJumpRad)} at once, far beyond its normal second-to-second wobble.`;
     if (d.magnitudeHz !== null)
-      return `The hum's frequency steps ${fmtMilliHz(d.magnitudeHz, 1, true)} at once, far beyond its normal wobble`;
-    return `The hum drops out for ${fmtInt(Math.round(d.gapSec ?? 0))} s`;
+      return `The hum’s frequency steps ${fmtMilliHz(d.magnitudeHz, 1, true)} at once, far beyond its normal wobble.`;
+    return `The hum drops out for ${fmtLength(d.gapSec ?? 0)}.`;
   }
   const phase = cuts.filter((c) => c.phaseJumpRad !== null);
   const freq = cuts.filter((c) => c.phaseJumpRad === null && c.magnitudeHz !== null);
@@ -96,25 +97,22 @@ export function cutBasis(cuts: Discontinuity[]): string {
       : null,
     gaps ? plural(gaps, 'drop-out') : null,
   ].filter(Boolean);
-  return `${parts.join(' and ')}, each far beyond the hum's normal wobble`;
-}
-
-function shift(sec: number, res: number): string {
-  return `${sec > 0 ? '+' : '−'}${fmtClock(Math.abs(sec))} ±${2 * res} s`;
+  const text = parts.join(' and ');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}, each far beyond the hum’s normal wobble.`;
 }
 
 const JOINT_WORD: Record<Joint['kind'], string> = {
   continuous: 'continuous',
-  missing: 'material missing',
-  repeated: 'material repeated',
+  missing: 'missing',
+  repeated: 'repeated',
   reordered: 'out of order',
 };
 
-/** "2:00" when every gap is the same length to the second, else "1:58 to 2:01". */
+/** "2 min 00 s" when every gap is the same length to the second, else "1 min 58 s to 2 min 01 s". */
 function eachGap(joints: Joint[]): string {
   return range(
     joints.map((j) => Math.abs(Math.round(j.shiftSec))),
-    (v) => fmtClock(v),
+    (v) => fmtLength(v),
   );
 }
 
@@ -134,27 +132,21 @@ function findingRows(
   a: AnalyzeResult,
   timing: Timing | null,
   matchDone: boolean,
-  claims: ClaimPart[] | null,
 ): Row[] {
   const t = thresholdsOf(a);
   const hz = a.grid.nominalHz!;
   const cuts = a.edits.discontinuities;
   const entered = claimEntered(d.claim);
+  const { parts, pending } = claimsSoFar(d);
   const claimFor = (part: ClaimPart['part']): RowClaim => {
     if (!entered) return null;
-    const hit = claims?.find((p) => p.part === part);
+    const hit = parts.find((p) => p.part === part);
     if (hit) return hit;
-    const asked =
-      part === 'place'
-        ? !!d.claim?.place
-        : part === 'unedited'
-          ? !!d.claim?.unedited
-          : !!d.claim?.time;
-    return asked ? null : { notClaimed: part };
+    if (pending.includes(part)) return { pending: part };
+    return { notClaimed: part };
   };
   const against = (c: RowClaim) => !!c && 'verdict' in c && c.verdict === 'contradicts';
   const largest = a.edits.largestPhaseStep;
-  const floor = `A cut under z ${fmtNum(t.phaseZ, 0)} or smaller than ${fmtDegrees(t.phaseMinRad)} would not be reported`;
 
   const place = claimFor('place');
   const unedited = claimFor('unedited');
@@ -164,22 +156,19 @@ function findingRows(
       q: 'Which grid?',
       value: `${hz} Hz`,
       measure: gridMeasure(a.grid, t),
-      basis: `${gridBasis(a.grid, t)}. Rules out ${hz === 50 ? 60 : 50} Hz countries; it does not name a place.`,
+      basis: gridBasis(a.grid, t),
       claim: place,
       alarm: against(place),
     },
     cuts.length
       ? {
           id: 'cut',
-          q: 'Was it cut?',
+          q: 'Does the hum break?',
           value:
             cuts.length === 1
-              ? `Yes, at ${fmtClock(cuts[0]!.timeSec)}`
-              : `Yes, ${cuts.length} times`,
-          sub:
-            cuts.length > 1
-              ? `first at ${fmtClock(cuts[0]!.timeSec)}; the weakest shown below`
-              : undefined,
+              ? `Yes, ${fmtIn(cuts[0]!.timeSec)}`
+              : `Yes, ${plural(cuts.length, 'time')}`,
+          sub: cuts.length > 1 ? `first ${fmtIn(cuts[0]!.timeSec)}` : undefined,
           measure: cuts.length === 1 ? cutMeasure(cuts[0]!, t) : weakestCut(cuts, t),
           basis: cutBasis(cuts),
           claim: unedited,
@@ -187,51 +176,48 @@ function findingRows(
         }
       : {
           id: 'cut',
-          q: 'Was it cut?',
-          value: 'No cut detected',
+          q: 'Does the hum break?',
+          value: 'No break found',
           basis: largest
-            ? `The largest phase step is ${fmtDegrees(largest.phaseJumpRad)} at ${fmtClock(largest.timeSec)} (z ${fmtZ(largest.zScore)}). ${floor}`
-            : `No phase step reaches the bar. ${floor}`,
+            ? `The largest phase step, ${fmtDegrees(largest.phaseJumpRad)} ${fmtIn(largest.timeSec)}, is under the bar of z ${fmtZ(t.phaseZ)} and ${fmtDegrees(t.phaseMinRad)}.`
+            : `No phase step reaches the bar of z ${fmtZ(t.phaseZ)} and ${fmtDegrees(t.phaseMinRad)}.`,
           claim: unedited,
           alarm: against(unedited),
         },
   ];
 
+  const unclaimed = (part: ClaimPart['part'], c: RowClaim, reason: string): RowClaim =>
+    c && 'verdict' in c ? { part, verdict: c.verdict, reason } : c;
+
   const spliced = !!timing && timing.joints.length > 0;
   if (!matchDone)
-    rows.push(pendingRow('missing', 'What is missing?', 'Matching against grid records'));
+    rows.push(pendingRow('missing', 'What is missing?', unedited));
   else if (spliced && timing) {
     const missing = timing.joints.filter((j) => j.kind === 'missing');
     const res = timing.resolutionSec;
-    const weakest = timing.weakest ? timing.weakest.measure : null;
+    const total = timing.missingSec ?? 0;
     rows.push({
       id: 'missing',
       q: 'What is missing?',
-      value: missing.length
-        ? missing.length === 1
-          ? `${fmtClock(timing.missingSec ?? 0)} ±${2 * res} s`
-          : fmtClock(timing.missingSec ?? 0)
-        : 'None missing',
+      value: missing.length ? `${fmtLength(total)} ± ${2 * res * missing.length} s` : 'Nothing missing',
       sub: missing.length
         ? missing.length === 1
-          ? 'between the two pieces'
-          : missing.every((j) => Math.round(j.shiftSec) === Math.round(missing[0]!.shiftSec))
-            ? `${missing.length} gaps of ${eachGap(missing)} each, ±${2 * res} s per gap`
-            : `in ${missing.length} gaps of ${eachGap(missing)}, ±${2 * res} s per gap`
+          ? `of real time, between pieces ${missing[0]!.from} and ${missing[0]!.to}`
+          : `of real time, in ${missing.length} gaps of ${eachGap(missing)}`
         : undefined,
-      measure: weakest,
-      basis: (
-        <>
-          {missing.length === 1
-            ? `Piece ${missing[0]!.to} lands ${fmtClock(missing[0]!.shiftSec)} later on the grid record than continuous playback from piece ${missing[0]!.from} would put it.`
-            : missing.length
-              ? `At ${plural(missing.length, 'join')} the next piece lands later on the grid record than continuous playback would put it; the total is the sum of those gaps.`
-              : 'Every piece follows on from the one before it on the grid record.'}{' '}
-          {missing.length > 0 &&
-            keepUnits(
-              `±${2 * res} s because each piece's place is read to the record's ${res} s resolution, and a gap is the difference of two places. The reading shown is the weakest piece's.`,
-            )}
-        </>
+      measure: timing.weakest?.measure ?? null,
+      basis:
+        missing.length === 1
+          ? `Piece ${missing[0]!.to} lands ${fmtLength(missing[0]!.shiftSec)} later on the grid record than continuous playback from piece ${missing[0]!.from} would put it.`
+          : missing.length
+            ? 'At each gap the next piece lands later on the grid record than continuous playback would put it.'
+            : 'Every piece follows on from the one before it on the grid record.',
+      claim: unclaimed(
+        'unedited',
+        unedited,
+        missing.length
+          ? `${fmtLength(total)} of real time is not in the recording.`
+          : 'No real time is missing between the pieces.',
       ),
       alarm: missing.length > 0,
     });
@@ -244,62 +230,48 @@ function findingRows(
           timing.repeatedJoints > 0
             ? `Yes, at ${plural(timing.repeatedJoints, 'join')}`
             : `Out of order at ${plural(timing.reorderedJoints, 'join')}`,
-        sub: `jumps back ${eachGap(back)} each`,
-        measure: weakest,
+        sub: `each jumps back ${eachGap(back)}`,
+        measure: timing.weakest?.measure ?? null,
         basis:
           timing.repeatedJoints > 0
-            ? 'Later pieces land on grid time an earlier piece already covers, so the same stretch of audio appears more than once.'
+            ? 'Later pieces land on grid time an earlier piece already covers.'
             : 'Later pieces land earlier on the grid record than the pieces before them.',
+        claim: unclaimed('unedited', unedited, 'The same stretch of audio appears more than once.'),
         alarm: true,
       });
     }
-  } else if (cuts.length) {
-    rows.push({
-      id: 'missing',
-      q: 'What is missing?',
-      value: 'Cannot tell',
-      basis: timing
-        ? 'The pieces either side of the cut could not each be placed on the grid record.'
-        : MATCH_REASON[a.match.reason ?? 'weak_peak'],
-    });
   } else {
     rows.push({
       id: 'missing',
       q: 'What is missing?',
-      value: 'Not measured',
-      basis: 'No cut was detected, so there are no pieces to measure a gap between.',
+      value: cuts.length ? 'Cannot tell' : 'Not measured',
+      basis: cuts.length
+        ? timing
+          ? 'The pieces either side of the break could not each be placed on the grid record.'
+          : MATCH_REASON[a.match.reason ?? 'weak_peak']
+        : 'No break was found, so there are no pieces to measure a gap between.',
+      claim: unclaimed(
+        'unedited',
+        unedited,
+        cuts.length ? 'The gap at the break could not be measured.' : 'Nothing to measure.',
+      ),
     });
   }
 
   const time = claimFor('time');
-  if (!matchDone)
-    rows.push(pendingRow('when', 'When was it recorded?', 'Matching against grid records'));
+  if (!matchDone) rows.push(pendingRow('when', 'When was it recorded?', time));
   else if (timing) {
     const best = timing.first.cand;
     const back = timing.joints.some((j) => j.kind === 'repeated' || j.kind === 'reordered');
-    const runner = timing.pieces.length ? null : (a.match.candidates[1] ?? null);
-    const startOf = (c: NonNullable<typeof runner>) =>
-      new Date(
-        Date.parse(c.startUtc) - (c.alignSec ?? a.enf.timesSec[0] ?? 0) * 1000,
-      ).toISOString();
     rows.push({
       id: 'when',
       q: 'When was it recorded?',
-      value: `${fmtTime(timing.recordingStartUtc)} ±${timing.resolutionSec} s`,
+      value: `${fmtTime(timing.recordingStartUtc)} ± ${timing.resolutionSec} s`,
       sub: back
         ? `piece 1 starts, ${onlyDay(timing.recordingStartUtc, a)}; each piece has its own time (§3)`
         : `candidate start, ${onlyDay(timing.recordingStartUtc, a)}`,
       measure: timeMeasure(best, t),
-      basis: (
-        <>
-          {`${timing.pieces.length ? 'Piece 1 fits' : 'The recording fits'} the ${best.area} record better than any other of the ${fmtInt(offsetsTried(a))} alignments tried.`}{' '}
-          {runner &&
-            keepUnits(
-              `The next best stands at z ${fmtZ(runner.zScore)}, from ${fmtTime(startOf(runner))}.`,
-            )}{' '}
-          {keepUnits(`±${timing.resolutionSec} s is the record's resolution.`)}
-        </>
-      ),
+      basis: `${timing.pieces.length ? 'Piece 1 fits' : 'The recording fits'} the ${best.area} record here better than at any other of the ${fmtInt(offsetsTried(a))} alignments tried.`,
       claim: time,
       alarm: against(time),
     });
@@ -316,73 +288,53 @@ function findingRows(
   return rows;
 }
 
-/** The report's opening sentence: what happened to the recording, in plain words. */
-function Lede({
-  a,
-  timing,
-  matchDone,
-  claims,
-}: {
-  a: AnalyzeResult;
-  timing: Timing | null;
-  matchDone: boolean;
-  claims: ClaimPart[] | null;
-}) {
+/**
+ * The report's verdict: the sentence that matters most becomes the headline, alarms first, and
+ * the rest follow it as the deck.
+ */
+function verdictOf(
+  d: CaseDetail,
+  a: AnalyzeResult,
+  timing: Timing | null,
+  matchDone: boolean,
+): { headline: ReactNode; deck: ReactNode } {
   const cuts = a.edits.discontinuities;
   const hz = a.grid.nominalHz!;
-  const verdict = (part: ClaimPart['part']) => claims?.find((p) => p.part === part)?.verdict;
+  const placeBad = claimsSoFar(d).parts.some(
+    (p) => p.part === 'place' && p.verdict === 'contradicts',
+  );
   const missing = timing?.joints.filter((j) => j.kind === 'missing') ?? [];
   const back = timing?.joints.filter((j) => j.kind === 'repeated' || j.kind === 'reordered') ?? [];
   const total = timing?.missingSec ?? 0;
+  const sentences: Array<{ text: ReactNode; alarm: boolean }> = [];
 
-  let cut: ReactNode;
-  if (!cuts.length) cut = 'No cut was detected.';
+  if (!cuts.length) sentences.push({ text: 'No break in the hum was found.', alarm: false });
   else {
     const where =
       cuts.length === 1
-        ? `Cut at ${fmtClock(cuts[0]!.timeSec)}`
-        : `Cut ${cuts.length} times, first at ${fmtClock(cuts[0]!.timeSec)}`;
+        ? `The hum breaks ${fmtClock(cuts[0]!.timeSec)} into the recording`
+        : `The hum breaks ${cuts.length} times, first ${fmtClock(cuts[0]!.timeSec)} into the recording`;
     const lost = !matchDone
       ? ''
       : missing.length === 1
-        ? `, with about ${fmtClock(total)} missing`
+        ? `, where ${fmtLength(total)} of real time is missing`
         : missing.length > 1
-          ? `, with about ${fmtClock(total)} missing in ${missing.length} gaps`
+          ? `; ${fmtLength(total)} of real time is missing across ${missing.length} gaps`
           : '';
-    const repeats = back.length ? ' and some audio repeated' : '';
-    const contra =
-      verdict('unedited') === 'contradicts'
-        ? ', which contradicts the claim that it is unedited'
-        : '';
-    cut = (
-      <>
-        <span className="alarm">
-          {where}
-          {lost}
-          {repeats}
-        </span>
-        {contra}.
-      </>
-    );
+    const repeats = back.length ? ', and some audio repeats' : '';
+    sentences.push({ text: keepUnits(`${where}${lost}${repeats}.`), alarm: true });
   }
 
-  const placeBad = verdict('place') === 'contradicts';
-  const grid = (
-    <>
-      The hum is {hz}&nbsp;Hz,{' '}
-      {placeBad ? (
-        <span className="alarm">which contradicts the claimed place</span>
-      ) : (
-        `which rules out ${hz === 50 ? 60 : 50} Hz countries`
-      )}
-      .
-    </>
+  sentences.push(
+    placeBad
+      ? { text: `The hum is ${hz}\u00a0Hz, which is not consistent with the claimed place.`, alarm: true }
+      : { text: `The hum is ${hz}\u00a0Hz.`, alarm: false },
   );
 
-  let when: ReactNode = 'Timing against the grid record is still running.';
+  let when = 'Timing against the grid record is still running.';
   if (matchDone) {
     if (timing && back.length)
-      when = `Its pieces fit the ${timing.first.cand.area} record on ${fmtDate(timing.recordingStartUtc)}, the first from ${fmtTime(timing.recordingStartUtc)}; each piece has its own time.`;
+      when = `Its pieces fit the ${timing.first.cand.area} record on ${fmtDate(timing.recordingStartUtc)}, the first from ${fmtTime(timing.recordingStartUtc)}.`;
     else if (timing) {
       const s = a.match.searched[0];
       const day = fmtDate(timing.recordingStartUtc);
@@ -395,16 +347,42 @@ function Lede({
       when = `It cannot be timed: ${r.startsWith('Ear Witness') ? r : `${r.charAt(0).toLowerCase()}${r.slice(1)}`}`;
     }
   }
+  sentences.push({ text: keepUnits(when), alarm: false });
 
+  const lead = sentences.find((x) => x.alarm) ?? sentences[0]!;
+  const rest = sentences.filter((x) => x !== lead);
+  return {
+    headline: lead.alarm ? <span className="alarm">{lead.text}</span> : lead.text,
+    deck: rest.map((x, i) => (
+      <span key={i} className={x.alarm ? 'alarm' : undefined}>
+        {i > 0 ? ' ' : ''}
+        {x.text}
+      </span>
+    )),
+  };
+}
+
+function figOneCaption(a: AnalyzeResult): ReactNode {
+  const cuts = a.edits.discontinuities;
+  const first = cuts[0];
+  const readings = a.enf.freqHz.filter((v) => v !== null).length;
+  const faint = readings < a.enf.timesSec.length;
   return (
-    <p className="lede">
-      {cut} {grid} {typeof when === 'string' ? keepUnits(when) : when}
-    </p>
+    <>
+      <b>Fig. 1.</b> The {a.grid.nominalHz}&nbsp;Hz hum&rsquo;s frequency, one reading a second
+      from overlapping {fmtInt(a.params.frameSec)}&nbsp;s windows ({plural(readings, 'reading')}).{' '}
+      {first && cuts.length === 1
+        ? `The red line marks the break ${fmtIn(first.timeSec)}. `
+        : cuts.length > 1
+          ? `Red lines mark the ${cuts.length} breaks. `
+          : ''}
+      {faint ? 'Ticks on the axis mark seconds too faint to read.' : ''}
+    </>
   );
 }
 
 /**
- * The head of a finished report, its verdict, findings and Fig. 1, for showing away from the
+ * The head of a finished report, its verdict, Fig. 1 and findings, for showing away from the
  * report itself; section links lead back to it.
  */
 export function Excerpt({ d }: { d: CaseDetail }) {
@@ -412,18 +390,12 @@ export function Excerpt({ d }: { d: CaseDetail }) {
   const [cursor, setCursor] = useState<number | null>(null);
   if (!a || !a.enf.detected || d.status !== 'completed') return null;
   const timing = timingOf(a);
-  const claims = checkClaim(d.claim, d.gridHz, d.enfDetected, d.brief);
   const cuts = a.edits.discontinuities;
+  const v = verdictOf(d, a, timing, true);
   return (
     <>
-      <Lede a={a} timing={timing} matchDone claims={claims} />
-      <Findings
-        rows={findingRows(d, a, timing, true, claims)}
-        withClaim={claimEntered(d.claim)}
-        caption="Findings of the example report"
-        legend={false}
-        base={`/cases/${d.slug}`}
-      />
+      <p className="headline headline--excerpt">{v.headline}</p>
+      <p className="deck">{v.deck}</p>
       <figure className="figure">
         <HumFigure
           a={a}
@@ -435,11 +407,14 @@ export function Excerpt({ d }: { d: CaseDetail }) {
           onCursor={setCursor}
           frameSnrDb={thresholdsOf(a).frameSnrDb}
         />
-        <figcaption className="caption">
-          <b>Fig. 1</b> of the report: the hum&rsquo;s frequency, one reading per second
-          {cuts.length ? '; the red line marks the cut' : ''}.
-        </figcaption>
+        <figcaption className="caption">{figOneCaption(a)}</figcaption>
       </figure>
+      <Findings
+        rows={findingRows(d, a, timing, true)}
+        withClaim={claimEntered(d.claim)}
+        caption="Findings of the example report"
+        base={`/cases/${d.slug}`}
+      />
     </>
   );
 }
@@ -457,14 +432,14 @@ export function Report({ d }: { d: CaseDetail }) {
   const stretches: Stretch[] = timing
     ? timing.pieces.length
       ? timing.pieces.map((p, i) => ({
-          label: `piece ${i + 1}, ${fmtClock(p.startSec)} to ${fmtClock(p.endSec)} ↔ ${fmtTime(p.startUtc)}`,
+          label: `piece ${i + 1}, ${fmtClock(p.startSec)} to ${fmtIn(p.endSec)} ↔ ${fmtTime(p.startUtc)}`,
           short: `piece ${i + 1}`,
           p,
         }))
       : [
           {
-            label: `0:00 to ${fmtClock(timing.first.endSec)} ↔ ${fmtTime(timing.first.startUtc)}`,
-            short: `0:00 ↔ ${fmtTime(timing.first.startUtc).replace(' UTC', '')}`,
+            label: `0:00 to ${fmtIn(timing.first.endSec)} ↔ ${fmtTime(timing.first.startUtc)}`,
+            short: `from ${fmtTime(timing.first.startUtc)}`,
             p: timing.first,
           },
         ]
@@ -491,44 +466,48 @@ export function Report({ d }: { d: CaseDetail }) {
   }
 
   const cuts = a.edits.discontinuities;
-  const claims = complete ? checkClaim(d.claim, d.gridHz, d.enfDetected, d.brief) : null;
   const hz = a.grid.nominalHz!;
   const searched = a.match.searched[0] ?? null;
   const whole = wholePlacement(a);
   const pieces: Piece[] = timing?.pieces ?? [];
   const spliced = !!timing && timing.joints.length > 0;
   const mean = series.data && stretches.length ? meanDifference(a, stretches, series.data) : null;
-  const rows = findingRows(d, a, timing, matchDone, claims);
+  const rows = findingRows(d, a, timing, matchDone);
   const missingJoints = timing?.joints.filter((j) => j.kind === 'missing') ?? [];
   const backJoints =
     timing?.joints.filter((j) => j.kind === 'repeated' || j.kind === 'reordered') ?? [];
+  const verdict = verdictOf(d, a, timing, matchDone);
+  const sigma = a.quality.frameErrorHz;
+  const firstCut = cuts[0];
 
   const jump = (sec: number) => {
     setCursor(sec);
     document.getElementById('fig-1')?.scrollIntoView({ block: 'start' });
   };
 
-  const sigmaShows = sigmaVisible(a);
-  const sigma = a.quality.frameErrorHz;
-  const firstCut = cuts[0];
-  const readings = a.enf.freqHz.filter((v) => v !== null).length;
+  const agreement =
+    mean !== null && sigma ? (
+      <>
+        {' '}
+        The mean difference, {fmtMilliHz(mean)},{' '}
+        {Math.abs(mean - sigma) <= sigma * 0.5 ? 'is close to' : 'compares with'} the{' '}
+        {fmtMilliHz(sigma)} error of a single reading.
+      </>
+    ) : null;
 
   return (
     <ReportFrame
       d={d}
       toc={reportToc(complete)}
       actions={complete}
-      lede={<Lede a={a} timing={timing} matchDone={matchDone} claims={claims} />}
+      headline={verdict.headline}
+      deck={verdict.deck}
+      ledger={<ClaimLedger d={d} />}
     >
       {!complete && <Progress d={d} inline />}
-      <ClaimLine d={d} />
       <FileLine d={d} />
 
-      <section id="findings" aria-label="Findings">
-        <Findings rows={rows} withClaim={claimEntered(d.claim)} />
-      </section>
-
-      <figure className="figure" id="fig-1">
+      <figure className="figure figure--lead" id="fig-1">
         <HumFigure
           a={a}
           cuts={cuts.map((c) => ({
@@ -540,160 +519,226 @@ export function Report({ d }: { d: CaseDetail }) {
           frameSnrDb={t.frameSnrDb}
         />
         <figcaption className="caption">
-          <b>Fig. 1.</b> The frequency of the {hz}&nbsp;Hz hum through the recording: one reading
-          per second, each from a {fmtNum(a.params.frameSec, 0)}&nbsp;s window, so neighbouring
-          readings overlap and are not independent ({plural(readings, 'reading')}).{' '}
-          {sigma !== null &&
-            (sigmaShows
-              ? `The band around the line is ±1σ frame error, ±${fmtMilliHz(sigma)}.`
-              : `The ±1σ frame error is ±${fmtMilliHz(sigma)}, too narrow to draw at this scale.`)}{' '}
-          {firstCut &&
-            (cuts.length === 1 && firstCut.phaseJumpRad !== null ? (
-              <>
-                At {fmtClock(firstCut.timeSec)} the hum&rsquo;s phase jumps by{' '}
-                {fmtDegrees(firstCut.phaseJumpRad)}, which uninterrupted capture does not produce.
-              </>
-            ) : cuts.length > 1 ? (
-              <>The {cuts.length} red lines mark the breaks; section 2 lists them.</>
-            ) : null)}
+          {figOneCaption(a)}
+          {firstCut && complete && (
+            <>
+              {' '}
+              <Listen
+                slug={d.slug}
+                fromSec={Math.max(0, firstCut.timeSec - 5)}
+                toSec={Math.min(a.input.durationSec, firstCut.timeSec + 5)}
+              />
+            </>
+          )}
         </figcaption>
       </figure>
 
-      <section id="grid" className="section" aria-labelledby="grid-h">
-        <h2 id="grid-h" className="h2">
-          <span className="h2__no">1</span>Which grid?
-        </h2>
-        <div className="prose">
-          <p>
-            The hum is consistent with a {hz}&nbsp;Hz grid and rules out countries on{' '}
-            {hz === 50 ? 60 : 50}&nbsp;Hz. A grid spans many countries, so the hum names a
-            frequency, not a place.
-            {timing &&
-              ` The time below was found in the ${timing.first.cand.area} record because that is a record Ear Witness holds; it does not place the recording there.`}
-          </p>
-        </div>
-        <GridTable g={a.grid} t={t} id="fig-2" />
+      <section id="findings" className="division division--first" aria-label="Findings">
+        <Findings rows={rows} withClaim={claimEntered(d.claim)} />
+        {complete && <Readings rows={rows} />}
+        {complete && (
+          <LimitsBrief
+            searched={searched ? searchedSpan(searched) : null}
+            area={searched?.area ?? null}
+          />
+        )}
       </section>
 
-      <section id="cut" className="section" aria-labelledby="cut-h">
-        <h2 id="cut-h" className="h2">
-          <span className="h2__no">2</span>Was it cut?
+      <section id="evidence" className="division" aria-labelledby="evidence-h">
+        <h2 id="evidence-h" className="division__h">
+          Evidence
         </h2>
-        {cuts.length ? (
-          <>
-            <div className="prose">
-              <p>
-                Mains hum keeps a steady phase from one second to the next. Where two pieces of
-                audio are joined, or a recorder pauses and resumes, it jumps.{' '}
-                {cuts.length === 1
-                  ? 'That happens once here.'
-                  : `That happens ${cuts.length} times here.`}{' '}
-                Listen to the join to hear it for yourself.
-              </p>
-            </div>
-            <div className="scroller" role="region" aria-label="Cuts" tabIndex={0}>
-              <table className="table stack">
-                <thead>
-                  <tr>
-                    <th scope="col">At</th>
-                    <th scope="col">What changed</th>
-                    <th scope="col" className="num">
-                      Size
-                    </th>
-                    <th scope="col" className="num">
-                      Stands out (z)
-                    </th>
-                    <th scope="col">Listen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cuts.map((c) => (
-                    <tr key={c.timeSec}>
-                      <td data-label="At" className="nowrap">
-                        <button
-                          type="button"
-                          className="linkbtn num"
-                          aria-label={`Show ${fmtClock(c.timeSec)} on Fig. 1`}
-                          onClick={() => jump(c.timeSec)}
-                        >
-                          {fmtClock(c.timeSec)}
-                        </button>
-                      </td>
-                      <td data-label="What changed">{cutKind(c)}</td>
-                      <td data-label="Size" className="num">
-                        {cutSize(c)}
-                      </td>
-                      <td data-label="Stands out (z)" className="num">
-                        {c.zScore === null ? 'not measured' : fmtZ(c.zScore)}
-                      </td>
-                      <td data-label="Listen">
-                        <Listen
-                          slug={d.slug}
-                          fromSec={Math.max(0, c.timeSec - 5)}
-                          toSec={Math.min(a.input.durationSec, c.timeSec + 5)}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        ) : (
+
+        <section id="grid" className="sub" aria-labelledby="grid-h">
+          <h3 id="grid-h" className="sub__h">
+            <span className="sub__no">1</span>Which grid?
+          </h3>
           <div className="prose">
             <p>
-              No cut was detected. Mains hum keeps a steady phase from one second to the next, and
-              nowhere in this recording does it jump far enough to report.
-              {a.edits.largestPhaseStep &&
-                ` The largest phase step is ${fmtDegrees(a.edits.largestPhaseStep.phaseJumpRad)} at ${fmtClock(a.edits.largestPhaseStep.timeSec)}, z ${fmtZ(a.edits.largestPhaseStep.zScore)}.`}{' '}
-              A cut that lands in phase can still be missed, so this is weaker evidence than a
-              break.
+              The hum is consistent with a {hz}&nbsp;Hz grid and not with a{' '}
+              {hz === 50 ? 60 : 50}&nbsp;Hz one. A grid spans many countries, and {hz}&nbsp;Hz
+              equipment or playback would leave the same hum, so this names a frequency, not a
+              place.
             </p>
           </div>
-        )}
-        <p className="footnote">
-          <b>z</b> is how far a value stands out from the ordinary, here the hum&rsquo;s
-          second-to-second wobble, counted in robust standard deviations (taken from the median, so
-          one big step does not stretch the scale). A phase step is reported from z{' '}
-          {fmtNum(t.phaseZ, 0)} and {fmtDegrees(t.phaseMinRad)}; anything smaller is not.
-        </p>
-      </section>
+          <HarmonicFigure g={a.grid} t={t} id="fig-2" />
+        </section>
 
-      <section id="missing" className="section" aria-labelledby="missing-h">
-        <h2 id="missing-h" className="h2">
-          <span className="h2__no">3</span>What is missing?
-        </h2>
-        {!matchDone ? (
-          <div className="prose">
-            <p className="muted">Matching against grid records.</p>
-          </div>
-        ) : spliced && timing ? (
-          <>
+        <section id="cut" className="sub" aria-labelledby="cut-h">
+          <h3 id="cut-h" className="sub__h">
+            <span className="sub__no">2</span>Does the hum break?
+          </h3>
+          {cuts.length ? (
+            <>
+              <div className="prose">
+                <p>
+                  Mains hum keeps a steady phase from one second to the next. Where audio is
+                  joined, or a recorder pauses and resumes, the phase jumps;{' '}
+                  {cuts.length === 1 ? 'that happens once here.' : `that happens ${cuts.length} times here.`}{' '}
+                  The hum alone cannot say which.
+                </p>
+              </div>
+              <div className="scroller" role="region" aria-label="Breaks" tabIndex={0}>
+                <table className="table stack">
+                  <thead>
+                    <tr>
+                      <th scope="col">Into the recording</th>
+                      <th scope="col">What changed</th>
+                      <th scope="col" className="num">
+                        Size
+                      </th>
+                      <th scope="col" className="num">
+                        Stands out (z)
+                      </th>
+                      <th scope="col">Listen</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cuts.map((c) => (
+                      <tr key={c.timeSec}>
+                        <td data-label="Into the recording" className="nowrap">
+                          <button
+                            type="button"
+                            className="linkbtn num"
+                            aria-label={`Show ${fmtIn(c.timeSec)} on Fig. 1`}
+                            onClick={() => jump(c.timeSec)}
+                          >
+                            {fmtIn(c.timeSec)}
+                          </button>
+                        </td>
+                        <td data-label="What changed">{cutKind(c)}</td>
+                        <td data-label="Size" className="num">
+                          {cutSize(c)}
+                        </td>
+                        <td data-label="Stands out (z)" className="num">
+                          {c.zScore === null ? 'not measured' : fmtZ(c.zScore)}
+                        </td>
+                        <td data-label="Listen">
+                          <Listen
+                            slug={d.slug}
+                            fromSec={Math.max(0, c.timeSec - 5)}
+                            toSec={Math.min(a.input.durationSec, c.timeSec + 5)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
             <div className="prose">
               <p>
-                {pieces.length === 2
-                  ? `Each piece either side of the cut was placed on the ${timing.first.cand.area} grid record on its own.`
-                  : `Each of the ${pieces.length} pieces between the cuts was placed on the ${timing.first.cand.area} grid record on its own.`}{' '}
-                {missingJoints.length === 1 && pieces.length === 2
-                  ? `The second piece lands ${fmtClock(missingJoints[0]!.shiftSec)} later than continuous playback from the first would put it, so about that much time is not in the file.`
-                  : missingJoints.length
-                    ? `At ${plural(missingJoints.length, 'join')} the next piece lands later than continuous playback would put it: ${fmtClock(timing.missingSec ?? 0)} in all is not in the file, the sum of the gaps in the table.`
-                    : ''}{' '}
-                {backJoints.length > 0 &&
-                  (timing.repeatedJoints > 0
-                    ? `At ${plural(backJoints.length, 'join')} the next piece jumps back ${eachGap(backJoints)}, onto grid time an earlier piece already covers, so that audio is repeated. One start time does not describe a file like this, so each piece is timed below.`
-                    : `At ${plural(backJoints.length, 'join')} the next piece lands earlier than the one before it, so the pieces are out of order.`)}{' '}
-                The hum cannot say whether missing time was removed, paused or recorded separately.
+                Mains hum keeps a steady phase from one second to the next, and nowhere here does
+                it jump far enough to report. A cut that lands in phase can still be missed, so
+                this is weaker evidence than a break.
               </p>
             </div>
-            <PiecesTable pieces={pieces} joints={timing.joints} res={timing.resolutionSec} />
-            <p className="footnote">
-              <b>Match (r)</b> is correlation, 1.000 when the curves move identically.{' '}
-              <b>Stands out (z)</b> is how far this placement stands out from every other one tried.
-              A match needs z {fmtNum(t.matchZ, 0)} and r {fmtR(t.matchCorrelation, 2)}. Each join
-              is ±{2 * timing.resolutionSec}&nbsp;s: the difference of two placements, each read to
-              the record&rsquo;s {timing.resolutionSec}&nbsp;s resolution.
-            </p>
+          )}
+        </section>
+
+        <section id="missing" className="sub" aria-labelledby="missing-h">
+          <h3 id="missing-h" className="sub__h">
+            <span className="sub__no">3</span>What is missing?
+          </h3>
+          {!matchDone ? (
+            <div className="prose">
+              <p className="muted">Measured once matching against the grid record finishes.</p>
+            </div>
+          ) : spliced && timing ? (
+            <>
+              <div className="prose">
+                <p>
+                  {pieces.length === 2
+                    ? `Each piece either side of the break was placed on the ${timing.first.cand.area} record on its own.`
+                    : `Each of the ${pieces.length} pieces between the breaks was placed on the ${timing.first.cand.area} record on its own.`}{' '}
+                  {missingJoints.length === 1 && pieces.length === 2
+                    ? keepUnits(
+                        `The second lands ${fmtLength(missingJoints[0]!.shiftSec)} later than continuous playback from the first would put it.`,
+                      )
+                    : missingJoints.length
+                      ? keepUnits(
+                          `At ${plural(missingJoints.length, 'join')} the next piece lands later than continuous playback would: ${fmtLength(timing.missingSec ?? 0)} in all.`,
+                        )
+                      : ''}{' '}
+                  {backJoints.length > 0 &&
+                    (timing.repeatedJoints > 0
+                      ? `At ${plural(backJoints.length, 'join')} the next piece jumps back onto grid time an earlier piece covers, so that audio repeats.`
+                      : `At ${plural(backJoints.length, 'join')} the next piece lands earlier than the one before it.`)}{' '}
+                  Whether missing time was removed, paused or never recorded, the hum cannot say.
+                </p>
+              </div>
+              <PiecesTable pieces={pieces} joints={timing.joints} res={timing.resolutionSec} />
+              <ClockSection
+                a={a}
+                stretches={stretches}
+                series={series}
+                cursor={clock}
+                onCursor={setClock}
+                fig={3}
+                caption={
+                  <>
+                    {pieces.length === 2 ? 'Both pieces' : `All ${pieces.length} pieces`} placed on
+                    the {timing.first.cand.area} record (dark line), the recording in blue beneath
+                    {missingJoints.length > 0 ? '; grey is time the recording lacks' : ''}.
+                    {agreement}
+                  </>
+                }
+              />
+            </>
+          ) : (
+            <div className="prose">
+              <p>
+                {cuts.length
+                  ? timing
+                    ? 'The pieces either side of the break could not each be placed on the grid record, so the gap between them cannot be measured.'
+                    : `${MATCH_REASON[a.match.reason ?? 'weak_peak']} Without a placement for each piece, the gap between them cannot be measured.`
+                  : 'Not measured. A gap is measured between the pieces either side of a break, and none was found.'}
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section id="when" className="sub" aria-labelledby="when-h">
+          <h3 id="when-h" className="sub__h">
+            <span className="sub__no">4</span>When was it recorded?
+          </h3>
+          <div className="prose">
+            {!matchDone ? (
+              <p className="muted">Measured once matching against the grid record finishes.</p>
+            ) : timing ? (
+              <p>
+                {backJoints.length
+                  ? keepUnits(
+                      `Piece 1 fits the ${timing.first.cand.area} record from ${fmtTime(timing.recordingStartUtc)} on ${fmtDate(timing.recordingStartUtc)}; repeated audio has no single start, so section 3 times each piece.`,
+                    )
+                  : keepUnits(
+                      `If it was recorded on ${fmtDate(timing.recordingStartUtc)}, it started at ${fmtTime(timing.recordingStartUtc)}, to the record’s ${plural(timing.resolutionSec, 'second')}.`,
+                    )}{' '}
+                {pieces.length
+                  ? `Piece 1 stands out at z ${fmtZ(pieces[0]!.cand.zScore)}${
+                      pieces.length === 2
+                        ? ` and piece 2 at z ${fmtZ(pieces[1]!.cand.zScore)}`
+                        : `, the others at z ${range(
+                            pieces.slice(1).map((p) => p.cand.zScore),
+                            fmtZ,
+                          )}`
+                    } among the alignments tried.`
+                  : `It stands out at z ${fmtZ(timing.first.cand.zScore)} among the ${fmtInt(offsetsTried(a))} alignments tried.`}{' '}
+                Among that many, one always scores highest, so no chance-match probability is given.
+              </p>
+            ) : (
+              <p>
+                {MATCH_REASON[a.match.reason ?? 'weak_peak']}{' '}
+                {a.match.reason === 'no_reference_for_grid' &&
+                  hz === 60 &&
+                  'Open per-second grid records exist mainly for 50 Hz grids, so 60 Hz recordings get the grid and break checks only.'}
+                {searched &&
+                  keepUnits(` Searched ${searchedSpan(searched)}, ${fmtInt(offsetsTried(a))} alignments.`)}
+              </p>
+            )}
+          </div>
+          {timing && !spliced && (
             <ClockSection
               a={a}
               stretches={stretches}
@@ -703,115 +748,38 @@ export function Report({ d }: { d: CaseDetail }) {
               fig={3}
               caption={
                 <>
-                  {pieces.length === 2 ? 'Both' : `All ${pieces.length}`} pieces of the recording
-                  placed where each fits on the {timing.first.cand.area} grid record, recording
-                  solid and record dashed.{' '}
-                  {missingJoints.length > 0 &&
-                    'The grey band is time the record covers and the recording does not. '}
+                  The recording placed on the {timing.first.cand.area} record (dark line), the
+                  recording in blue beneath.{agreement}
                 </>
               }
-              mean={mean}
             />
-          </>
-        ) : (
-          <div className="prose">
-            <p>
-              {cuts.length
-                ? timing
-                  ? 'The pieces either side of the cut could not each be placed on the grid record, so the gap between them cannot be measured.'
-                  : `${MATCH_REASON[a.match.reason ?? 'weak_peak']} Without a placement for each piece, the gap between them cannot be measured.`
-                : 'Not measured. A gap is measured between the pieces either side of a cut, and no cut was detected.'}
-            </p>
-          </div>
-        )}
-      </section>
-
-      <section id="when" className="section" aria-labelledby="when-h">
-        <h2 id="when-h" className="h2">
-          <span className="h2__no">4</span>When was it recorded?
-        </h2>
-        <div className="prose">
-          {!matchDone ? (
-            <p className="muted">Matching against grid records.</p>
-          ) : timing ? (
-            <p>
-              {backJoints.length
-                ? `Piece 1 fits the ${timing.first.cand.area} record from ${fmtTime(timing.recordingStartUtc)} on ${fmtDate(timing.recordingStartUtc)}; the table in section 3 gives each piece its own time, because repeated audio has no single start.`
-                : `If it was recorded on ${fmtDate(timing.recordingStartUtc)}, it started at ${fmtTime(timing.recordingStartUtc)}: a candidate start, to the record's resolution of ${plural(timing.resolutionSec, 'second')}.`}{' '}
-              {pieces.length
-                ? `Piece 1 stands out at z ${fmtZ(pieces[0]!.cand.zScore)}${
-                    pieces.length === 2
-                      ? ` and piece 2 at z ${fmtZ(pieces[1]!.cand.zScore)}`
-                      : pieces.length > 2
-                        ? `, the others at z ${range(
-                            pieces.slice(1).map((p) => p.cand.zScore),
-                            fmtZ,
-                          )}`
-                        : ''
-                  } among the alignments tried.`
-                : `It stands out at z ${fmtZ(timing.first.cand.zScore)} among the ${fmtInt(offsetsTried(a))} alignments tried.`}{' '}
-              {searched &&
-                `Only ${searchedSpan(searched)} was searched, so a match on another day cannot be ruled out.`}{' '}
-              No chance-match probability is given: the z scale has not been calibrated against
-              casework, and among {fmtInt(offsetsTried(a))} alignments one will always score
-              highest. The readings come from overlapping frames, which makes r and z look stronger
-              than independent samples would.
-            </p>
-          ) : (
-            <p>
-              {MATCH_REASON[a.match.reason ?? 'weak_peak']}{' '}
-              {a.match.reason === 'no_reference_for_grid' &&
-                hz === 60 &&
-                'Open per-second grid records exist mainly for 50 Hz grids, so 60 Hz recordings get the grid and cut checks only.'}
-              {searched &&
-                ` Searched ${searchedSpan(searched)}, ${fmtInt(offsetsTried(a))} alignments.`}
-            </p>
           )}
-        </div>
-        {timing && !spliced && (
-          <ClockSection
-            a={a}
-            stretches={stretches}
-            series={series}
-            cursor={clock}
-            onCursor={setClock}
-            fig={3}
-            caption={
-              <>
-                The recording placed where it fits on the {timing.first.cand.area} grid record,
-                recording solid and record dashed.{' '}
-              </>
-            }
-            mean={mean}
-          />
-        )}
-        {whole && a.match.overlay && matchDone && (
-          <details className="disclose">
-            <summary>
-              Whole-recording alignment and the{' '}
-              {plural(a.match.candidates.length - 1, 'other placement')} considered
-            </summary>
-            {spliced && firstCut && (
-              <figure className="figure">
-                <OverlayFigure
-                  a={a}
-                  whole={whole}
-                  cutSec={firstCut.timeSec}
-                  label={`The whole recording laid on its best single alignment, from ${fmtTime(whole.startUtc)}; after ${fmtClock(firstCut.timeSec)} the curves part.`}
-                />
-                <figcaption className="caption">
-                  <b>Fig. 4.</b> The whole recording laid on one alignment from{' '}
-                  {fmtTime(whole.startUtc)} (r {fmtR(whole.cand.correlation)}). The curves agree
-                  until the cut at {fmtClock(firstCut.timeSec)}, then part; the hatched area is
-                  where this alignment no longer fits. Across a cut one alignment cannot be right,
-                  so the per-piece placements above are the basis for the time, and this is shown
-                  for comparison only.
-                </figcaption>
-              </figure>
-            )}
-            <Candidates a={a} spliced={spliced} />
-          </details>
-        )}
+          {whole && a.match.overlay && matchDone && (
+            <details className="disclose">
+              <summary>
+                Whole-recording alignment and the{' '}
+                {plural(a.match.candidates.length - 1, 'other placement')} considered
+              </summary>
+              {spliced && firstCut && (
+                <figure className="figure">
+                  <OverlayFigure
+                    a={a}
+                    whole={whole}
+                    cutSec={firstCut.timeSec}
+                    label={`The whole recording laid on its best single alignment, from ${fmtTime(whole.startUtc)}; after ${fmtIn(firstCut.timeSec)} the curves part.`}
+                  />
+                  <figcaption className="caption">
+                    <b>Fig. 4.</b> The whole recording on its best single alignment, from{' '}
+                    {fmtTime(whole.startUtc)}. The curves part after the break; hatched is where it
+                    no longer fits. Its z ({fmtZ(whole.cand.zScore)}) is lower than piece 1&rsquo;s
+                    because one alignment must also span the piece after the break.
+                  </figcaption>
+                </figure>
+              )}
+              <Candidates a={a} spliced={spliced} />
+            </details>
+          )}
+        </section>
       </section>
 
       {complete && <Appendix d={d} a={a} timing={timing} series={series.data ?? null} />}
@@ -822,13 +790,13 @@ export function Report({ d }: { d: CaseDetail }) {
 function PiecesTable({ pieces, joints, res }: { pieces: Piece[]; joints: Joint[]; res: number }) {
   return (
     <>
-      <p className="table-caption">Each piece matched on its own; times UTC.</p>
+      <p className="table-caption">Each piece matched on its own; grid record times in UTC.</p>
       <div className="scroller" role="region" aria-label="Pieces" tabIndex={0}>
         <table className="table stack">
           <thead>
             <tr>
               <th scope="col">Piece</th>
-              <th scope="col">In the recording</th>
+              <th scope="col">Into the recording</th>
               <th scope="col">On the grid record</th>
               <th scope="col" className="num">
                 Match (r)
@@ -850,7 +818,7 @@ function PiecesTable({ pieces, joints, res }: { pieces: Piece[]; joints: Joint[]
                   <td data-label="Piece" className="num-text">
                     {i + 1}
                   </td>
-                  <td data-label="In the recording" className="nowrap num-text">
+                  <td data-label="Into the recording" className="nowrap num-text">
                     {fmtClock(p.startSec)} to {fmtClock(p.endSec)}
                   </td>
                   <td data-label="On the grid record" className="nowrap num-text">
@@ -871,7 +839,9 @@ function PiecesTable({ pieces, joints, res }: { pieces: Piece[]; joints: Joint[]
                       'continuous'
                     ) : (
                       <span className="alarm">
-                        {shift(Math.round(j.shiftSec), res)}, {JOINT_WORD[j.kind]}
+                        {keepUnits(
+                          `${fmtLength(Math.abs(Math.round(j.shiftSec)))} ${JOINT_WORD[j.kind]}, ± ${2 * res} s`,
+                        )}
                       </span>
                     )}
                   </td>
@@ -893,7 +863,6 @@ function ClockSection({
   onCursor,
   fig,
   caption,
-  mean,
 }: {
   a: AnalyzeResult;
   stretches: Stretch[];
@@ -902,8 +871,9 @@ function ClockSection({
   onCursor: (v: number | null) => void;
   fig: number;
   caption: ReactNode;
-  mean: number | null;
 }) {
+  const mean =
+    series.data && stretches.length ? meanDifference(a, stretches, series.data) : null;
   return (
     <figure className="figure" id={`fig-${fig}`}>
       {series.data ? (
@@ -923,8 +893,7 @@ function ClockSection({
         </p>
       )}
       <figcaption className="caption">
-        <b>Fig. {fig}.</b> {caption}The record is averaged over {fmtInt(a.enf.frameSec)}&nbsp;s, the
-        length of each recording reading. Below, the recording minus the record.
+        <b>Fig. {fig}.</b> {caption}
       </figcaption>
     </figure>
   );
@@ -937,19 +906,17 @@ function Candidates({ a, spliced }: { a: AnalyzeResult; spliced: boolean }) {
   const start = (c: (typeof shown)[number]) =>
     new Date(Date.parse(c.startUtc) - (c.alignSec ?? a.enf.timesSec[0] ?? 0) * 1000).toISOString();
   const top = a.match.candidates[0];
-  const rivals = top
-    ? a.match.candidates.slice(1).filter((c) => c.correlation > top.correlation)
-    : [];
-  const rival = rivals[0];
+  const rival = top
+    ? a.match.candidates.slice(1).find((c) => c.correlation > top.correlation)
+    : undefined;
   return (
     <div className="candidates">
       <p className="table-caption">
-        {s ? `${s.area} record, ${searchedSpan(s)}. ` : ''}Whole-recording placements, ranked by z,
-        how far each stands out from the {fmtInt(offsetsTried(a))} tried. Start is the
-        recording&rsquo;s first instant, UTC.
+        {s ? `${s.area} record, ${searchedSpan(s)}. ` : ''}Whole-recording placements ranked by z;
+        start is the recording&rsquo;s first instant, UTC.
       </p>
       <div className="scroller" role="region" aria-label="Placements considered" tabIndex={0}>
-        <table className="table table--dense">
+        <table className="table table--dense candidates__table">
           <thead>
             <tr>
               <th scope="col" className="num" aria-sort="descending">
@@ -962,6 +929,7 @@ function Candidates({ a, spliced }: { a: AnalyzeResult; spliced: boolean }) {
               <th scope="col" className="num">
                 Match (r)
               </th>
+              <th scope="col">Note</th>
             </tr>
           </thead>
           <tbody>
@@ -975,31 +943,24 @@ function Candidates({ a, spliced }: { a: AnalyzeResult; spliced: boolean }) {
                   <td className="nowrap num-text">
                     {fmtDate(start(c))}, {fmtTime(start(c))}
                   </td>
-                  <td className="num">
-                    {fmtR(c.correlation)}
-                    {higher && <span className="flag"> higher r</span>}
-                  </td>
+                  <td className="num">{fmtR(c.correlation)}</td>
+                  <td className="muted">{higher ? 'higher r than the top placement' : ''}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      {rival && top && (
-        <p className="footnote footnote--plain">
-          The placement from {fmtTime(start(rival))} has a higher r ({fmtR(rival.correlation)}) than
-          the top one ({fmtR(top.correlation)}) but stands out less (z {fmtZ(rival.zScore)} against{' '}
-          {fmtZ(top.zScore)}): its neighbouring placements fit almost as well, so it does not single
-          out one moment.{' '}
-          {spliced
-            ? 'Neither is the basis for the time above, which comes from placing each piece on its own; across a cut, no whole-recording alignment can fit throughout.'
-            : 'Ranking by z is the engine’s rule; a reviewer weighing r instead should consider this placement.'}
-        </p>
-      )}
       <p className="footnote">
-        Ranked by z rather than r. A smooth stretch of hum can reach a high r at many neighbouring
-        placements, so r alone does not single one out; z measures how far a placement stands clear
-        of every other one tried.
+        Ranked by z, not r: a smooth stretch of hum reaches a high r at many neighbouring
+        placements, and z measures how far one stands clear of the rest.
+        {rival && top
+          ? ` The placement from ${fmtTime(start(rival))} has the higher r (${fmtR(rival.correlation)}) but stands out less (z ${fmtZ(rival.zScore)}). ${
+              spliced
+                ? 'Neither sets the time above, which comes from placing each piece on its own.'
+                : 'A reviewer weighing r instead should consider it.'
+            }`
+          : ''}
       </p>
       {a.match.candidates.length > 3 && (
         <p className="small">

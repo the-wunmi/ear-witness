@@ -1,5 +1,12 @@
+import { GRID_REGIONS } from '@ear-witness/contracts';
 import { useReferences } from '../api/queries';
-import { ENGINE_DEFAULTS, methodRows, NO_ERROR_RATE } from '../lib/strength';
+import {
+  confidenceRule,
+  ENGINE_DEFAULTS,
+  methodRows,
+  NO_ERROR_RATE,
+  STANDINGS,
+} from '../lib/strength';
 import { daysHeld, GRID_PUBLISHERS } from '../lib/sources';
 
 export function MethodPage() {
@@ -37,11 +44,11 @@ export function MethodPage() {
             </tr>
             <tr>
               <td data-label="Can">
-                Where the hum breaks: an edit, a pause and resume, or a dropout.
+                Where the hum breaks, as an edit, a pause and resume, or a dropout does.
               </td>
               <td data-label="Cannot">
-                Why. A cut can be an honest edit; it shows material is missing, not that it was
-                hidden.
+                Which of those it was. A break can be an honest edit; it shows the recording is not
+                one continuous capture, not that anything was hidden.
               </td>
             </tr>
             <tr>
@@ -104,15 +111,60 @@ export function MethodPage() {
         </div>
       </section>
 
-      <section className="section" aria-labelledby="bars-h">
-        <h2 id="bars-h" className="h2">
-          What each finding needs
+      <section className="section" aria-labelledby="regions-h">
+        <h2 id="regions-h" className="h2">
+          Where each frequency is used
         </h2>
+        <table className="table stack">
+          <tbody>
+            {([50, 60] as const).map((hz) => (
+              <tr key={hz}>
+                <th scope="row">{hz}&nbsp;Hz</th>
+                <td>{GRID_REGIONS[hz].charAt(0).toUpperCase() + GRID_REGIONS[hz].slice(1)}.</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="section" id="bars" aria-labelledby="bars-h">
+        <h2 id="bars-h" className="h2">
+          How to read a report&rsquo;s numbers
+        </h2>
+        <dl className="method doc__defs">
+          <dt>z</dt>
+          <dd>
+            How far a value stands out from the ordinary, counted in robust standard deviations
+            (taken from the median, so one large step does not stretch the scale). For a break, the
+            ordinary is the hum&rsquo;s second-to-second wobble; for a time, it is every other
+            alignment tried.
+          </dd>
+          <dt>r</dt>
+          <dd>
+            The correlation between the recording&rsquo;s hum and the grid record, 1.000 when they
+            move identically. A smooth stretch of hum reaches a high r at many neighbouring
+            placements, so placements are ranked by z.
+          </dd>
+          <dt>dB above noise</dt>
+          <dd>A hum peak&rsquo;s height over the noise at the frequencies beside it.</dd>
+          <dt>Confidence</dt>
+          <dd>{confidenceRule(ENGINE_DEFAULTS)}</dd>
+          <dt>&plusmn;</dt>
+          <dd>
+            The grid record&rsquo;s resolution, 1&nbsp;s for each placed piece and twice that for a
+            gap between two. Speed and clock drift are not included.
+          </dd>
+          <dt>Strength</dt>
+          <dd>
+            How far a finding&rsquo;s weakest reading clears its bar:{' '}
+            {STANDINGS.map((x) => `${x.word}, ${x.text}`).join('; ')}. It is a margin over the
+            engine&rsquo;s own bar, not a probability.
+          </dd>
+        </dl>
         <p className="doc__p">
-          Every finding in a report is printed with the reading it rests on and the value the engine
-          needs before it reports that kind of finding at all. The bars measure different things, so
-          they are shown as measured and never folded into one scale. These are the engine&rsquo;s
-          defaults; every report prints the values it used. {NO_ERROR_RATE}
+          Each kind of finding has its own bar, and the bars measure different things, so they are
+          never folded into one scale. These are the engine&rsquo;s defaults; every report lists the
+          values it used under its findings. {NO_ERROR_RATE}
         </p>
         <table className="table table--dense">
           <tbody>

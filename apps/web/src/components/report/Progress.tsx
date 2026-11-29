@@ -1,10 +1,12 @@
-import { type CaseDetail, claimEntered } from '@ear-witness/contracts';
+import { type CaseDetail, claimEntered, type ClaimPart } from '@ear-witness/contracts';
 import { useEffect, useState } from 'react';
+import { useElementWidth } from '../../hooks/useElementWidth';
 import { VISIBLE_STEPS } from '../../lib/copy';
-import { fmtClock } from '../../lib/format';
+import { fmtClock, fmtIn } from '../../lib/format';
 import { FileLine } from './Exhibit';
-import { ClaimLine } from './parts';
+import { ClaimLedger } from './parts';
 import { Findings, pendingRow } from './Findings';
+import { Ruling } from './charts';
 import { QUESTIONS, ReportFrame, reportToc } from './ReportFrame';
 
 function useElapsed(fromIso: string, running: boolean): number {
@@ -47,7 +49,7 @@ function useAnnouncements(d: CaseDetail): string {
   if (a && a.enf.detected) {
     const n = a.edits.discontinuities.length;
     next.push(
-      `cut:Cut check finished: ${n === 0 ? 'no break found' : n === 1 ? `one cut at ${fmtClock(a.edits.discontinuities[0]!.timeSec)}` : `${n} cuts`}.`,
+      `cut:Cut check finished: ${n === 0 ? 'no break found' : n === 1 ? `one break ${fmtIn(a.edits.discontinuities[0]!.timeSec)}` : `${n} breaks`}.`,
     );
   }
   if (d.steps.some((s) => s.step === 'match' && s.status === 'succeeded'))
@@ -83,14 +85,24 @@ export function StepStrip({ d }: { d: CaseDetail }) {
   const running = d.status === 'queued' || d.status === 'running';
   const elapsed = useElapsed(d.createdAt, running);
   const steps = stepStates(d);
+  const nowAt = steps.findIndex((s) => s.state === 'now' || s.state === 'failed');
+  const now = steps[nowAt];
+  const clock = running && (
+    <span className="steps__clock">
+      {d.status === 'queued' ? 'waited' : 'elapsed'} {fmtClock(elapsed)}
+    </span>
+  );
+  if (d.status === 'queued')
+    return (
+      <p className="steps steps--line">
+        <span className="steps__now">In the queue.</span> Analysis starts when an analyser is
+        free. {clock}
+      </p>
+    );
   return (
-    <ol className="steps" aria-label="Progress">
-      {d.status === 'queued' ? (
-        <li data-state="now">
-          Waiting for an analyser<span aria-hidden="true">…</span>
-        </li>
-      ) : (
-        steps.map((s) => (
+    <>
+      <ol className="steps steps--full" aria-label="Progress">
+        {steps.map((s) => (
           <li key={s.label} data-state={s.state}>
             {s.label}
             {s.state === 'done' && <span aria-hidden="true"> ✓</span>}
@@ -105,14 +117,53 @@ export function StepStrip({ d }: { d: CaseDetail }) {
                     : ', to do'}
             </span>
           </li>
-        ))
+        ))}
+        {running && <li className="steps__end">{clock}</li>}
+      </ol>
+      <p className="steps steps--line" aria-hidden="true">
+        {now ? (
+          <>
+            {nowAt + 1} of {steps.length} · <span className="steps__now">{now.label}…</span>
+          </>
+        ) : (
+          'Finishing'
+        )}{' '}
+        · {clock}
+      </p>
+    </>
+  );
+}
+
+/** Fig. 1's frame, ruled and empty, at the height the trace will take. */
+function EmptyPlot() {
+  const [ref, width] = useElementWidth<HTMLDivElement>(900);
+  const narrow = width < 560;
+  const m = { left: narrow ? 46 : 60, right: narrow ? 4 : 16, top: 30 };
+  const plotH = narrow ? 210 : 270;
+  const height = m.top + plotH + 50;
+  const x1 = width - m.right;
+  const ticks = [0, 1, 2, 3, 4, 5, 6];
+  return (
+    <div ref={ref}>
+      <p className="readout">The hum&rsquo;s frequency is drawn here once it is traced.</p>
+      {width > 0 ? (
+        <svg className="chart" width={width} height={height} aria-hidden="true">
+          <Ruling
+            xTicks={ticks}
+            yTicks={[0, 1, 2, 3, 4]}
+            sx={(v) => m.left + (v / 6) * (x1 - m.left)}
+            sy={(v) => m.top + plotH - (v / 4) * plotH}
+            x0={m.left}
+            x1={x1}
+            y0={m.top}
+            y1={m.top + plotH}
+          />
+          <line className="baseline" x1={m.left} x2={x1} y1={m.top + plotH} y2={m.top + plotH} />
+        </svg>
+      ) : (
+        <div style={{ height }} />
       )}
-      {running && (
-        <li className="steps__clock" aria-hidden="true">
-          {fmtClock(elapsed)}
-        </li>
-      )}
-    </ol>
+    </div>
   );
 }
 
@@ -127,30 +178,39 @@ export function Progress({ d, inline = false }: { d: CaseDetail; inline?: boolea
     </div>
   );
   if (inline) return body;
+  const entered = claimEntered(d.claim);
+  const claimOf = (id: string) => {
+    if (!entered) return undefined;
+    const part: ClaimPart['part'] | null =
+      id === 'grid' ? 'place' : id === 'cut' ? 'unedited' : id === 'when' ? 'time' : null;
+    if (!part) return undefined;
+    const asked =
+      part === 'place' ? !!d.claim?.place : part === 'unedited' ? !!d.claim?.unedited : !!d.claim?.time;
+    return asked ? { pending: part } : { notClaimed: part };
+  };
   return (
-    <ReportFrame d={d} toc={reportToc(false)} actions={false}>
+    <ReportFrame
+      d={d}
+      toc={reportToc(false, false)}
+      actions={false}
+      headline={d.status === 'queued' ? 'Waiting in the queue.' : 'Being analysed.'}
+      ledger={<ClaimLedger d={d} />}
+    >
       {body}
-      <ClaimLine d={d} />
       <FileLine d={d} />
-      <section id="findings" aria-label="Findings">
+      <figure className="figure figure--lead">
+        <EmptyPlot />
+        <figcaption className="caption">
+          <b>Fig. 1.</b> The hum&rsquo;s frequency through the recording.
+        </figcaption>
+      </figure>
+      <section id="findings" className="division division--first" aria-label="Findings">
         <Findings
           caption="Findings, still being worked out"
-          withClaim={claimEntered(d.claim)}
-          rows={QUESTIONS.map((q) => pendingRow(q.id, q.label))}
+          withClaim={entered}
+          rows={QUESTIONS.map((q) => pendingRow(q.id, q.label, claimOf(q.id)))}
         />
       </section>
-      <div className="reserve" aria-hidden="true">
-        Fig. 1 appears here once the hum is traced.
-      </div>
-      {QUESTIONS.map((q) => (
-        <section key={q.id} id={q.id} className="section" aria-labelledby={`${q.id}-h`}>
-          <h2 id={`${q.id}-h`} className="h2">
-            <span className="h2__no">{q.no}</span>
-            {q.label}
-          </h2>
-          <p className="muted small">Waiting for the analysis.</p>
-        </section>
-      ))}
     </ReportFrame>
   );
 }

@@ -11,6 +11,8 @@ import {
   fmtClock,
   fmtDate,
   fmtHz,
+  fmtIn,
+  fmtLength,
   fmtMilliHz,
   fmtTime,
   fmtSpan,
@@ -23,9 +25,9 @@ import {
   cutMeasure,
   ENGINE_DEFAULTS,
   gridMeasure,
-  measureText,
   methodRows,
   NO_ERROR_RATE,
+  standing,
   timeMeasure,
   weakestCut,
 } from '../src/lib/strength';
@@ -71,6 +73,13 @@ describe('formatters', () => {
     expect(fmtHz(50.0123, 3)).toBe('50.012 Hz');
   });
 
+  it('never writes a length or an offset so it reads as a clock time', () => {
+    expect(fmtLength(120)).toBe('2 min 00 s');
+    expect(fmtLength(45)).toBe('45 s');
+    expect(fmtLength(3720)).toBe('1 h 02 min');
+    expect(fmtIn(420)).toBe('7:00 in');
+  });
+
   it('uses a true minus sign and drops it from values that round to zero', () => {
     expect(fmtMilliHz(-0.0004, 1, true)).toBe('−0.4 mHz');
     expect(fmtMilliHz(0.0004, 1, true)).toBe('+0.4 mHz');
@@ -96,26 +105,36 @@ describe('bars', () => {
   it('reads the grid on its own two bars, level and margin', () => {
     const m = gridMeasure(analysisFixture().grid, t)!;
     expect(m.readings.map((r) => r.needs)).toEqual(['10.0 dB', '3.0 dB']);
-    expect(m.readings[1]!.value).toMatch(/ over 60 Hz$/);
+    expect(m.readings[1]!.label).toBe('Lead over 60 Hz');
   });
 
   it('reads a cut by its z and its size, each against its own bar', () => {
     const cut = splicedAnalysis().edits.discontinuities[0]!;
-    expect(measureText(cutMeasure(cut, t))).toMatch(/^z 34\.5 \(needs 10\), \d+° \(needs 29°\)$/);
-    expect(cutMeasure(cut, t).ratio).toBeCloseTo(3.45, 2);
-    expect(weakestCut([cut, { ...cut, zScore: 12 }], t)!.readings[0]!.value).toBe('z 12.0');
+    const m = cutMeasure(cut, t);
+    expect(m.readings.map((r) => [r.label, r.value, r.needs])).toEqual([
+      ['Stands out (z)', '34.5', '10'],
+      ['Phase jump', expect.stringMatching(/^\d+°$/), '29°'],
+    ]);
+    expect(m.ratio).toBeCloseTo(3.45, 2);
+    expect(weakestCut([cut, { ...cut, zScore: 12 }], t)!.readings[0]!.value).toBe('12.0');
   });
 
-  it('reads a placement by z and r without folding them into a word', () => {
+  it('names how far a reading clears its bar, never as a probability', () => {
     const c = splicedAnalysis().match.candidates[0]!;
-    expect(measureText(timeMeasure({ ...c, zScore: 8.9, correlation: 0.997 }, t))).toBe(
-      'z 8.9 (needs 5), r 0.997 (needs 0.80)',
-    );
+    const m = timeMeasure({ ...c, zScore: 8.9, correlation: 0.997 }, t);
+    expect(m.readings.map((r) => `${r.label} ${r.value} / ${r.needs}`)).toEqual([
+      'Stands out (z) 8.9 / 5',
+      'Match (r) 0.997 / 0.80',
+    ]);
+    expect(standing(m.ratio)).toBe('at its bar');
+    expect(standing(4)).toBe('well above its bar');
+    expect(standing(2.5)).toBe('above its bar');
+    expect(standing(0.9)).toBe('below its bar');
   });
 
   it('publishes the bars and claims no error rate', () => {
     const rows = methodRows(t, 8);
-    expect(rows.find((r) => r.finding === 'Was it cut?')!.rule).toContain('z 10 and 29°');
+    expect(rows.find((r) => r.finding === 'Does the hum break?')!.rule).toContain('z 10 and 29°');
     expect(rows.find((r) => r.finding === 'Hum in a frame')!.rule).toContain('8 s frame');
     expect(rows.some((r) => /one scale/.test(r.rule))).toBe(false);
     expect(NO_ERROR_RATE).toContain('no error rate is claimed');

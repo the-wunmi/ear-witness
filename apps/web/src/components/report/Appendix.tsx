@@ -2,7 +2,7 @@ import type { AnalyzeResult, CaseDetail, ReferenceSeries } from '@ear-witness/co
 import { plateCaption, VISIBLE_STEPS } from '../../lib/copy';
 import { fmtDb, fmtInt, fmtMilliHz, fmtMs, fmtNum, fmtUtc, plural } from '../../lib/format';
 import { offsetsTried, searchedSpan, type Timing } from '../../lib/report';
-import { methodRows, NO_ERROR_RATE, thresholdsOf } from '../../lib/strength';
+import { thresholdsOf } from '../../lib/strength';
 import { Provenance } from './Exhibit';
 
 type Limit = [string, string];
@@ -19,13 +19,13 @@ function caseLimits(a: AnalyzeResult, timing: Timing | null): Limit[] {
     ]);
   if (cuts)
     out.push([
-      'Why it was cut',
-      'A cut can be an honest edit, a pause and resume, or a dropout. It shows that the recording is not one continuous capture, not that anything was hidden.',
+      'Why the hum breaks',
+      'A break can be an honest edit, a pause and resume, or a dropout. It shows that the recording is not one continuous capture, not that anything was hidden.',
     ]);
   else
     out.push([
       'Small cuts',
-      'A cut that lands at a matching phase and frequency can be missed, so finding no cut is weaker evidence than finding one.',
+      'A cut that lands at a matching phase and frequency can be missed, so finding no break is weaker evidence than finding one.',
     ]);
   return out;
 }
@@ -33,7 +33,7 @@ function caseLimits(a: AnalyzeResult, timing: Timing | null): Limit[] {
 const GENERAL: Limit[] = [
   [
     'Where on the grid',
-    'A grid spans many countries. The hum can rule out countries on the other frequency; it cannot place a recording within its own grid.',
+    'A grid spans many countries. Hum on one frequency is not consistent with a grid on the other as its source, but it cannot place a recording within its own grid.',
   ],
   [
     'The people',
@@ -52,7 +52,7 @@ const GENERAL: Limit[] = [
 const UNCHECKED: Limit[] = [
   [
     'Speed and clock drift',
-    'A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, shifts the whole trace. No speed correction was tried.',
+    'A recorder whose clock runs fast or slow, or a copy played back at the wrong speed, stretches the whole trace: 0.1% over 12 minutes is already 0.7 s. No speed correction was tried, so each ± covers the grid record’s resolution only.',
   ],
   [
     'Where the hum came from',
@@ -83,8 +83,8 @@ function LimitList({ items }: { items: Limit[] }) {
 
 export function Limits({ a, timing }: { a: AnalyzeResult; timing: Timing | null }) {
   return (
-    <section id="limits" className="section" aria-labelledby="limits-h">
-      <h2 id="limits-h" className="h2">
+    <section id="limits" className="division" aria-labelledby="limits-h">
+      <h2 id="limits-h" className="division__h">
         What this cannot tell you
       </h2>
       <h3 className="h3 limits__h">For this recording</h3>
@@ -128,15 +128,15 @@ export function Appendix({
   return (
     <>
       <Limits a={a} timing={timing} />
-      <section id="method" className="section" aria-labelledby="method-h">
-        <h2 id="method-h" className="h2">
+      <section id="method" className="division" aria-labelledby="method-h">
+        <h2 id="method-h" className="division__h">
           Method and provenance
         </h2>
         <Provenance d={d} a={a} series={series} />
         <dl className="method">
           <dt>Tracing</dt>
           <dd>
-            A short-time spectrum in {fmtNum(a.params.frameSec, 0)} s frames every{' '}
+            A short-time spectrum in {fmtNum(a.params.frameSec, 0)}&nbsp;s frames every{' '}
             {fmtNum(a.params.hopSec, 0)} s around harmonics{' '}
             {a.enf.harmonicsUsed.join(', ') || a.params.harmonics.join(', ')} of {a.grid.nominalHz}{' '}
             Hz. A frame counts when its hum is {fmtDb(t.frameSnrDb)} above the noise beside it.
@@ -152,7 +152,7 @@ export function Appendix({
               <dt>Time search</dt>
               <dd>
                 Searched {fmtUtc(s.startUtc)} to {fmtUtc(s.endUtc)}, {fmtInt(offsetsTried(a))}{' '}
-                alignments, at the record&rsquo;s {s.periodSec ? `${fmtNum(s.periodSec, 0)} s` : ''}{' '}
+                alignments, at the record&rsquo;s {s.periodSec ? `${fmtNum(s.periodSec, 0)}\u00a0s` : ''}{' '}
                 resolution. Each placement scores r, the correlation of the two curves, and z, how
                 far that r stands out from all the others tried. The record is averaged over the
                 same {fmtNum(a.params.frameSec, 0)} s as each reading before it is compared.
@@ -161,21 +161,8 @@ export function Appendix({
           )}
           <dt id="method-bars">Bars</dt>
           <dd>
-            <p className="method__lead">
-              The value each kind of finding must reach before it is reported. They measure
-              different things and are not one scale. {NO_ERROR_RATE}
-            </p>
-            <table className="table table--dense">
-              <caption className="sr-only">What each finding needs</caption>
-              <tbody>
-                {methodRows(t, a.params.frameSec).map((r) => (
-                  <tr key={r.finding}>
-                    <th scope="row">{r.finding}</th>
-                    <td>{r.rule}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            Each reading and the bar it had to pass are listed under the findings, from the values
+            this analysis used. <a href="/method#bars">Method</a> explains how each bar is set.
           </dd>
           <dt>Practice</dt>
           <dd>

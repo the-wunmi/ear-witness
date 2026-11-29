@@ -15,18 +15,18 @@ function Sources({ refs }: { refs: ReferencesResponse | undefined }) {
   return (
     <p className="sources">
       {held.length
-        ? `Timing searches ${held.map((s) => `the ${s.area} record for ${daysHeld(s)}`).join(' and ')}. Operators publish ${
+        ? `Timing searches ${held.map((s) => `the ${s.area} record for ${daysHeld(s)}${s.days === 1 ? ' only' : ''}`).join(' and ')}. Operators publish ${
             held.length === 1 && GRID_PUBLISHERS[held[0]!.source]
               ? GRID_PUBLISHERS[held[0]!.source]!.lag
               : 'weeks after the month ends'
           }, so recent recordings cannot be timed yet.`
-        : 'No grid record is held yet, so recordings get the grid and cut checks but no time.'}{' '}
-      <Link to="/method">Method and sources</Link>
+        : 'No grid record is held yet, so recordings get the grid and break checks but no time.'}
     </p>
   );
 }
 
-function Recent() {
+/** The last few reports this browser opened, each with what it found. */
+export function Recent({ heading = 'Your recent cases' }: { heading?: string }) {
   const slugs = useMySlugs();
   const list = useMyCases(slugs.slice(0, 3));
   const items = list.data?.items ?? [];
@@ -34,15 +34,18 @@ function Recent() {
   return (
     <section className="home__recent" aria-labelledby="recent-h">
       <h2 id="recent-h" className="home__h">
-        Your recent cases
+        {heading}
       </h2>
       <ul className="recent">
-        {items.map((c: CaseSummary) => (
-          <li key={c.slug}>
-            <Link to={`/cases/${c.slug}`}>{c.title}</Link>
-            <span className={caseResult(c).alarm ? 'alarm' : 'muted'}>{caseResult(c).text}</span>
-          </li>
-        ))}
+        {items.map((c: CaseSummary) => {
+          const r = caseResult(c);
+          return (
+            <li key={c.slug}>
+              <Link to={`/cases/${c.slug}`}>{c.title}</Link>
+              <span className={r.alarm ? 'alarm' : 'muted'}>{r.text}</span>
+            </li>
+          );
+        })}
       </ul>
       {slugs.length > 3 && (
         <p className="small">
@@ -56,33 +59,16 @@ function Recent() {
 function Example({ slug }: { slug: string | null | undefined }) {
   const ex = useExampleCase(slug);
   const d = ex.data;
-  if (slug && d && d.status === 'completed' && d.analysis?.enf.detected) {
-    return (
-      <section className="home__example" aria-labelledby="example-h">
-        <div className="home__example-head">
-          <h2 id="example-h" className="home__h">
-            A finished report: <q>{d.title}</q>
-          </h2>
-          <Link to={`/cases/${d.slug}`}>Open the full report</Link>
-        </div>
-        <Excerpt d={d} />
-      </section>
-    );
-  }
-  if (slug && ex.isPending) return <div className="home__example reserve" aria-hidden="true" />;
+  if (!slug || !d || d.status !== 'completed' || !d.analysis?.enf.detected) return null;
   return (
     <section className="home__example" aria-labelledby="example-h">
       <div className="home__example-head">
         <h2 id="example-h" className="home__h">
-          What a report shows
+          A finished report: <q>{d.title}</q>
         </h2>
+        <Link to={`/cases/${d.slug}`}>Open the full report</Link>
       </div>
-      <ExampleFigure />
-      <p className="caption">
-        <b>Fig. 1</b> as a report draws it, from the engine&rsquo;s output on a 12-minute synthetic
-        test recording with two minutes removed at 7:00. The hum&rsquo;s frequency wanders as the
-        grid does; at the join its phase jumps.
-      </p>
+      <Excerpt d={d} />
     </section>
   );
 }
@@ -92,13 +78,24 @@ export function HomePage() {
   const refs = useReferences();
   return (
     <div className="home">
-      <section className="home__intake" aria-labelledby="home-h">
-        <h1 id="home-h" className="home__lede">
-          Mains hum in a recording tells which grid it was made on, where it was cut, and when.
-        </h1>
-        <IntakeForm config={config.data} />
-        <Sources refs={refs.data} />
-      </section>
+      <div className="home__top">
+        <section className="home__intake" aria-labelledby="home-h">
+          <h1 id="home-h" className="home__lede">
+            Mains hum in a recording tells which grid it was made on, where it breaks, and when.
+          </h1>
+          <IntakeForm config={config.data} />
+        </section>
+        <figure className="home__figure" aria-labelledby="example-cap">
+          <p className="home__kicker">What comes back</p>
+          <ExampleFigure />
+          <figcaption className="caption" id="example-cap">
+            <b>Example.</b> The engine&rsquo;s trace of a 12-minute synthetic test recording with
+            two minutes removed 7:00 in. The hum&rsquo;s frequency wanders as the grid does; at the
+            join its phase jumps, and the report marks the break.
+          </figcaption>
+          <Sources refs={refs.data} />
+        </figure>
+      </div>
       <Recent />
       {config.data && <Example slug={config.data.exampleCase} />}
     </div>

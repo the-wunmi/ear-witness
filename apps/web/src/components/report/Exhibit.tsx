@@ -46,6 +46,9 @@ export function FileLine({ d }: { d: CaseDetail }) {
   return (
     <p className="fileline">
       <span>
+        Report <span className="mono">{d.slug}</span>
+      </span>
+      <span>
         {!m && !d.received && d.sourceUrl ? (
           <>
             Link to <span className="fileline__name">{host(d.sourceUrl) ?? d.sourceUrl}</span>
@@ -93,12 +96,9 @@ export function Provenance({
   const t = thresholdsOf(a);
   const searched = a?.match.searched[0] ?? null;
   const held = searched ? refs.data?.sources.find((s) => s.source === searched.source) : undefined;
-  const source =
-    d.sourceType === 'url'
-      ? m?.fetchedVia === 'apify'
-        ? 'Downloaded from a post at this link by a media extractor'
-        : 'Downloaded from this link'
-      : 'Uploaded to this station';
+  const fetched = d.steps.find((x) => x.step === 'fetch')?.finishedAt ?? null;
+  const via =
+    m?.fetchedVia === 'apify' ? 'Downloaded by a media extractor from a post at' : 'Downloaded from';
   return (
     <dl className="exhibit" id="provenance" aria-label="Provenance">
       <dt>File</dt>
@@ -106,24 +106,43 @@ export function Provenance({
         {keepUnits(
           [
             fileName(d),
-            formatOf(m?.format ?? null),
             m ? fmtDuration(m.durationSec) : null,
             fmtBytes(m?.sizeBytes ?? d.received?.sizeBytes ?? null),
-            m?.originalSampleRate ? `${fmtInt(m.originalSampleRate)} Hz` : null,
           ]
             .filter((x) => x && x !== '—')
             .join(', '),
         )}
+        {m && (
+          <span className="exhibit__day">
+            {keepUnits(
+              [
+                formatOf(m.format) ? `Container and codec: ${formatOf(m.format)}` : null,
+                m.originalSampleRate
+                  ? `native sample rate ${fmtInt(m.originalSampleRate)} Hz`
+                  : null,
+                `analysis rate ${fmtInt(m.analysisSampleRate)} Hz, mono`,
+              ]
+                .filter(Boolean)
+                .join('; '),
+            )}
+            .
+          </span>
+        )}
+        <span className="exhibit__note">
+          Bit depth, channel count, encoder tags and embedded timestamps are not read by this
+          version.
+        </span>
       </dd>
       <dt>Source</dt>
       <dd>
-        {source}
-        {d.sourceUrl && (
+        {d.sourceType === 'url' ? (
           <>
-            : <span className="mono">{d.sourceUrl}</span>
+            {via} <span className="mono">{d.sourceUrl}</span>
+            {fetched ? `, ${fmtUtc(fetched)}` : ''}. HTTP response headers are not kept.
           </>
+        ) : (
+          'Uploaded through this station’s web form. Ear Witness has no accounts, so the uploader is not identified.'
         )}
-        .
       </dd>
       {(m || d.received) && (
         <>

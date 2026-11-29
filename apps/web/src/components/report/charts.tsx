@@ -90,8 +90,9 @@ export function YAxis({
 
 /**
  * A figure the reader can step through: a slider over the x domain, driven by pointer, touch and
- * keys (arrows one step, Page Up/Down a big step, Home/End the ends). The readout line above it
- * always holds something, so nothing moves when the reader starts pointing.
+ * keys (arrows one step, Page Up/Down a big step, Home/End the ends). The summary line above it
+ * never changes, so nothing moves when the reader starts pointing; the value at the cursor is
+ * drawn in the plot, beside the cursor.
  */
 export function Scrubber({
   label,
@@ -102,8 +103,7 @@ export function Scrubber({
   value,
   onChange,
   valueText,
-  readout,
-  idle,
+  summary,
   pxToValue,
   children,
 }: {
@@ -115,9 +115,7 @@ export function Scrubber({
   value: number | null;
   onChange: (v: number | null) => void;
   valueText: string;
-  readout: ReactNode;
-  /** Shown while no position is chosen. */
-  idle: ReactNode;
+  summary: ReactNode;
   pxToValue: (px: number) => number;
   children: ReactNode;
 }) {
@@ -146,9 +144,7 @@ export function Scrubber({
   };
   return (
     <div className="plot">
-      <p className="readout" aria-hidden="true">
-        {value === null ? <span className="readout__idle">{idle}</span> : readout}
-      </p>
+      <p className="readout">{summary}</p>
       <span id={help} className="sr-only">
         Arrow keys move one second, Page Up and Page Down one minute, Home and End to the ends.
       </span>
@@ -174,6 +170,49 @@ export function Scrubber({
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * The cursor: a hairline through the plot with a handle at the top, which carries the focus ring,
+ * and the value at that point set beside it, flipping sides near the right edge.
+ */
+export function Cursor({
+  x,
+  y0,
+  y1,
+  x0,
+  x1,
+  lines,
+  dotY,
+}: {
+  x: number;
+  y0: number;
+  y1: number;
+  x0: number;
+  x1: number;
+  lines: string[];
+  dotY?: number | null;
+}) {
+  const w = Math.max(...lines.map((l) => l.length)) * 6.3 + 14;
+  const h = lines.length * 15 + 8;
+  const flip = x + 10 + w > x1;
+  const bx = Math.max(x0, flip ? x - 10 - w : x + 10);
+  const by = y0 + 8;
+  return (
+    <g className="cursor-g">
+      <line className="cursor" x1={x} x2={x} y1={y0} y2={y1} />
+      <rect className="handle" x={x - 4} y={y0 - 9} width={8} height={9} />
+      {dotY !== null && dotY !== undefined && (
+        <circle className="cursor-dot" cx={x} cy={dotY} r={3.5} />
+      )}
+      <rect className="cursor-label" x={bx} y={by} width={w} height={h} />
+      {lines.map((l, i) => (
+        <text key={l} x={bx + 7} y={by + 17 + i * 15} className={i === 0 ? 'label-strong' : undefined}>
+          {l}
+        </text>
+      ))}
+    </g>
   );
 }
 

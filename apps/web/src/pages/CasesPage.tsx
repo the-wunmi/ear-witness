@@ -1,43 +1,51 @@
-import { type CaseSummary, checkClaim } from '@ear-witness/contracts';
-import { Fragment, useEffect, useState } from 'react';
+import { type CaseSummary, checkClaim, type ClaimPart } from '@ear-witness/contracts';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import { describeError } from '../api/client';
 import { useMyCases } from '../api/queries';
-import { VISIBLE_STEPS } from '../lib/copy';
-import { fmtClock, fmtDate, fmtTime, plural } from '../lib/format';
+import { NOT_CLAIMED, VERDICT_WORD, verdictPhrase, VISIBLE_STEPS } from '../lib/copy';
+import { fmtDate, fmtDuration, fmtIn, fmtLength, fmtTime, fmtUtc, plural } from '../lib/format';
 import { forgetCase, rememberCase, useMySlugs } from '../lib/mine';
 import { shiftTotals } from '../lib/report';
 
-const UNDO_MS = 10_000;
-
-function claimCell(c: CaseSummary): { text: string; against: boolean } {
-  if (!c.claim) return { text: 'not claimed', against: false };
-  if (c.status !== 'completed') return { text: 'not checked yet', against: false };
+/** The claim check in the report's own words: "Place: consistent; Unedited: not consistent". */
+function claimCell(c: CaseSummary): { text: string; against: boolean; parts: ClaimPart[] } {
+  if (!c.claim) return { text: NOT_CLAIMED, against: false, parts: [] };
+  if (c.status !== 'completed') return { text: 'not yet assessed', against: false, parts: [] };
   const parts = checkClaim(c.claim, c.gridHz, c.enfDetected, c.brief);
-  const bad = parts.filter((p) => p.verdict === 'contradicts').map((p) => p.part);
-  const name = {
-    place: 'the claimed place',
-    unedited: 'one unedited recording',
-    time: 'the claimed time',
+  return {
+    text: parts.map((p) => verdictPhrase(p.part, VERDICT_WORD[p.verdict])).join('; '),
+    against: parts.some((p) => p.verdict === 'contradicts'),
+    parts,
   };
-  if (bad.length)
-    return { text: `inconsistent with ${bad.map((b) => name[b]).join(' and ')}`, against: true };
-  if (parts.every((p) => p.verdict === 'consistent')) return { text: 'consistent', against: false };
-  return { text: 'partly cannot tell', against: false };
 }
 
-/** "cut at 7:00, 2:00 missing" or "7 cuts; 8:00 missing in 4 gaps; 3 jumps back". */
+/** Each part in its own words, red only where the hum is not consistent with it. */
+function ClaimWords({ parts }: { parts: ClaimPart[] }) {
+  return (
+    <>
+      {parts.map((p, i) => (
+        <span key={p.part} className={p.verdict === 'contradicts' ? 'alarm' : undefined}>
+          {verdictPhrase(p.part, VERDICT_WORD[p.verdict])}
+          {i < parts.length - 1 ? '; ' : ''}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** "break 7:00 in, 2 min 00 s missing" or "7 breaks; 8 min 00 s missing in 4 gaps; 3 jumps back". */
 export function cutCell(c: CaseSummary): string {
   const b = c.brief;
   if (!b || b.editsStatus === 'not_assessed') return 'cannot tell';
-  if (!b.cutsSec.length) return 'none detected';
+  if (!b.cutsSec.length) return 'no break found';
   const t = shiftTotals(b.shiftsSec);
   const parts = [
-    b.cutsSec.length === 1 ? `cut at ${fmtClock(b.cutsSec[0]!)}` : `${b.cutsSec.length} cuts`,
+    b.cutsSec.length === 1 ? `break ${fmtIn(b.cutsSec[0]!)}` : `${b.cutsSec.length} breaks`,
   ];
-  if (t.missingJoints === 1) parts.push(`${fmtClock(t.missingSec)} missing`);
+  if (t.missingJoints === 1) parts.push(`${fmtLength(t.missingSec)} missing`);
   else if (t.missingJoints > 1)
-    parts.push(`${fmtClock(t.missingSec)} missing in ${t.missingJoints} gaps`);
+    parts.push(`${fmtLength(t.missingSec)} missing in ${t.missingJoints} gaps`);
   if (t.backJoints) parts.push(plural(t.backJoints, 'jump back', 'jumps back'));
   return parts.join(t.backJoints || t.missingJoints > 1 ? '; ' : ', ');
 }
@@ -56,45 +64,76 @@ function failureText(c: CaseSummary): string {
 /** One phrase for what a case found, for short lists. */
 export function caseResult(c: CaseSummary): { text: string; alarm: boolean } {
   if (c.status === 'failed') return { text: failureText(c), alarm: false };
-  if (c.status === 'queued' || c.status === 'running')
-    return { text: 'being analysed', alarm: false };
+  if (c.status === 'queued') return { text: 'in the queue', alarm: false };
+  if (c.status === 'running') return { text: 'being analysed', alarm: false };
   if (c.enfDetected === false) return { text: 'no mains hum detected', alarm: false };
-  const cut = cutCell(c);
   const claim = claimCell(c);
   return {
-    text: [c.gridHz ? `${c.gridHz} Hz` : null, cut === 'none detected' ? 'no cut detected' : cut]
-      .filter(Boolean)
-      .join(', '),
+    text: [c.gridHz ? `${c.gridHz} Hz` : null, cutCell(c)].filter(Boolean).join(', '),
     alarm: claim.against,
   };
 }
 
+function startCell(c: CaseSummary): string | null {
+  const at = c.brief?.recordingStartUtc;
+  return at ? `${fmtDate(at)}, ${fmtTime(at)}` : null;
+}
+
+/** The file a report is about, so reports with one title can be told apart. */
+function fileOf(c: CaseSummary): string {
+  const f = c.file;
+  const name = f?.name ?? (c.sourceUrl ? c.sourceUrl.replace(/^https?:\/\//, '') : null);
+  return [name, f?.durationSec ? fmtDuration(f.durationSec) : null].filter(Boolean).join(', ');
+}
+
 function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => void }) {
-  const b = c.brief;
   const claim = claimCell(c);
   const running = c.status === 'queued' || c.status === 'running';
+  const start = startCell(c);
+  const file = fileOf(c);
+  const line = running
+    ? caseResult(c).text
+    : c.status === 'failed'
+      ? failureText(c)
+      : [
+          c.enfDetected === false ? 'no mains hum detected' : cutCell(c),
+          c.gridHz ? `${c.gridHz} Hz` : null,
+          start,
+        ]
+          .filter(Boolean)
+          .join(' · ');
   return (
     <tr className="register__row">
-      <th scope="row" data-label="Case" className="register__title">
+      <th scope="row" data-label="" className="register__title">
         <Link to={`/cases/${c.slug}`}>{c.title}</Link>
+        {file && <span className="register__file">{file}</span>}
+        <span className="register__line">
+          {c.claim && c.status === 'completed' && (
+            <>
+              <ClaimWords parts={claim.parts} />.{' '}
+            </>
+          )}
+          {line}
+        </span>
       </th>
       {c.status === 'failed' ? (
-        <td data-label="Result" colSpan={4}>
+        <td className="register__wide" colSpan={4}>
           {failureText(c)}
         </td>
       ) : running ? (
-        <td data-label="Result" colSpan={4} className="muted">
-          {c.status === 'queued' ? 'Waiting for an analyser' : 'Being analysed'}
+        <td className="register__wide muted" colSpan={4}>
+          {c.status === 'queued' ? 'In the queue' : 'Being analysed'}
         </td>
       ) : (
         <>
-          <td
-            data-label="Claim"
-            className={claim.against ? 'alarm' : claim.text === 'not claimed' ? 'muted' : undefined}
-          >
-            {claim.text}
+          <td className="register__cell">
+            {claim.parts.length ? (
+              <ClaimWords parts={claim.parts} />
+            ) : (
+              <span className="muted">{claim.text}</span>
+            )}
           </td>
-          <td data-label="Grid" className="nowrap">
+          <td className="register__cell nowrap">
             {c.enfDetected === false ? (
               <span className="muted">no hum detected</span>
             ) : c.gridHz ? (
@@ -103,14 +142,11 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
               <span className="muted">cannot tell</span>
             )}
           </td>
-          <td data-label="Cut">{cutCell(c)}</td>
-          <td data-label="Candidate time">
-            {b?.recordingStartUtc ? (
+          <td className="register__cell">{cutCell(c)}</td>
+          <td className="register__cell">
+            {start ? (
               <>
-                <span className="nowrap">
-                  {fmtTime(b.recordingStartUtc, false).replace(' UTC', '')},{' '}
-                  {fmtDate(b.recordingStartUtc)}
-                </span>{' '}
+                <span className="nowrap">{start}</span>{' '}
                 <span className="muted">(candidate)</span>
               </>
             ) : (
@@ -119,15 +155,13 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
           </td>
         </>
       )}
-      <td data-label="Received" className="nowrap muted">
-        {fmtTime(c.createdAt, false).replace(' UTC', '')}
-      </td>
-      <td data-label="" className="register__forget no-print">
+      <td className="register__cell nowrap muted">{fmtTime(c.createdAt, false)}</td>
+      <td className="register__forget no-print">
         <button
           type="button"
           className="quietbtn"
           onClick={() => onRemove(c)}
-          aria-label={`Remove ${c.title} from this list`}
+          aria-label={`Remove ${c.title}, received ${fmtUtc(c.createdAt)}, from this list`}
         >
           Remove
         </button>
@@ -139,18 +173,12 @@ function Row({ c, onRemove }: { c: CaseSummary; onRemove: (c: CaseSummary) => vo
 export function CasesPage() {
   const slugs = useMySlugs();
   const list = useMyCases(slugs);
-  const [removed, setRemoved] = useState<{ slug: string; title: string; at: number } | null>(null);
+  const [removed, setRemoved] = useState<{ slug: string; title: string } | null>(null);
   const items = (list.data?.items ?? []).filter((c) => c.slug !== removed?.slug);
-
-  useEffect(() => {
-    if (!removed) return;
-    const id = setTimeout(() => setRemoved(null), UNDO_MS);
-    return () => clearTimeout(id);
-  }, [removed]);
 
   const remove = (c: CaseSummary) => {
     forgetCase(c.slug);
-    setRemoved({ slug: c.slug, title: c.title, at: Date.now() });
+    setRemoved({ slug: c.slug, title: c.title });
   };
   const undo = () => {
     if (!removed) return;
@@ -165,13 +193,15 @@ export function CasesPage() {
     else acc.push({ day, cases: [c] });
     return acc;
   }, []);
+  const oneDay = groups.length === 1;
 
   return (
     <div className="page page--wide">
       <h1 className="title">Cases</h1>
       <p className="page__intro">
-        Reports created or opened in this browser, newest first. Nothing is listed publicly: anyone
-        with a report&rsquo;s link can open it, and nobody can browse for it.
+        Reports created or opened in this browser, newest first
+        {oneDay ? `, all received ${groups[0]!.day}` : ''}. Nothing is listed publicly: anyone with
+        a report&rsquo;s link can open it, and nobody can browse for it.
       </p>
       <p className="undo" role="status">
         {removed && (
@@ -196,15 +226,15 @@ export function CasesPage() {
       ) : items.length > 0 ? (
         <>
           <div className="scroller register" role="region" aria-label="Reports" tabIndex={0}>
-            <table className="table stack">
+            <table className="table register__table">
               <thead>
                 <tr>
-                  <th scope="col">Case</th>
+                  <th scope="col">Report</th>
                   <th scope="col">Claim</th>
                   <th scope="col">Grid</th>
-                  <th scope="col">Cut</th>
-                  <th scope="col">Candidate time, UTC</th>
-                  <th scope="col">Received</th>
+                  <th scope="col">Breaks in the hum</th>
+                  <th scope="col">Candidate start</th>
+                  <th scope="col">Received, UTC</th>
                   <th scope="col">
                     <span className="sr-only">Remove</span>
                   </th>
@@ -213,12 +243,14 @@ export function CasesPage() {
               <tbody>
                 {groups.map((g) => (
                   <Fragment key={g.day}>
-                    <tr className="register__day">
-                      <th scope="colgroup" colSpan={7}>
-                        Received {g.day}
-                        <span className="muted">, {plural(g.cases.length, 'report')}</span>
-                      </th>
-                    </tr>
+                    {!oneDay && (
+                      <tr className="register__day">
+                        <th scope="colgroup" colSpan={7}>
+                          Received {g.day}
+                          <span className="muted">, {plural(g.cases.length, 'report')}</span>
+                        </th>
+                      </tr>
+                    )}
                     {g.cases.map((c) => (
                       <Row key={c.slug} c={c} onRemove={remove} />
                     ))}
@@ -228,8 +260,8 @@ export function CasesPage() {
             </table>
           </div>
           <p className="footnote">
-            A candidate time is the best fit in the grid records this station holds. Only those days
-            were searched, so a match on another day is not ruled out.
+            A candidate start is the best fit in the grid records this station holds. Only those
+            days were searched, so a match on another day is not ruled out.
           </p>
         </>
       ) : null}

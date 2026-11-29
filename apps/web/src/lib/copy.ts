@@ -1,4 +1,34 @@
-import type { MatchReason, NoEnfReason, StepName } from '@ear-witness/contracts';
+import type {
+  ClaimPart,
+  ClaimVerdict,
+  MatchReason,
+  NoEnfReason,
+  StepName,
+} from '@ear-witness/contracts';
+
+/**
+ * The one set of words for checking a claim, used on the report, its findings and the case list.
+ * A part that was not entered is "not claimed"; one still being measured is "not yet assessed".
+ */
+export const VERDICT_WORD: Record<ClaimVerdict, string> = {
+  consistent: 'consistent',
+  contradicts: 'not consistent',
+  cant_tell: 'cannot tell',
+};
+
+export const PART_LABEL: Record<ClaimPart['part'], string> = {
+  place: 'Place',
+  unedited: 'Unedited',
+  time: 'Time',
+};
+
+export const NOT_CLAIMED = 'not claimed';
+export const NOT_YET = 'not yet assessed';
+
+/** "Unedited: not consistent". */
+export function verdictPhrase(part: ClaimPart['part'], word: string): string {
+  return `${PART_LABEL[part]}: ${word}`;
+}
 
 /** Steps a reader sees while a case runs. Archive and notify are housekeeping, not evidence. */
 export const VISIBLE_STEPS: ReadonlyArray<{ step: StepName; doing: string; done: string }> = [

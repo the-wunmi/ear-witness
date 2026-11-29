@@ -47,7 +47,7 @@ function parseWith<S extends z.ZodType>(schema: S, body: unknown, what: string):
     throw new ApiRequestError(
       200,
       'contract_mismatch',
-      `The server's ${what} did not match the expected format.`,
+      `The server’s ${what} did not match the expected format.`,
       parsed.error.issues,
     );
   }

@@ -29,18 +29,36 @@ export function thresholdsOf(a: AnalyzeResult | null | undefined): EngineThresho
 
 /** One measured quantity beside the value the engine requires before it reports the finding. */
 export interface Reading {
+  /** What was measured, in words: "Stands out (z)". */
+  label: string;
   value: string;
   needs: string;
+  /** Measured over required. */
+  ratio: number;
 }
 
 /**
  * What a finding rests on, in its own units. Each kind of finding has its own bar, so the
- * readings are shown as measured and never folded into one shared scale. `ratio` (the smallest
- * measured-to-required ratio) is used only to pick the weakest of several readings of one kind.
+ * readings are shown as measured and never folded into one shared scale. `ratio` is the smallest
+ * measured-to-required ratio, which sets the finding's strength.
  */
 export interface Measure {
   readings: Reading[];
   ratio: number;
+}
+
+/** How far a reading clears its bar, in the words the report and Method use. */
+export type Standing = 'well above its bar' | 'above its bar' | 'at its bar' | 'below its bar';
+
+export const STANDINGS: ReadonlyArray<{ word: Standing; from: number; text: string }> = [
+  { word: 'well above its bar', from: 4, text: '4 times the bar or more' },
+  { word: 'above its bar', from: 2, text: '2 to 4 times the bar' },
+  { word: 'at its bar', from: 1, text: '1 to 2 times the bar' },
+  { word: 'below its bar', from: 0, text: 'under the bar: not reported as a finding' },
+];
+
+export function standing(ratio: number): Standing {
+  return (STANDINGS.find((s) => ratio >= s.from) ?? STANDINGS[STANDINGS.length - 1]!).word;
 }
 
 export function gridMargin(g: GridResult): { winner: number; loser: number; margin: number } {
@@ -60,8 +78,18 @@ export function gridMeasure(g: GridResult, t: EngineThresholds): Measure | null 
   const other = g.nominalHz === 60 ? 50 : 60;
   return {
     readings: [
-      { value: `${fmtDb(winner)} combined`, needs: fmtDb(t.gridMinCombinedSnrDb) },
-      { value: `${fmtDb(margin)} over ${other} Hz`, needs: fmtDb(t.gridMinMarginDb) },
+      {
+        label: 'Hum above noise, combined',
+        value: fmtDb(winner),
+        needs: fmtDb(t.gridMinCombinedSnrDb),
+        ratio: winner / t.gridMinCombinedSnrDb,
+      },
+      {
+        label: `Lead over ${other} Hz`,
+        value: fmtDb(margin),
+        needs: fmtDb(t.gridMinMarginDb),
+        ratio: margin / t.gridMinMarginDb,
+      },
     ],
     ratio: Math.min(winner / t.gridMinCombinedSnrDb, margin / t.gridMinMarginDb),
   };
@@ -69,30 +97,39 @@ export function gridMeasure(g: GridResult, t: EngineThresholds): Measure | null 
 
 export function cutMeasure(d: Discontinuity, t: EngineThresholds): Measure {
   const readings: Reading[] = [];
-  const ratios: number[] = [];
   if (d.zScore !== null) {
     const bar = d.phaseJumpRad !== null ? t.phaseZ : t.freqZ;
-    readings.push({ value: `z ${fmtZ(d.zScore)}`, needs: fmtNum(bar, 0) });
-    ratios.push(d.zScore / bar);
+    readings.push({
+      label: 'Stands out (z)',
+      value: fmtZ(d.zScore),
+      needs: fmtNum(bar, 0),
+      ratio: d.zScore / bar,
+    });
   }
   if (d.phaseJumpRad !== null) {
-    readings.push({ value: fmtDegrees(d.phaseJumpRad), needs: fmtDegrees(t.phaseMinRad) });
-    ratios.push(d.phaseJumpRad / t.phaseMinRad);
+    readings.push({
+      label: 'Phase jump',
+      value: fmtDegrees(d.phaseJumpRad),
+      needs: fmtDegrees(t.phaseMinRad),
+      ratio: d.phaseJumpRad / t.phaseMinRad,
+    });
   } else if (d.magnitudeHz !== null) {
     readings.push({
+      label: 'Frequency step',
       value: fmtMilliHz(Math.abs(d.magnitudeHz), 1),
       needs: fmtMilliHz(t.freqMinStepHz, 0),
+      ratio: Math.abs(d.magnitudeHz) / t.freqMinStepHz,
     });
-    ratios.push(Math.abs(d.magnitudeHz) / t.freqMinStepHz);
   }
   if (!readings.length) {
     readings.push({
-      value: `confidence ${fmtNum(d.confidence, 2)}`,
+      label: 'Confidence',
+      value: fmtNum(d.confidence, 2),
       needs: fmtNum(t.editMinConfidence, 1),
+      ratio: d.confidence / t.editMinConfidence,
     });
-    ratios.push(d.confidence / t.editMinConfidence);
   }
-  return { readings, ratio: Math.min(...ratios) };
+  return { readings, ratio: Math.min(...readings.map((r) => r.ratio)) };
 }
 
 /** The weakest cut of several, which sets how close the set of cuts came to its bar. */
@@ -102,18 +139,21 @@ export function weakestCut(cuts: Discontinuity[], t: EngineThresholds): Measure 
 }
 
 export function timeMeasure(c: MatchCandidate, t: EngineThresholds): Measure {
-  return {
-    readings: [
-      { value: `z ${fmtZ(c.zScore)}`, needs: fmtNum(t.matchZ, 0) },
-      { value: `r ${fmtR(c.correlation)}`, needs: fmtR(t.matchCorrelation, 2) },
-    ],
-    ratio: Math.min(c.zScore / t.matchZ, c.correlation / t.matchCorrelation),
-  };
-}
-
-/** "z 8.9 (needs 5), r 0.997 (needs 0.80)" for text that cannot carry markup. */
-export function measureText(m: Measure): string {
-  return m.readings.map((r) => `${r.value} (needs ${r.needs})`).join(', ');
+  const readings: Reading[] = [
+    {
+      label: 'Stands out (z)',
+      value: fmtZ(c.zScore),
+      needs: fmtNum(t.matchZ, 0),
+      ratio: c.zScore / t.matchZ,
+    },
+    {
+      label: 'Match (r)',
+      value: fmtR(c.correlation),
+      needs: fmtR(t.matchCorrelation, 2),
+      ratio: c.correlation / t.matchCorrelation,
+    },
+  ];
+  return { readings, ratio: Math.min(...readings.map((r) => r.ratio)) };
 }
 
 /** The bars in Method, built from the same constants the report used. */
@@ -124,11 +164,11 @@ export function methodRows(
   return [
     {
       finding: 'Which grid?',
-      rule: `The stronger harmonic family must reach ${fmtDb(t.gridMinCombinedSnrDb)} combined (the power mean of its two strongest harmonics, each a peak's height over the noise beside it, from a spectrum of the whole recording) and beat the other family by ${fmtDb(t.gridMinMarginDb)}.`,
+      rule: `The stronger harmonic family must reach ${fmtDb(t.gridMinCombinedSnrDb)} combined and lead the other family by ${fmtDb(t.gridMinMarginDb)}. Combined is the power mean of a family’s two strongest harmonics, each a peak’s height over the noise beside it, from one spectrum of the whole recording.`,
     },
     {
-      finding: 'Was it cut?',
-      rule: `A phase step is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Either must also reach a combined confidence of ${fmtNum(t.editMinConfidence, 1)}. A smaller step is not reported.`,
+      finding: 'Does the hum break?',
+      rule: `A phase jump is reported at z ${fmtNum(t.phaseZ, 0)} and ${fmtDegrees(t.phaseMinRad)} (${fmtNum(t.phaseMinRad, 1)} rad); a frequency step at z ${fmtNum(t.freqZ, 0)} and ${fmtHz(t.freqMinStepHz)}. Each must also reach a confidence of ${fmtNum(t.editMinConfidence, 1)}, defined below. A smaller step is not reported.`,
     },
     {
       finding: 'What is missing? When was it recorded?',
@@ -136,10 +176,15 @@ export function methodRows(
     },
     {
       finding: 'Hum in a frame',
-      rule: `A one-second reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}frame stands ${fmtDb(t.frameSnrDb)} above the noise beside it. This is a per-frame test and differs from the whole-recording grid test above.`,
+      rule: `A one-second reading counts when the hum peak in its ${frameSec ? `${fmtNum(frameSec, 0)} s ` : ''}frame stands ${fmtDb(t.frameSnrDb)} above the noise beside it. This per-frame test differs from the whole-recording grid test above.`,
     },
   ];
 }
 
+/** What the engine’s confidence for a break is, for Method. */
+export function confidenceRule(t: EngineThresholds): string {
+  return `Confidence is a score from 0 to 1 that the engine gives each candidate break. It is the product of two smooth ramps: one rises as z clears its bar, the other as the size of the jump clears its minimum. Where a phase jump and a frequency step fall at the same moment, their scores combine as 1 − (1 − a)(1 − b). A break is reported only from ${fmtNum(t.editMinConfidence, 1)}, which in practice asks for z a few points over its bar and a jump a little over its minimum.`;
+}
+
 export const NO_ERROR_RATE =
-  'These bars are the engine’s own and have not been validated against casework. A reading over its bar says the engine would report it, not how likely it is to be wrong: no error rate is claimed.';
+  'The bars are the engine’s own and have not been validated against casework. Clearing a bar says the engine would report the finding, not how likely it is to be wrong: no error rate is claimed.';

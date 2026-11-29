@@ -8,9 +8,18 @@ import {
   niceTicks,
   smooth,
 } from '../../lib/chart';
-import { fmtClock, fmtHz, fmtMilliHz, fmtNum, fmtTime, fmtTimeBare } from '../../lib/format';
+import {
+  fmtClock,
+  fmtHz,
+  fmtIn,
+  fmtLength,
+  fmtMilliHz,
+  fmtNum,
+  fmtTime,
+  fmtTimeBare,
+} from '../../lib/format';
 import type { Placement } from '../../lib/report';
-import { Ruling, Scrubber, XAxis, YAxis } from './charts';
+import { Cursor, Ruling, Scrubber, XAxis, YAxis } from './charts';
 
 export interface Stretch {
   label: string;
@@ -88,17 +97,14 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
   const bracketsTop = residTop + residH + 24;
   const height = bracketsTop + 36;
   const x1 = width - m.right;
-  const idle = (
-    <>
-      <span className="key key--rec" aria-hidden="true" /> recording{' '}
-      <span className="key key--ref" aria-hidden="true" /> {series.area} grid record
-      {mean !== null ? `; mean absolute difference ${fmtMilliHz(mean)}` : ''}
-    </>
-  );
+  const summary =
+    mean !== null
+      ? `Recording and record differ by ${fmtMilliHz(mean)} on average where they overlap.`
+      : 'The recording laid on the grid record.';
   if (width <= 0) {
     return (
       <div ref={ref}>
-        <p className="readout">{idle}</p>
+        <p className="readout">{summary}</p>
         <div style={{ height }} />
       </div>
     );
@@ -124,6 +130,8 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
     .sort((x, y) => x - y);
   const rMax = Math.max(0.004, absR[Math.floor(absR.length * 0.98)] ?? 0.004);
   const rLim = Math.ceil(rMax * 1000) / 1000;
+  const rVals = resid.filter((v): v is number => v !== null);
+  const rms = rVals.length ? Math.sqrt(rVals.reduce((n, v) => n + v * v, 0) / rVals.length) : null;
   const sr = linearScale(-rLim, rLim, residTop + residH, residTop);
 
   const gaps = pieces
@@ -162,23 +170,25 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
   })();
 
   const iso = (u: number) => new Date(u * 1000).toISOString();
-  const readout =
-    cursorPt === null ? null : (
-      <>
-        <b>{fmtTime(iso(cursorPt.u))}</b>:{' '}
-        {Number.isNaN(cursorPt.t) ? (
-          <>not in the recording; record {fmtHz(cursorPt.ref, 3)}</>
-        ) : (
-          <>
-            recording {fmtHz(cursorPt.f, 3)} ({fmtClock(cursorPt.t)} in), record{' '}
-            {fmtHz(cursorPt.ref, 3)}
-            {cursorPt.f !== null && cursorPt.ref !== null && (
-              <>, difference {fmtMilliHz(cursorPt.f - cursorPt.ref, 1, true)}</>
-            )}
-          </>
-        )}
-      </>
-    );
+  const cursorLines =
+    cursorPt === null
+      ? []
+      : Number.isNaN(cursorPt.t)
+        ? [fmtTime(iso(cursorPt.u)), 'not in the recording', `record ${fmtHz(cursorPt.ref, 3)}`]
+        : [
+            fmtTime(iso(cursorPt.u)),
+            `recording ${fmtHz(cursorPt.f, 3)}, ${fmtIn(cursorPt.t)}`,
+            `record ${fmtHz(cursorPt.ref, 3)}`,
+            ...(cursorPt.f !== null && cursorPt.ref !== null
+              ? [`difference ${fmtMilliHz(cursorPt.f - cursorPt.ref, 1, true)}`]
+              : []),
+          ];
+  const lastPiece = pieces.reduce<(typeof pieces)[number] | null>(
+    (w, p) => (!w || p.endU > w.endU ? p : w),
+    null,
+  );
+  const lastPt = lastPiece?.pts.filter((q) => q.f !== null).at(-1) ?? null;
+  const lastRef = [...refValues].reverse().find((v) => v !== null) ?? null;
   const valueText =
     cursorPt === null
       ? 'No position chosen'
@@ -197,8 +207,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
         value={cursor}
         onChange={onCursor}
         valueText={valueText}
-        readout={readout}
-        idle={idle}
+        summary={summary}
         pxToValue={(px) => u0 + ((px - m.left) / (x1 - m.left)) * (u1 - u0)}
       >
         <svg className="chart" width={width} height={height} aria-hidden="true">
@@ -218,7 +227,7 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
                   y={m.top - 22}
                   textAnchor="middle"
                 >
-                  {fmtClock(g.shift)} not in the recording
+                  {fmtLength(g.shift)} not in the recording
                 </text>
                 <text x={(sx(g.from) + sx(g.to)) / 2} y={m.top - 7} textAnchor="middle">
                   {fmtTimeBare(iso(g.from))} to {fmtTimeBare(iso(g.to))}
@@ -245,11 +254,10 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
             unit="Hz"
           />
           <line className="baseline" x1={m.left} x2={x1} y1={m.top + plotH} y2={m.top + plotH} />
-          <path className="ref" d={linePath(refXs, refValues, sx, sy)} />
           {pieces.map((p) => (
             <path
               key={p.label}
-              className="rec"
+              className="rec rec--under"
               d={linePath(
                 p.pts.map((q) => q.u),
                 p.pts.map((q) => q.f),
@@ -258,15 +266,21 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
               )}
             />
           ))}
-
-          {cursorPt && (
-            <line
-              className="cursor"
-              x1={sx(cursorPt.u)}
-              x2={sx(cursorPt.u)}
-              y1={m.top}
-              y2={residTop + residH}
-            />
+          <path className="ref" d={linePath(refXs, refValues, sx, sy)} />
+          {lastPt && lastPt.f !== null && (
+            <text
+              className="label-rec"
+              x={Math.min(sx(lastPt.u) + 6, x1 - 2)}
+              y={sy(lastPt.f) - 10}
+              textAnchor={sx(lastPt.u) + 70 > x1 ? 'end' : 'start'}
+            >
+              recording
+            </text>
+          )}
+          {lastRef !== null && !narrow && (
+            <text className="label-ref" x={x1 - 2} y={sy(lastRef) + 18} textAnchor="end">
+              {series.area} record
+            </text>
           )}
           <XAxis
             ticks={xTicks}
@@ -289,8 +303,18 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
           <text x={m.left - 8} y={sr(-rLim) + 4} textAnchor="end">
             {fmtNum(-rLim * 1000, 0)}
           </text>
+          {rms !== null && (
+            <rect
+              className="band band--resid"
+              x={m.left}
+              y={sr(Math.min(rms, rLim))}
+              width={Math.max(0, x1 - m.left)}
+              height={Math.max(0, sr(-Math.min(rms, rLim)) - sr(Math.min(rms, rLim)))}
+            />
+          )}
           <text className="axis-title" x={m.left} y={residTop - 8}>
             recording minus record, mHz
+            {rms !== null ? `; shaded band ±RMS, ${fmtMilliHz(rms)}` : ''}
           </text>
           {pieces.map((p) => (
             <path
@@ -343,6 +367,16 @@ export function ClockFigure({ a, stretches, series, cursor, onCursor, mean }: Pr
               </g>
             );
           })}
+          {cursorPt && (
+            <Cursor
+              x={sx(cursorPt.u)}
+              x0={m.left}
+              x1={x1}
+              y0={m.top}
+              y1={residTop + residH}
+              lines={cursorLines}
+            />
+          )}
         </svg>
       </Scrubber>
     </div>

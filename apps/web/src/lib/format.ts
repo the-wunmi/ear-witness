@@ -55,6 +55,26 @@ export function fmtClock(sec: number, withTenths = false): string {
   return neg ? `${MINUS}${body}` : body;
 }
 
+/**
+ * A length of time, never written like a clock: "45 s", "2 min 00 s", "1 h 02 min". Offsets into
+ * a recording use fmtIn, and wall-clock times fmtTime, so the three never look alike.
+ */
+export function fmtLength(sec: number): string {
+  const total = Math.round(Math.abs(sec));
+  const sign = sec < 0 && total > 0 ? MINUS : '';
+  if (total < 60) return `${sign}${total}\u00a0s`;
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${sign}${h}\u00a0h ${String(m).padStart(2, '0')}\u00a0min`;
+  return `${sign}${m}\u00a0min ${String(s).padStart(2, '0')}\u00a0s`;
+}
+
+/** An offset into the recording, marked as one: "7:00 in". */
+export function fmtIn(sec: number): string {
+  return `${fmtClock(sec)}\u00a0in`;
+}
+
 /** Signed duration in m:ss: "+2:00". */
 export function fmtShift(sec: number): string {
   return `${sec < 0 ? MINUS : '+'}${fmtClock(Math.abs(sec))}`;
@@ -110,8 +130,7 @@ export function sameUtcDay(a: string, b: string): boolean {
 
 export function fmtDuration(sec: number | null | undefined): string {
   if (sec === null || sec === undefined) return '—';
-  if (sec < 60) return `${Math.round(sec)} s`;
-  return fmtClock(sec);
+  return fmtLength(sec);
 }
 
 export function fmtMs(ms: number | null | undefined): string {

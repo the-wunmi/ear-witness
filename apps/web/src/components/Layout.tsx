@@ -48,7 +48,7 @@ export function Layout() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="masthead">
+      <header className={pathname === '/' ? 'masthead masthead--ruled' : 'masthead'}>
         <div className="masthead__bar">
           <NavLink to="/" className="wordmark" aria-label="Ear Witness, new case">
             <Mark />

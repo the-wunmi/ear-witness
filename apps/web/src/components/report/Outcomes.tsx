@@ -1,10 +1,14 @@
-import { type CaseDetail, checkClaim, claimEntered } from '@ear-witness/contracts';
-import { Link } from 'react-router';
+import { type CaseDetail, claimEntered } from '@ear-witness/contracts';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router';
+import { api, describeError } from '../../api/client';
+import { queryKeys } from '../../api/queries';
 import { FAILURE, FAILURE_FALLBACK, NO_ENF, VISIBLE_STEPS } from '../../lib/copy';
-import { fmtDb, fmtUtc } from '../../lib/format';
+import { fmtDb, fmtUtc, keepUnits } from '../../lib/format';
+import { rememberCase } from '../../lib/mine';
 import { thresholdsOf } from '../../lib/strength';
 import { FileLine, Provenance } from './Exhibit';
-import { ClaimLine, Verdict } from './parts';
+import { ClaimLedger } from './parts';
 import { ReportFrame } from './ReportFrame';
 
 /** State carried to the home page so a retry keeps what was typed. */
@@ -15,16 +19,19 @@ export interface RetryState {
   unedited?: boolean;
   from?: string;
   to?: string;
+  /** Open the form ready to choose a file rather than paste a link. */
+  upload?: boolean;
 }
 
-function retryState(d: CaseDetail): RetryState {
+function retryState(d: CaseDetail, keepUrl: boolean): RetryState {
   return {
-    url: d.sourceUrl ?? undefined,
+    url: keepUrl ? (d.sourceUrl ?? undefined) : undefined,
     title: d.title,
     place: d.claim?.place ?? null,
     unedited: d.claim?.unedited ?? false,
     from: d.claim?.time?.from,
     to: d.claim?.time?.to,
+    upload: !keepUrl,
   };
 }
 
@@ -33,7 +40,6 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
   const a = d.analysis!;
   const reason = NO_ENF[a.enf.noEnfReason ?? 'no_hum'];
   const t = thresholdsOf(a);
-  const claims = checkClaim(d.claim, d.gridHz, d.enfDetected, d.brief);
   return (
     <ReportFrame
       d={d}
@@ -42,31 +48,19 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
         { id: 'next', label: 'What to try' },
         { id: 'method', label: 'Method and provenance' },
       ]}
-      lede={
-        <p className="lede">
-          {reason.h1}.{' '}
-          {(a.enf.noEnfReason ?? 'no_hum') === 'no_hum' &&
-            `At both mains frequencies the hum stays under the ${fmtDb(t.gridMinCombinedSnrDb)} detection threshold. `}
-          Nothing about the grid, cuts or time can be read from it.
-        </p>
-      }
+      headline={`${reason.h1}.`}
+      deck={keepUnits(
+        `${
+          (a.enf.noEnfReason ?? 'no_hum') === 'no_hum'
+            ? `At both mains frequencies the hum stays under the ${fmtDb(t.gridMinCombinedSnrDb)} detection threshold. `
+            : ''
+        }Nothing about the grid, breaks or time can be read from it.`,
+      )}
+      ledger={<ClaimLedger d={d} />}
     >
-      <ClaimLine d={d} />
       <FileLine d={d} />
-      <section id="findings" className="outcome" aria-labelledby="outcome-h">
-        <h2 id="outcome-h" className="outcome__h">
-          {reason.h1}
-        </h2>
+      <section id="findings" className="division division--first" aria-label="Findings">
         <p className="outcome__body">{reason.body}</p>
-        {claimEntered(d.claim) && (
-          <ul className="verdicts">
-            {claims.map((p) => (
-              <li key={p.part}>
-                <Verdict p={p} />
-              </li>
-            ))}
-          </ul>
-        )}
         <p className="table-caption">
           Hum at either mains frequency, combined over its harmonics. A grid is called at{' '}
           {fmtDb(t.gridMinCombinedSnrDb)} above the noise; both families fall short.
@@ -90,11 +84,11 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
           </tbody>
         </table>
         <p className="small">
-          Which grid, whether it was cut, and when: cannot tell without a hum trace.
+          Which grid, whether the hum breaks, and when: cannot tell without a hum trace.
         </p>
       </section>
-      <section id="next" className="section" aria-labelledby="next-h">
-        <h2 id="next-h" className="h2">
+      <section id="next" className="division" aria-labelledby="next-h">
+        <h2 id="next-h" className="division__h">
           What to try
         </h2>
         <ul className="limits">
@@ -112,9 +106,9 @@ export function NoHumReport({ d }: { d: CaseDetail }) {
           </li>
         </ul>
       </section>
-      <section id="method" className="section" aria-labelledby="method-h">
-        <h2 id="method-h" className="h2">
-          Method
+      <section id="method" className="division" aria-labelledby="method-h">
+        <h2 id="method-h" className="division__h">
+          Method and provenance
         </h2>
         <Provenance d={d} a={a} series={null} />
         <dl className="method">
@@ -151,7 +145,19 @@ export function httpStatus(message: string): string | null {
   return `The server said ${words[code] ?? (code >= 500 ? 'it had a problem' : 'it would not send the file')} (HTTP ${code}).`;
 }
 
+/** A download that might work a second time: a timeout, rate limit or server error. */
+function transient(d: CaseDetail, status: number | null): boolean {
+  const code = d.error?.code ?? '';
+  return (
+    d.sourceType === 'url' &&
+    (code === 'fetch_timeout' ||
+      (code === 'fetch_failed' && (status === null || status === 429 || status >= 500)))
+  );
+}
+
 export function FailedReport({ d }: { d: CaseDetail }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const code = d.error?.code ?? '';
   const why = FAILURE[code] ?? FAILURE_FALLBACK;
   const failedStep = d.steps.find((s) => s.status === 'failed')?.step ?? d.error?.step;
@@ -162,60 +168,100 @@ export function FailedReport({ d }: { d: CaseDetail }) {
     failedStep === 'fetch' && d.sourceType === 'url'
       ? 'Download'
       : (VISIBLE_STEPS.find((s) => s.step === failedStep)?.doing ?? 'Processing');
-  const status = httpStatus(d.error?.message ?? '');
+  const statusText = httpStatus(d.error?.message ?? '');
+  const statusCode = Number(/HTTP (\d{3})/.exec(d.error?.message ?? '')?.[1] ?? NaN);
+  const again = transient(d, Number.isNaN(statusCode) ? null : statusCode);
+  const retry = useMutation({
+    mutationFn: () =>
+      api.createFromUrl({
+        url: d.sourceUrl ?? '',
+        title: d.title,
+        grid: d.gridRequested,
+        timeHint: d.claim?.time ?? undefined,
+        claimPlace: d.claim?.place ?? undefined,
+        claimUnedited: d.claim?.unedited ?? false,
+        notify: false,
+      }),
+    onSuccess: (created) => {
+      rememberCase(created.slug);
+      queryClient.setQueryData(queryKeys.case(created.slug), created);
+      void navigate(`/cases/${created.slug}`);
+    },
+  });
+  const kept = claimEntered(d.claim)
+    ? 'Your title and claim stay filled in.'
+    : 'Your title stays filled in.';
   return (
     <ReportFrame
       d={d}
-      toc={[
-        { id: 'findings', label: 'What happened' },
-        { id: 'details', label: 'Technical details' },
-      ]}
+      toc={[]}
       actions={false}
+      headline={`No report. ${why.what}`}
+      deck={`${statusText ? `${statusText} ` : ''}Nothing was concluded about the recording.`}
+      ledger={<ClaimLedger d={d} />}
     >
-      <ClaimLine d={d} />
       <FileLine d={d} />
-      <section id="findings" className="outcome" aria-labelledby="outcome-h">
-        <h2 id="outcome-h" className="outcome__h">
-          No report
-        </h2>
-        <p className="outcome__body">
-          {why.what} {status} Nothing was concluded about the recording.
-        </p>
+      <section id="findings" className="outcome" aria-label="What to do next">
         <p>{why.next}</p>
         {d.sourceUrl && (
           <p className="small">
             Link: <span className="mono">{d.sourceUrl}</span>
           </p>
         )}
-        <p className="outcome__actions">
-          <Link className="btn" to="/" state={retryState(d)}>
-            {d.sourceType === 'url' ? 'Try another link' : 'Try another file'}
-          </Link>
-          <span className="small">
-            {claimEntered(d.claim)
-              ? 'Your title and claim stay filled in.'
-              : 'Your title stays filled in.'}
-          </span>
-        </p>
-      </section>
-      <section id="details" className="section" aria-labelledby="details-h">
-        <h2 id="details-h" className="h2">
-          Technical details
-        </h2>
-        <dl className="method">
-          <dt>Steps</dt>
-          <dd>
-            {[...reached.map((r) => `${r} ✓`), `${failedWord} failed`, 'later steps not run'].join(
-              ', ',
-            )}
-            .
-          </dd>
-          <dt>Error</dt>
-          <dd>
-            <span className="mono">{code || 'unknown'}</span> at the {failedStep ?? 'unknown'} step
-            {d.error?.message ? `: ${d.error.message}` : ''}. {fmtUtc(d.updatedAt)}.
-          </dd>
-        </dl>
+        <div className="outcome__actions">
+          {again && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => retry.mutate()}
+              disabled={retry.isPending}
+            >
+              {retry.isPending ? 'Opening…' : 'Try again with the same link'}
+            </button>
+          )}
+          {d.sourceType === 'url' ? (
+            <>
+              <Link
+                className={again ? 'btn btn--quiet' : 'btn'}
+                to="/"
+                state={retryState(d, false)}
+              >
+                Upload the file instead
+              </Link>
+              <Link className="btn btn--quiet" to="/" state={retryState(d, true)}>
+                Retry with another link
+              </Link>
+            </>
+          ) : (
+            <Link className="btn" to="/" state={retryState(d, false)}>
+              Try another file
+            </Link>
+          )}
+        </div>
+        <p className="small">{kept}</p>
+        {retry.isError && (
+          <p className="error" role="alert">
+            <b>Could not start again.</b> {describeError(retry.error)}
+          </p>
+        )}
+        <details className="disclose" id="details">
+          <summary>Technical details</summary>
+          <dl className="method">
+            <dt>Steps</dt>
+            <dd>
+              {[...reached.map((r) => `${r} ✓`), `${failedWord} failed`, 'later steps not run'].join(
+                ', ',
+              )}
+              .
+            </dd>
+            <dt>Error</dt>
+            <dd>
+              <span className="mono">{code || 'unknown'}</span> at the {failedStep ?? 'unknown'}{' '}
+              step
+              {d.error?.message ? `: ${d.error.message}` : ''}. {fmtUtc(d.updatedAt)}.
+            </dd>
+          </dl>
+        </details>
       </section>
     </ReportFrame>
   );

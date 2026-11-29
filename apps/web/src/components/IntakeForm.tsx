@@ -5,11 +5,12 @@ import {
   type PublicConfig,
 } from '@ear-witness/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { api, describeError, uploadCase } from '../api/client';
-import { queryKeys } from '../api/queries';
+import { queryKeys, useReferences } from '../api/queries';
 import { fmtBytes, fmtDuration, fmtSpan, utcInputToIso } from '../lib/format';
+import { daysHeld } from '../lib/sources';
 import { rememberCase } from '../lib/mine';
 import type { RetryState } from './report/Outcomes';
 
@@ -45,12 +46,29 @@ function spoken(sec: number): string {
   return sec % 60 === 0 ? `${sec / 60} minutes` : fmtDuration(sec);
 }
 
+type TimeError = { field: 'from' | 'to'; text: string } | null;
+
+/** What is wrong with the claimed time, and which field to fix; null when it reads cleanly. */
+function timeError(from: string, to: string): TimeError {
+  const bad = (v: string) => v.trim() !== '' && !utcInputToIso(v);
+  if (bad(from))
+    return { field: 'from', text: 'Write it as year-month-day hour:minute, for example 2026-10-15 12:00.' };
+  if (bad(to))
+    return { field: 'to', text: 'Write it as year-month-day hour:minute, for example 2026-10-15 16:00.' };
+  if (from.trim() && !to.trim()) return { field: 'to', text: 'Give both ends of the claimed time, or neither.' };
+  if (!from.trim() && to.trim()) return { field: 'from', text: 'Give both ends of the claimed time, or neither.' };
+  if (from.trim() && to.trim() && !windowPreview(from, to))
+    return { field: 'to', text: 'The claimed time must end after it starts.' };
+  return null;
+}
+
 const coarse = () =>
   typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const refs = useReferences();
   const retry = (useLocation().state ?? null) as RetryState | null;
   const id = useId();
   const ids = {
@@ -58,6 +76,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     file: `${id}-file`,
     hint: `${id}-hint`,
     title: `${id}-title`,
+    titleNote: `${id}-title-note`,
     place: `${id}-place`,
     from: `${id}-from`,
     to: `${id}-to`,
@@ -78,11 +97,18 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
   const [notify, setNotify] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [formError, setFormError] = useState<{ lead: string; text: string } | null>(null);
+  const [timeShown, setTimeShown] = useState<TimeError>(null);
   const abort = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const chooseRef = useRef<HTMLButtonElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
+  const claimRef = useRef<HTMLDetailsElement>(null);
   const touch = coarse();
+
+  useEffect(() => {
+    if (retry?.upload) chooseRef.current?.focus();
+  }, [retry?.upload]);
 
   const maxBytes = config?.limits.maxUploadBytes;
 
@@ -126,7 +152,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
     mutation.reset();
   };
 
-  const validate = (): { lead: string; text: string } | null => {
+  const validateSource = (): { lead: string; text: string } | null => {
     if (!file) {
       if (!link.trim())
         return {
@@ -141,32 +167,28 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
         text: `It is ${fmtBytes(file.size)}; Ear Witness accepts up to ${fmtBytes(maxBytes)}.`,
       };
     }
-    const bad = (v: string) => v.trim() !== '' && !utcInputToIso(v);
-    if (bad(from) || bad(to))
-      return {
-        lead: 'Check the claimed time.',
-        text: 'Write each end as year-month-day hour:minute, for example 2026-10-15 12:00.',
-      };
-    if ((from && !to) || (!from && to))
-      return {
-        lead: 'Check the claimed time.',
-        text: 'Give both ends of the claimed time, or neither.',
-      };
-    if (from && to && !windowPreview(from, to))
-      return {
-        lead: 'Check the claimed time.',
-        text: 'The claimed time must start before it ends.',
-      };
     return null;
   };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     mutation.reset();
-    const err = validate();
+    const err = validateSource();
     setFormError(err);
-    if (err) requestAnimationFrame(() => errorRef.current?.focus());
-    else mutation.mutate();
+    if (err) {
+      requestAnimationFrame(() => errorRef.current?.focus());
+      return;
+    }
+    const te = timeError(from, to);
+    setTimeShown(te);
+    if (te) {
+      if (claimRef.current) claimRef.current.open = true;
+      requestAnimationFrame(() =>
+        document.getElementById(te.field === 'from' ? ids.from : ids.to)?.focus(),
+      );
+      return;
+    }
+    mutation.mutate();
   };
 
   const choose = (f: File | null) => {
@@ -191,12 +213,30 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
           text: describeError(mutation.error),
         }
       : null);
-  const linkInvalid = !!shownError && shownError.lead !== 'Check the claimed time.' && !file;
+  const linkInvalid = !!shownError && !file;
   const preview = windowPreview(from, to);
   const pct = progress === null ? null : Math.round(progress * 100);
   const announced = pct === null ? null : Math.floor(pct / 10) * 10;
   const limit = config ? `Up to ${spoken(config.limits.maxDurationSec)} of audio is analysed.` : '';
   const claimOpen = !!(retry?.place || retry?.unedited || retry?.from);
+
+  const held = (refs.data?.sources ?? []).filter(
+    (x) => x.days > 0 && x.coverageStartUtc && x.coverageEndUtc,
+  );
+  const coverage = refs.data
+    ? held.length
+      ? `Grid records held: ${held.map((x) => `${x.area}, ${daysHeld(x)}${x.days === 1 ? ' only' : ''}`).join('; ')}.`
+      : 'No grid record is held yet, so no time can be checked.'
+    : '';
+  const outside = (() => {
+    if (!preview || !refs.data) return false;
+    const a = Date.parse(utcInputToIso(from)!);
+    const b = Date.parse(utcInputToIso(to)!);
+    return !held.some(
+      (x) => a < Date.parse(x.coverageEndUtc!) && b > Date.parse(x.coverageStartUtc!),
+    );
+  })();
+  const fieldInvalid = (f: 'from' | 'to') => (timeShown?.field === f ? true : undefined);
 
   return (
     <form className="intake" onSubmit={onSubmit} noValidate>
@@ -225,11 +265,7 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              placeholder={
-                touch
-                  ? 'Link to an audio or video file'
-                  : 'Link to an audio or video file, or drop one here'
-              }
+              placeholder="https://"
               value={link}
               aria-describedby={[ids.hint, shownError && ids.error].filter(Boolean).join(' ')}
               aria-invalid={linkInvalid ? true : undefined}
@@ -255,13 +291,11 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
               className="btn btn--quiet"
               onClick={() => fileInput.current?.click()}
               disabled={busy}
+              ref={chooseRef}
             >
               Choose a file
             </button>
           )}
-          <button type="submit" className="btn" disabled={busy} ref={submitRef}>
-            {uploading ? 'Uploading…' : busy ? 'Opening…' : 'Analyse'}
-          </button>
           <input
             ref={fileInput}
             id={ids.file}
@@ -280,29 +314,12 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
         <p className="source__hint" id={ids.hint}>
           {file
             ? `${fmtBytes(file.size)}. ${limit}`
-            : `Paste a link or drop a file. ${limit} ${
+            : `${touch ? 'Paste a link or choose a file.' : 'Paste a link, choose a file or drop one here.'} ${limit} ${
                 config?.connectors.apify
                   ? 'Links to posts on social and video sites work too.'
                   : 'For a post on a social site, download the recording first.'
-              }`}{' '}
-          Anyone with a report&rsquo;s link can open it; reports are not listed publicly.
+              }`}
         </p>
-        {uploading && (
-          <div className="progress">
-            <div className="progress__bar" aria-hidden="true">
-              <span style={{ width: `${pct}%` }} />
-            </div>
-            <span aria-hidden="true" className="num">
-              {pct}%
-            </span>
-            <span className="sr-only" aria-live="polite">
-              {announced !== null ? `Uploaded ${announced}%` : ''}
-            </span>
-            <button type="button" className="linkbtn" onClick={() => abort.current?.abort()}>
-              Cancel
-            </button>
-          </div>
-        )}
       </div>
 
       {shownError && (
@@ -311,25 +328,30 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
         </p>
       )}
 
-      <details className="claim" open={claimOpen || undefined}>
+      <div className="intake__title">
+        <label htmlFor={ids.title} className="label">
+          Title <span className="label__note">optional</span>
+        </label>
+        <input
+          id={ids.title}
+          className="input"
+          maxLength={200}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          aria-describedby={ids.titleNote}
+          disabled={busy}
+        />
+        <p className="hint" id={ids.titleNote}>
+          Shown on the report as you give it, marked as yours; the hum does not check it.
+        </p>
+      </div>
+
+      <details className="claim" open={claimOpen || undefined} ref={claimRef}>
         <summary>Add what it is claimed to be</summary>
         <fieldset disabled={busy}>
           <legend className="sr-only">What the recording is claimed to be</legend>
           <p className="hint">Each part you enter is checked against the hum.</p>
           <div className="claim__grid">
-            <div className="span">
-              <label htmlFor={ids.title} className="label">
-                Title <span className="label__note">shown on the report; not checked</span>
-              </label>
-              <input
-                id={ids.title}
-                className="input"
-                maxLength={200}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Interview recording, said to be unedited"
-              />
-            </div>
             <div>
               <label htmlFor={ids.place} className="label">
                 Claimed place
@@ -348,57 +370,6 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 ))}
               </select>
             </div>
-            <div className="claim__check">
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={unedited}
-                  onChange={(e) => setUnedited(e.target.checked)}
-                />
-                Presented as one unedited recording
-              </label>
-            </div>
-            <div>
-              <label htmlFor={ids.from} className="label">
-                From (UTC)
-              </label>
-              <input
-                id={ids.from}
-                className="input num"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="YYYY-MM-DD HH:MM"
-                aria-describedby={ids.when}
-                value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
-                  setFormError(null);
-                }}
-              />
-            </div>
-            <div>
-              <label htmlFor={ids.to} className="label">
-                To (UTC)
-              </label>
-              <input
-                id={ids.to}
-                className="input num"
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="YYYY-MM-DD HH:MM"
-                aria-describedby={ids.when}
-                value={to}
-                onChange={(e) => {
-                  setTo(e.target.value);
-                  setFormError(null);
-                }}
-              />
-            </div>
-            <p className="hint span" id={ids.when} aria-live="polite">
-              {preview
-                ? `Read as ${preview}. Only this window is searched for a time match.`
-                : 'Write both ends as year-month-day hour:minute in UTC, not your local time. Only this window is then searched.'}
-            </p>
             <div>
               <label htmlFor={ids.grid} className="label">
                 Grid frequency
@@ -414,21 +385,114 @@ export function IntakeForm({ config }: { config: PublicConfig | undefined }) {
                 <option value="60">Assume 60 Hz</option>
               </select>
             </div>
+            <label className="check span">
+              <input
+                type="checkbox"
+                checked={unedited}
+                onChange={(e) => setUnedited(e.target.checked)}
+              />
+              Presented as one unedited recording
+            </label>
+            <div>
+              <label htmlFor={ids.from} className="label">
+                From (UTC)
+              </label>
+              <input
+                id={ids.from}
+                className="input num"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="YYYY-MM-DD HH:MM"
+                aria-describedby={ids.when}
+                aria-invalid={fieldInvalid('from')}
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  if (timeShown) setTimeShown(timeError(e.target.value, to));
+                }}
+                onBlur={() => to.trim() && setTimeShown(timeError(from, to))}
+              />
+            </div>
+            <div>
+              <label htmlFor={ids.to} className="label">
+                To (UTC)
+              </label>
+              <input
+                id={ids.to}
+                className="input num"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="YYYY-MM-DD HH:MM"
+                aria-describedby={ids.when}
+                aria-invalid={fieldInvalid('to')}
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  if (timeShown) setTimeShown(timeError(from, e.target.value));
+                }}
+                onBlur={() => setTimeShown(timeError(from, to))}
+              />
+            </div>
+            <p className="hint span" id={ids.when} aria-live="polite">
+              {timeShown ? (
+                <span className="hint__error">
+                  <b>Check the {timeShown.field === 'from' ? 'From' : 'To'} time.</b>{' '}
+                  {timeShown.text}
+                </span>
+              ) : preview ? (
+                outside ? (
+                  <>
+                    Read as {preview}.{' '}
+                    <b>No grid record is held for that window</b>, so the time will come back as
+                    cannot tell.
+                  </>
+                ) : (
+                  `Read as ${preview}. Only this window is searched for a time match.`
+                )
+              ) : (
+                'Both ends as year-month-day hour:minute in UTC, not your local time. Only this window is then searched.'
+              )}{' '}
+              {coverage}
+            </p>
             {config?.connectors.pushover && (
-              <div className="claim__check">
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={notify}
-                    onChange={(e) => setNotify(e.target.checked)}
-                  />
-                  Notify the owner of this Ear Witness when it finishes
-                </label>
-              </div>
+              <label className="check span">
+                <input
+                  type="checkbox"
+                  checked={notify}
+                  onChange={(e) => setNotify(e.target.checked)}
+                />
+                Notify the owner of this Ear Witness when it finishes
+              </label>
             )}
           </div>
         </fieldset>
       </details>
+
+      <div className="intake__go">
+        <button type="submit" className="btn" disabled={busy} ref={submitRef}>
+          {uploading ? 'Uploading…' : busy ? 'Opening…' : 'Analyse'}
+        </button>
+        {uploading ? (
+          <div className="progress">
+            <div className="progress__bar" aria-hidden="true">
+              <span style={{ width: `${pct}%` }} />
+            </div>
+            <span aria-hidden="true" className="num">
+              {pct}%
+            </span>
+            <span className="sr-only" aria-live="polite">
+              {announced !== null ? `Uploaded ${announced}%` : ''}
+            </span>
+            <button type="button" className="linkbtn" onClick={() => abort.current?.abort()}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <p className="small">
+            Anyone with a report&rsquo;s link can open it; reports are not listed publicly.
+          </p>
+        )}
+      </div>
     </form>
   );
 }

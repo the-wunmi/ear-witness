@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { excerptUrl } from '../../api/client';
-import { fmtClock } from '../../lib/format';
+import { fmtClock, fmtIn } from '../../lib/format';
 
 type State = 'idle' | 'loading' | 'playing' | 'error';
 
@@ -21,7 +21,7 @@ export function Listen({ slug, fromSec, toSec }: { slug: string; fromSec: number
     [],
   );
 
-  const range = `${fmtClock(fromSec)} to ${fmtClock(toSec)}`;
+  const range = `${fmtClock(fromSec)} to ${fmtIn(toSec)}`;
 
   const toggle = async () => {
     if (state === 'playing') {
@@ -50,15 +50,10 @@ export function Listen({ slug, fromSec, toSec }: { slug: string; fromSec: number
 
   return (
     <span className="listen">
-      <button
-        type="button"
-        className="linkbtn"
-        aria-pressed={state === 'playing'}
-        onClick={() => void toggle()}
-      >
+      <button type="button" className="linkbtn" onClick={() => void toggle()}>
         {state === 'playing' ? `Stop ${range}` : `Play ${range}`}
       </button>
-      <span className="small" role="status">
+      <span className={state === 'error' ? 'listen__status alarm' : 'listen__status'} role="status">
         {state === 'loading' ? 'Loading…' : state === 'error' ? 'Could not play this excerpt.' : ''}
       </span>
     </span>

@@ -1,6 +1,10 @@
 import {
   type AnalyzeResult,
+  briefOf,
   type CaseDetail,
+  checkClaim,
+  claimEntered,
+  type ClaimPart,
   clipAlignSec,
   type MatchCandidate,
   type SearchedReference,
@@ -212,4 +216,30 @@ export function shiftTotals(shiftsSec: number[]): {
     backSec: back.reduce((n, s) => n - s, 0),
     backJoints: back.length,
   };
+}
+
+/**
+ * The claim parts that can already be judged, and those still waiting on a later step. The place
+ * and the cut are final once the hum is traced; the time only once matching has run.
+ */
+export function claimsSoFar(d: CaseDetail): {
+  parts: ClaimPart[];
+  pending: Array<ClaimPart['part']>;
+} {
+  const c = d.claim;
+  if (!claimEntered(c)) return { parts: [], pending: [] };
+  const entered: Array<ClaimPart['part']> = [
+    ...(c.place ? (['place'] as const) : []),
+    ...(c.unedited ? (['unedited'] as const) : []),
+    ...(c.time ? (['time'] as const) : []),
+  ];
+  if (d.status === 'completed')
+    return { parts: checkClaim(c, d.gridHz, d.enfDetected, d.brief), pending: [] };
+  const a = d.analysis;
+  if (!a || !stepDone(d, 'analyze')) return { parts: [], pending: entered };
+  const matched = stepDone(d, 'match');
+  const parts = checkClaim(c, a.grid.nominalHz, a.enf.detected, briefOf(a)).filter(
+    (p) => matched || p.part !== 'time',
+  );
+  return { parts, pending: entered.filter((p) => !parts.some((q) => q.part === p)) };
 }
